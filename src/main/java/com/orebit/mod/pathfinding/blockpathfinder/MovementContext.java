@@ -1539,6 +1539,21 @@ public final class MovementContext {
     }
 
     /**
+     * May a BALLISTIC landing rest on this floor descriptor — the TRAMPLE gate (owner ruling 2026-08-31,
+     * the flagship (1194,63,1256) latch): {@code false} iff the floor is {@link NavBlock#isTrampleUnsafe
+     * trample-unsafe} (farmland — {@code fallOn} tramples it to full dirt at chance {@code fallDistance −
+     * 0.5} and lifts the lander +1/16 out of every cell-quantized landing acceptance — or a turtle egg,
+     * which breaks) and the {@code pathing.allowTrampleLandings} lever ({@link BotCaps#mayTrampleLand})
+     * is off. Consulted by every movement whose landing arrives with fall distance — Parkour,
+     * DiagonalParkour, WalkOff, Descend, DiagonalDescend, Fall, MineDown. Deliberately NOT folded into
+     * {@link #parkourLandable}: that predicate also serves {@link #solidFooting} (takeoffs never
+     * trample) and Climb's arrest-deck checks. One mask test on the already-loaded long.
+     */
+    public boolean ballisticLandable(long d) {
+        return caps.mayTrampleLand() || !NavBlock.isTrampleUnsafe(d);
+    }
+
+    /**
      * Is this cell safe for a jump ARC to fly through — {@link #passable(long)} AND not climbable?
      * Vanilla clamps motion to ±0.15 b/t while the FEET block is climbable (the {@code Climb} model's
      * documented physics), so a sprint arc whose flight path enters a vine/ladder cell is ARRESTED

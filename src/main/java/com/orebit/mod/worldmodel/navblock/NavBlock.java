@@ -18,12 +18,14 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BubbleColumnBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.PointedDripstoneBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.TurtleEggBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
@@ -316,10 +318,12 @@ public final class NavBlock {
     // the 2-bit portal field (any-portal / is-nether, see below); bits 13 and 43 were freed when the portal
     // marker moved down into 11–12, and were then CLAIMED by the door encoding below (13 = hinge, 43 = open)
     // — this comment claimed both were still free long after they were not, so do not read it as a free list.
-    // THE FREE BITS ARE 56–63; the highest bit in use is the top of FLUID_LEVEL (53–55). The fluid-flow arc
+    // THE FREE BITS ARE 57–63; the highest bit in use is TRAMPLE_UNSAFE (56). The fluid-flow arc
     // claimed 52–53 (FLUID_SOURCE / FLUID_MIN_LEVEL, DESIGN-fluid-flow-prediction.md §3, owner-ratified
     // 2026-08-17); the eye-submersion fix then WIDENED 53 into the 3-bit FLUID_LEVEL field (owner-ratified
     // 2026-08-20), leaving FLUID_SOURCE at 52 untouched so every existing sourcehood reader is unaffected.
+    // The trample arc claimed 56 (TRAMPLE_UNSAFE, owner-ratified 2026-08-31 — the flagship
+    // (1194,63,1256) farmland-trample landing latch).
     // The trapdoor arc added ZERO bits:
     // facing/half/open/hand-toggleable are all SHARED fields discriminated by the openable kind (14–15) —
     // DESIGN-trapdoors.md §2, owner-ratified 2026-08-08. Adding a descriptor bit needs explicit owner
@@ -397,6 +401,12 @@ public final class NavBlock {
     // fluidLevel(d) == 8` is exactly "full-height flow" — the middle of a waterfall.
     private static final long FLUID_SOURCE_BIT    = 1L << 52;           // FluidState is a source (amount 8)
     private static final int FLUID_LEVEL_SHIFT = 53, FLUID_LEVEL_MASK = 0x07; // amount-1 (0..7 <-> 1..8)
+    /** A ballistic landing MUTATES this block under the lander mid-plan (owner ruling 2026-08-31):
+     *  farmland — {@code FarmBlock.fallOn} tramples to full DIRT at chance {@code fallDistance − 0.5},
+     *  and {@code pushEntitiesUp} lifts the lander +1/16, flipping the planned foot cell out of every
+     *  cell-quantized landing acceptance (the flagship (1194,63,1256) latch) — and turtle eggs, which
+     *  BREAK. Landing-side only: walking, standing, farming, and jump TAKEOFFS never trample. */
+    private static final long TRAMPLE_UNSAFE_BIT = 1L << 56;            // ballistic landing mutates block (base field)
 
     // ---- Precomputed predicate bits (37+) ----------------------------------------------------
     // Each is a PURE function of the fields above, so it adds ZERO navtypes (a function of existing bits
@@ -568,6 +578,11 @@ public final class NavBlock {
         if (block == Blocks.NETHER_PORTAL)    d |= PORTAL_BIT | NETHER_PORTAL_BIT;
         if (block == Blocks.END_PORTAL || block == Blocks.END_GATEWAY) d |= PORTAL_BIT;
         if (reducesJump(block))               d |= REDUCED_JUMP_BIT;
+        // TRAMPLE-UNSAFE (owner ruling 2026-08-31): identity classes whose fallOn mutates the block —
+        // FarmBlock (→ dirt, the flagship (1194,63,1256) landing latch) and TurtleEggBlock (→ broken).
+        // Splits farmland from dirt_path (same 15/16 geometry, previously one fingerprint). Both classes
+        // range-stable 1.17.1→26.x — direct references, matching the Blocks.* folds above.
+        if (block instanceof FarmBlock || block instanceof TurtleEggBlock) d |= TRAMPLE_UNSAFE_BIT;
         // Bubble column: a water cell whose vertical push overrides swim control. Blocks.BUBBLE_COLUMN and
         // BubbleColumnBlock.DRAG_DOWN are range-stable 1.17+, so no platform adapter is needed (matches the
         // direct Blocks.* / NETHER_PORTAL references above). DRAG_DOWN=false → up (soul sand), true → down (magma).
@@ -1267,6 +1282,9 @@ public final class NavBlock {
      * so the landing demands shaolin precision a human can't reasonably follow (owner ruling 2026-07-31).
      */
     public static boolean isNarrowTop(long d) { return (d & NARROW_TOP_BIT) != 0; }
+    /** A ballistic landing mutates this block under the lander (farmland trample / turtle-egg break;
+     *  bit 56). Landing-side only — walking, standing, and jump takeoffs never trample. */
+    public static boolean isTrampleUnsafe(long d) { return (d & TRAMPLE_UNSAFE_BIT) != 0; }
     /** Quantized hardness: 255 = unbreakable, else round(destroyTime*5). */
     public static int hardness(long d)     { return (int) (d >>> HARD_SHIFT) & HARD_MASK; }
     /** Best-tool ordinal ({@link Tool}). */

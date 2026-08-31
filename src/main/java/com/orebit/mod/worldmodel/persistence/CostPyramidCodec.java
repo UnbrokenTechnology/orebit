@@ -282,7 +282,20 @@ public final class CostPyramidCodec {
      *  than pattern-matched. Nothing on disk encodes this bit in any case: no {@code NavFlags} reference
      *  exists anywhere under {@code hpa/} or {@code persistence/}, and the realizability sig is
      *  {@code BotCaps}-derived only. The cost body's {@code VERSION} is untouched (bit 0 is not a
-     *  classification input; no navtype and no flood verdict changes). */
+     *  classification input; no navtype and no flood verdict changes).
+     *
+     *  <p>2026-08-31 (the TRAMPLE arc — {@code BotCaps.mayTrampleLand}, sig bit 63; NOT bumped, the
+     *  pre-release pin governs): the ballistic-landing family (Parkour, DiagonalParkour, WalkOff,
+     *  Descend, DiagonalDescend, Fall, MineDown) now refuses trample-unsafe landings (farmland /
+     *  turtle eggs — NavBlock bit 56) unless {@code pathing.allowTrampleLandings} is on (default off).
+     *  Direction check: a pre-arc stored sig reads bit 63 CLEAR, i.e. as the new WEAKER
+     *  (trample-blocked) bot, while its invalidations were actually proven under the old implicitly
+     *  ALLOWED (stronger) behaviour — a negative proven under a stronger bot stays sound for every
+     *  weaker one, so old records are conservative, never phantom. A future bit-SET bot against those
+     *  records is the standard dominance test's business. Descriptor-side, the new bit 56 splits
+     *  farmland / turtle-egg navtypes out of their previously shared fingerprints — new navtypes are
+     *  normal churn, and no flood or standable verdict changes at any cell (farmland stays a
+     *  standable 15/16 floor for walking). */
     static final int INVAL_SIG_SCHEMA_VERSION = 1;
     /** Invalidation-section region-graph class — 0 = "optimistic-v1", today's single symmetric/optimistic
      *  connectivity graph. A future capability-aware graph persists its own sections under a new id; rows never

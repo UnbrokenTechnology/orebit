@@ -125,6 +125,9 @@ public final class WalkOff implements Movement {
             if (lp == MovementContext.UNBUILT) continue;
             long landDesc = ctx.descriptorOf(lx, y - 1, lz, lp);
             if (!ctx.standable(landDesc)) continue;
+            // TRAMPLE landing gate (owner ruling 2026-08-31): the walk-off's ballistic drop lands with
+            // fall ≥ 1 — ≥50% farmland trample; never target a trample-unsafe floor.
+            if (!ctx.ballisticLandable(landDesc)) continue;
 
             // (#4) gap at foot level: passable AND NOT standable (a floor here is a flat Traverse) — read-once.
             int gp = ctx.packedAt(gx, y, gz);

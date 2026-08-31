@@ -328,6 +328,11 @@ public final class ConfigLoader {
             line(w, "# (default) catches seals from ~16 blocks (level 0) up to ~7k blocks (level 6). Larger = catches");
             line(w, "# bigger tombs but scans a wider box each time the bot picks a goal (a plan-entry cost, not per-node).");
             kv(w, ConfigKeys.PATHING_BOXED_IN_SCAN_RADIUS, d.boxedInScanRadius());
+            line(w, "# May BALLISTIC landings target trample-unstable floors (farmland, turtle eggs)? Landing on");
+            line(w, "# farmland tramples it to dirt (chance = fallDistance - 0.5), so with this false (default) the");
+            line(w, "# jumping/falling movements refuse those landings and bots never stomp holes in farms. Walking,");
+            line(w, "# standing, and farm-work are unaffected (trampling only happens on a FALL, never a walk).");
+            kv(w, ConfigKeys.PATHING_ALLOW_TRAMPLE_LANDINGS, d.allowTrampleLandings());
             line(w, "");
 
             line(w, "# --- hpa: the persisted region tier (survives a server restart) ---");

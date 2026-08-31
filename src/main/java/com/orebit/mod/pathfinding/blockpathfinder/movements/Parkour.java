@@ -731,7 +731,12 @@ public final class Parkour implements Movement {
                         // NARROW-TOP landing gate (owner ruling 2026-07-31): never TARGET a narrow post
                         // (bamboo/chain/rod) as a jump landing — a human can't reasonably follow it. The
                         // column still terminates the direction below exactly as any standable ledge does.
-                        if (g <= flatMax && !NavBlock.isNarrowTop(fd)) {
+                        // TRAMPLE landing gate (owner ruling 2026-08-31, ctx.ballisticLandable): never
+                        // TARGET farmland / a turtle egg — the flat arc's ~1.25 fall tramples farmland to
+                        // dirt at 75%, lifting the lander +1/16 out of the planned stand (the flagship
+                        // (1194,63,1256) latch). RISING landings below are exempt by the same vanilla
+                        // formula (fall ≈ 0.25 < the 0.5 trample threshold — Ascend's exemption math).
+                        if (g <= flatMax && !NavBlock.isNarrowTop(fd) && ctx.ballisticLandable(fd)) {
                             long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, g);
                             if (vs != PRISM_BLOCKED) {
                                 out.accept(cx, y, cz, COST[g] + Float.intBitsToFloat((int) vs)
@@ -747,8 +752,8 @@ public final class Parkour implements Movement {
                         long d1 = ctx.descriptorOf(cx, y + 1, cz, p1);
                         if (ctx.arcPassable(d1)) { // landing feet: no vine (arrest at touchdown — arc rule)
                             overfly = trigger; // feet cell clear ⇒ a triggering obstacle can be flown over
-                            // Same narrow-top landing gate as the flags-proven flat branch above.
-                            if (g <= flatMax && !NavBlock.isNarrowTop(fd)) {
+                            // Same narrow-top + trample landing gates as the flags-proven flat branch above.
+                            if (g <= flatMax && !NavBlock.isNarrowTop(fd) && ctx.ballisticLandable(fd)) {
                                 int p2 = ctx.packedAt(cx, y + 2, cz);
                                 if (p2 != MovementContext.UNBUILT
                                         && ctx.arcPassable(ctx.descriptorOf(cx, y + 2, cz, p2))) {
@@ -868,8 +873,10 @@ public final class Parkour implements Movement {
                         // dr == 1 (node-level cell + prism) and by the descended cells just walked for
                         // deeper drops. A NARROW-TOP floor (bamboo/chain — owner ruling 2026-07-31) is
                         // never emitted as the landing, but still stops the down-scan (never through a
-                        // floor).
-                        if (!NavBlock.isNarrowTop(fdd) && g <= env[ParkourEnvelope.FALL1 + dr - 1]) {
+                        // floor). Same for a TRAMPLE-UNSAFE floor (2026-08-31): a falling landing's
+                        // fall ≥ 2.25 tramples farmland with CERTAINTY (chance = fall − 0.5).
+                        if (!NavBlock.isNarrowTop(fdd) && ctx.ballisticLandable(fdd)
+                                && g <= env[ParkourEnvelope.FALL1 + dr - 1]) {
                             long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, c);
                             if (vs == PRISM_BLOCKED) return found; // nothing farther can verify either
                             verified = (int) (vs >>> 32);
@@ -1084,7 +1091,9 @@ public final class Parkour implements Movement {
         // NARROW-TOP landing gate (owner ruling 2026-07-31; the 2026-07-30 flagship wedge was exactly an
         // offset (3,+1) jump targeting a bamboo top): never emit a narrow post as the offset landing. The
         // probe's nearest-first side-termination is the caller's — this cell still ends its side.
-        if (NavBlock.isNarrowTop(floorDesc)) {
+        // TRAMPLE landing gate (2026-08-31): the offset jump is flat-tier — its ~1.25 fall tramples
+        // farmland at 75% (rising landings alone are exempt, fall < the 0.5 threshold).
+        if (NavBlock.isNarrowTop(floorDesc) || !ctx.ballisticLandable(floorDesc)) {
             return;
         }
         // Landing body (feet y+1, head y+2) — flags fast path, then the real cells (arcPassable on the

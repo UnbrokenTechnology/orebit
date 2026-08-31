@@ -260,8 +260,11 @@ public final class DiagonalParkour implements Movement {
                 }
                 // NARROW-TOP landing gate (owner ruling 2026-07-31, mirrors Parkour): never TARGET a
                 // narrow post (bamboo/chain/rod) as the diagonal landing; the column still terminates
-                // the direction below (v1) exactly as any standable ledge does.
-                if (g <= maxGap && clear && !NavBlock.isNarrowTop(fd)) {
+                // the direction below (v1) exactly as any standable ledge does. TRAMPLE landing gate
+                // (2026-08-31): the flat diagonal arc's ~1.25 fall tramples farmland at 75% — the
+                // flagship (1194,63,1256) village-farm latch was exactly this jump over the irrigation
+                // channel onto a farmland cell.
+                if (g <= maxGap && clear && !NavBlock.isNarrowTop(fd) && ctx.ballisticLandable(fd)) {
                     // The walk-ONTO landing (c >= 2): emit whether or not we also overfly, so A* weighs
                     // landing-on vs flying-past and picks the cheaper. Backwards arc verification (the lazy
                     // inversion): the gap prisms + the corner pair of each crossed transition, in column

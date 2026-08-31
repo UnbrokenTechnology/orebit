@@ -84,6 +84,11 @@ public record Config(
         float hpaFlushBudgetMs,
         float regionShardLoadBudgetMs,
         int boxedInScanRadius,
+        /** {@code pathing.allowTrampleLandings} — may ballistic landings target trample-unsafe floors
+         *  (farmland / turtle eggs)? Default {@code false} (owner ruling 2026-08-31): the landing family
+         *  refuses them, so bots never stomp dirt holes in farms. The {@code true} lever is safe only
+         *  once envelope failures replan instead of holding (see BotCaps.mayTrampleLand). */
+        boolean allowTrampleLandings,
         // ---- hpa (persisted region tier) ----
         int persistIntervalTicks,
         float persistFlushBudgetMs,
@@ -146,6 +151,9 @@ public record Config(
                               * level; 3 → a 7-region box catching seals from ~16 blocks (L0) to ~7k (L6). A
                               * plan-entry cost knob (bigger = wider box scanned), never a per-node one. */
                              3,
+                             /* allowTrampleLandings false = ballistic landings never target farmland /
+                              * turtle eggs (owner ruling 2026-08-31 — the trample latch + farm protection). */
+                             false,
             /* hpa        */ 6000,
                              /* persistFlushBudgetMs 2.0 = the per-tick wall-clock budget on the periodic
                               * crash-insurance flush drain: the interval TRIGGERS the pass, then it drains dirty
@@ -202,7 +210,8 @@ public record Config(
                 // Fall is available to every configured bot. It is NOT a config knob: the one mode that
                 // refuses it (/bot roam) derives its own caps with BotCaps.withMayFall(false), so the owner's
                 // file never has to describe a per-mode routing restriction.
-                /* mayFall          */ true);
+                /* mayFall          */ true,
+                /* mayTrampleLand   */ allowTrampleLandings);
     }
 
     /**

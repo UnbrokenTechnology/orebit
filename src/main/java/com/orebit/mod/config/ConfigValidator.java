@@ -106,6 +106,7 @@ public final class ConfigValidator {
                 // boxedInScanRadius: the proactive boxed-in seal-scan box half-extent (region cells, per level);
                 // >= 1 (0 would be a degenerate 1-cell box), ceilinged at 16 (a wider box just costs more at plan-entry).
                 intClamped(props, ConfigKeys.PATHING_BOXED_IN_SCAN_RADIUS, d.boxedInScanRadius(), 1, 16),
+                bool(props, ConfigKeys.PATHING_ALLOW_TRAMPLE_LANDINGS, d.allowTrampleLandings()),
                 // hpa: 0 disables the periodic flush; upper rail is a sanity cap (~9.5 days) against a typo.
                 intClamped(props, ConfigKeys.HPA_PERSIST_INTERVAL_TICKS, d.persistIntervalTicks(), 0, 16_000_000),
                 // persistFlushBudgetMs > 0, ceilinged at 1000 ms (same rail as the other per-tick drain budgets).

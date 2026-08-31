@@ -256,6 +256,19 @@ public final class ConfigKeys {
      */
     public static final String PATHING_BOXED_IN_SCAN_RADIUS = "pathing.boxedInScanRadius";
 
+    /**
+     * {@code boolean} — may BALLISTIC landings target trample-unsafe floors (farmland, turtle eggs)?
+     * {@code FarmBlock.fallOn} tramples farmland to full dirt at chance {@code fallDistance − 0.5}
+     * (lifting the lander +1/16 out of the planned stand — the flagship (1194,63,1256) latch) and
+     * turtle eggs break. With this {@code false} (default; owner-ratified 2026-08-31) the whole
+     * ballistic-landing family — Parkour, DiagonalParkour, WalkOff, Descend, DiagonalDescend, Fall,
+     * MineDown — refuses those landings, which also means bots never stomp dirt holes in player farms
+     * (note {@code mining.protectedBlocks} cannot express this: trampling is not mining). Walking,
+     * standing, farm-work, and jump takeoffs are unaffected. Enabling is safe only once envelope
+     * failures replan instead of holding (the fail→HOLD hunting era). Default {@code false}.
+     */
+    public static final String PATHING_ALLOW_TRAMPLE_LANDINGS = "pathing.allowTrampleLandings";
+
     // ---- hpa: the persisted region tier (routing fragments + resource tallies) ----------------------
     /**
      * {@code int} — how often (in server ticks) the background crash-insurance flush re-writes each dimension's

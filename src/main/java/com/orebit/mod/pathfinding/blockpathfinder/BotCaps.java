@@ -147,7 +147,35 @@ public record BotCaps(
          * <p>Defaults to {@code true} in every back-compat constructor below, so existing call sites
          * (presets, benchmarks, tests, {@code Config.toBotCaps}) are byte-identical.
          */
-        boolean mayFall) {
+        boolean mayFall,
+        /**
+         * May a BALLISTIC landing target a {@link
+         * com.orebit.mod.worldmodel.navblock.NavBlock#isTrampleUnsafe trample-unsafe} floor — farmland
+         * (fallOn tramples it to full dirt at chance {@code fallDistance − 0.5}; {@code pushEntitiesUp}
+         * lifts the lander +1/16 and flips the planned foot cell — the flagship (1194,63,1256) latch) and
+         * turtle eggs (which break). {@code pathing.allowTrampleLandings}, owner-ratified 2026-08-31,
+         * default {@code false}: the ballistic-landing family (Parkour, DiagonalParkour, WalkOff, Descend,
+         * DiagonalDescend, Fall, MineDown) refuses these landings outright. Walking, standing, farming,
+         * and jump TAKEOFFS never trample and are ungated. {@code true} is the server-owner lever to allow
+         * farm-stomping routes — safe to enable only once envelope failures replan instead of holding
+         * (the fail→HOLD era blocks it for flagship/testing), since the probabilistic trample means no
+         * plan can be right for both the 75% converted and 25% intact outcomes.
+         */
+        boolean mayTrampleLand) {
+
+    /**
+     * Back-compat constructor for the pre-{@code mayTrampleLand} component list (through {@code mayFall}),
+     * defaulting {@link #mayTrampleLand} to {@code false} — the safe/ratified default; the live config path
+     * ({@link com.orebit.mod.config.Config#toBotCaps}) passes the knob explicitly.
+     */
+    public BotCaps(int jumpHeight, int safeFallDistance, int maxFallDistance, boolean takesDamage,
+                   float costPerHitpoint, boolean canBreak, boolean canPlace, int maxBreakHardness,
+                   boolean allowUnbreakable, int maxNodes, float greedyWeight, boolean mayToggleDoors,
+                   int boxedInScanRadius, boolean mayFall) {
+        this(jumpHeight, safeFallDistance, maxFallDistance, takesDamage, costPerHitpoint, canBreak, canPlace,
+             maxBreakHardness, allowUnbreakable, maxNodes, greedyWeight, mayToggleDoors, boxedInScanRadius,
+             mayFall, false);
+    }
 
     /**
      * Back-compat constructor for the pre-{@code mayFall} component list (through {@code boxedInScanRadius}),
@@ -188,7 +216,7 @@ public record BotCaps(
         if (allowed == mayFall) return this;
         return new BotCaps(jumpHeight, safeFallDistance, maxFallDistance, takesDamage, costPerHitpoint,
                 canBreak, canPlace, maxBreakHardness, allowUnbreakable, maxNodes, greedyWeight,
-                mayToggleDoors, boxedInScanRadius, allowed);
+                mayToggleDoors, boxedInScanRadius, allowed, mayTrampleLand);
     }
 
     /**
@@ -308,13 +336,18 @@ public record BotCaps(
     //                 bit rather than inserted, because stored sigs are persisted bit-for-bit; the schema bump
     //                 (CostPyramidCodec.INVAL_SIG_SCHEMA_VERSION) is what drops pre-mayFall sections, so no old
     //                 record is ever re-read under the new layout as a phantom can't-fall bot.
-    //   bit  63       free
+    //   bit  63       mayTrampleLand — set = ballistic landings on trample-unsafe floors (farmland /
+    //                 turtle eggs) are allowed (strictly MORE capable). Appended 2026-08-31 (the trample
+    //                 arc); the pinned pre-release schema rule applies — history in CostPyramidCodec's
+    //                 sig-schema Javadoc, no version bump (owner ruling 2026-08-09, zero wild installs).
+    //                 The sig long is now FULL; the next realizability axis needs a schema widening.
     private static final int  SIG_INVULN         = 4;                              // bit 4 (= !takesDamage)
     private static final int  SIG_MAYFALL        = 62;                             // bit 62 (see the layout note)
+    private static final int  SIG_MAYTRAMPLE     = 63;                             // bit 63 (see the layout note)
     // The capability BOOLS, as one mask sigDominates can test in a single AND — bits 0..4 plus the appended
-    // mayFall bit. Non-contiguous by construction (see above); the "every bool set in b must be set in a" rule
-    // is bit-position-agnostic, so appending costs nothing.
-    private static final long SIG_BOOL_MASK      = 0b11111L | (1L << SIG_MAYFALL);
+    // mayFall + mayTrampleLand bits. Non-contiguous by construction (see above); the "every bool set in b
+    // must be set in a" rule is bit-position-agnostic, so appending costs nothing.
+    private static final long SIG_BOOL_MASK      = 0b11111L | (1L << SIG_MAYFALL) | (1L << SIG_MAYTRAMPLE);
     private static final int  SIG_MBH_SHIFT      = 5;                              // bits 5..12  (8 bits 0..255)
     private static final long SIG_MBH_MASK       = 0xFFL   << SIG_MBH_SHIFT;
     private static final int  SIG_JUMP_SHIFT     = 13;                             // bits 13..16 (4 bits)
@@ -365,6 +398,7 @@ public record BotCaps(
         if (mayToggleDoors)   s |= 1L << 3;
         if (!takesDamage)     s |= 1L << SIG_INVULN;
         if (mayFall)          s |= 1L << SIG_MAYFALL;
+        if (mayTrampleLand)   s |= 1L << SIG_MAYTRAMPLE;
         s |= (canBreak ? clampField(maxBreakHardness, 0xFF) : 0L) << SIG_MBH_SHIFT;
         s |= clampField(jumpHeight, 0xF)        << SIG_JUMP_SHIFT;
         s |= clampField(safeFallDistance, 0x1FFF) << SIG_SAFEFALL_SHIFT;

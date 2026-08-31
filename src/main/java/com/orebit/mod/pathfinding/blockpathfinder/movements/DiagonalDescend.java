@@ -58,6 +58,9 @@ public final class DiagonalDescend implements Movement {
             if (packed == MovementContext.UNBUILT) continue;
             long dstDesc = ctx.descriptorOf(nx, dy, nz, packed);
             if (!ctx.standable(dstDesc)) continue;
+            // TRAMPLE landing gate (owner ruling 2026-08-31, Descend's rule verbatim): the diagonal
+            // step-down lands with fall 1.0 — a 50% farmland trample; never target one.
+            if (!ctx.ballisticLandable(dstDesc)) continue;
 
             // The rest of the step-off transit (nx, y+1..y+2, nz) — proven by the dest's JUMP-level
             // HEADROOM bit (Descend's one-read rule), else read strictly (refusals, no breaks; the feet

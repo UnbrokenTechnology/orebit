@@ -105,7 +105,12 @@ public final class MineDown implements Movement {
         int dy = y - 1; // destination floor one below
         int packed = ctx.packedAt(x, dy, z);
         if (packed == MovementContext.UNBUILT) return;
-        if (!ctx.standable(ctx.descriptorOf(x, dy, z, packed))) return; // must land on solid ground
+        long dstDesc = ctx.descriptorOf(x, dy, z, packed);
+        if (!ctx.standable(dstDesc)) return; // must land on solid ground
+        // TRAMPLE landing gate (owner ruling 2026-08-31): the dig's drop-1 lands with fall 1.0 — a 50%
+        // farmland trample (mining into a farm from above); never land on a trample-unsafe floor.
+        // (Conservative for the macro shaft too: a refused cell below the stance refuses the direction.)
+        if (!ctx.ballisticLandable(dstDesc)) return;
 
         // Break the block the bot currently stands on so it can drop into it. RISKS_GRAVITY at that cell
         // forbids the break (don't undermine a gravity stack) — enforced inside EditScratch at the cell the

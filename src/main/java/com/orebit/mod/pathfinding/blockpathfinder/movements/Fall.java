@@ -359,7 +359,13 @@ public final class Fall implements Movement {
                 int packed = ctx.packedAt(nx, fy, nz);
                 if (packed == MovementContext.UNBUILT) { hitUnbuilt = true; break; } // unknown below
                 long sd = ctx.descriptorOf(nx, fy, nz, packed);
-                if (ctx.standable(sd)) { landingY = fy; break; }
+                if (ctx.standable(sd)) {
+                    // TRAMPLE landing gate (owner ruling 2026-08-31): a deep fall tramples farmland with
+                    // certainty (chance = fallDistance − 0.5). A trample-unsafe floor still ENDS the
+                    // column (you cannot fall through a floor) — it just emits nothing.
+                    if (ctx.ballisticLandable(sd)) landingY = fy;
+                    break;
+                }
                 // Arrest above any floor (§3.1): the highest hangable IS this cardinal's landing. One
                 // extra AND on the already-loaded long for every non-standable scanned cell. (This scan
                 // starts at y-2, so a vine at y/y-1 is only caught by the nibble paths' verify — the
@@ -391,8 +397,12 @@ public final class Fall implements Movement {
                 // No hangable check here: at the default caps this scan starts below maxFall (16) which
                 // is past HANG_MAX_DROP (7), and deep-curtain arrests are deliberately unsupported
                 // (owner ruling; see HANG_MAX_DROP). A custom maxFall < 7 forgoes the tiny residue.
-                if (ctx.standable(ctx.descriptorOf(nx, fy, nz, packed))) {
-                    tryLanding(ctx, out, nx, y, nz, fy, flags, safeFall, maxFall, hpCost, BASE_COST);
+                long softSd = ctx.descriptorOf(nx, fy, nz, packed);
+                if (ctx.standable(softSd)) {
+                    // Same trample landing gate as the primary scan: terminate, emit only if landable.
+                    if (ctx.ballisticLandable(softSd)) {
+                        tryLanding(ctx, out, nx, y, nz, fy, flags, safeFall, maxFall, hpCost, BASE_COST);
+                    }
                     break;
                 }
             }
@@ -730,7 +740,11 @@ public final class Fall implements Movement {
             if (packed == MovementContext.UNBUILT) return; // don't drop into unknown
             long d = ctx.descriptorOf(x, k, z, packed);
             if (ctx.standable(d)) {
-                tryLanding(ctx, out, x, y, z, k, 0, safeFall, maxFall, hpCost, 0f);
+                // Trample landing gate (2026-08-31): a release-drop onto farmland tramples — no emit,
+                // and the floor still ends the scan.
+                if (ctx.ballisticLandable(d)) {
+                    tryLanding(ctx, out, x, y, z, k, 0, safeFall, maxFall, hpCost, 0f);
+                }
                 return;
             }
             if (ctx.hangable(d)) {
