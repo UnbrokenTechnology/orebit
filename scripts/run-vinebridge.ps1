@@ -30,6 +30,11 @@
 #   vineupgreen     — vineup's ROUTE-EXISTS sibling: the corner rung restored, so the cardinal
 #                     ladder (Traverse + Ascend-with-discriminator INTO the vined feet cell)
 #                     routes it. EXPECTED: PASS crossing to the strip end.
+#   hangdrop        — the flagship (627,·,837/838) hang-sourced-Fall wedge (2026-08-31): a lateral
+#                     hang-to-hang Fall skips its walkoff phase (begins airborne), releases without
+#                     the over-column hold, and catches the target curtain BELOW its gap. Pre-fix
+#                     EXPECTED: FAIL hang-bob below target (never grounded, y oscillating at the
+#                     lower run's top). Post-fix: PASS descended to the goal.
 #
 # What it does (mirrors run-replan.ps1):
 #   1. resets run/replan to a deterministic state (fresh flat world, replan templates, stale results cleared),

@@ -228,6 +228,29 @@ public final class VineBridgeCourse {
         return vineupVariant() || vineupGreenVariant();
     }
 
+    /**
+     * {@code -Dorebit.vinebridge=hangdrop} — the flagship (627,·,837/838) HANG-SOURCED-FALL wedge
+     * (2026-08-31, attempt 5, t≈17.6k), replayed deterministically. The bot HANGS on a lone vine and
+     * the plan's next step is a lateral hang-to-hang {@code Fall} into the neighbour column's curtain.
+     * Fall's hold ({@code holdUntilOverTargetColumn}, the walkoff phase) is UNREACHABLE from a hang:
+     * the walkoff's {@code advanceWhen(!grounded && !clinging)} is already true at plan-begin for an
+     * airborne start, so PhaseRunner fast-forwards straight into the 'fall' phase — the bot releases
+     * with vel≈0 in its OWN column, air control needs ~4–5 blocks of drop per column of drift, and it
+     * enters the target column BELOW the curtain's gap, catching the lower disconnected run. The cling
+     * drive then bobs on that run's top edge forever — target ~2–3 above across an unclimbable air
+     * gap, never grounded, every grounded-gated check silent (the y-bob reads as an endless fall).
+     *
+     * <p>Scene: lone 2-vine column S (the hang), neighbour column T with an upper 3-vine run, a
+     * 2-cell air gap, a lower 3-vine run, and a floor+goal at its base; one shared host wall east of
+     * both. Pre-fix EXPECTED: FAIL budget with the bob (never grounded, y oscillating at the lower
+     * run's top, ~Y0+2..Y0+3) — or FAIL fell if the drift under-reaches (read the trace). Post-fix
+     * (the 'fall' phase gains the same hold): cling across, release over T, arrest on the UPPER run,
+     * climb down, release-drop through the gap, lower run, ground, goal — PASS standing at the goal.
+     */
+    private static boolean hangdropVariant() {
+        return "hangdrop".equalsIgnoreCase(System.getProperty("orebit.vinebridge", ""));
+    }
+
     /** Diagonal dirt-path cells in the path scenes — enough hops that one takes off with cruise carry. */
     private static final int PATH_LEN = 5;
 
@@ -239,7 +262,8 @@ public final class VineBridgeCourse {
         events.onServerStarted(course::start);
         events.onWorldTickEnd(course::tick);
         OrebitCommon.LOGGER.info("[Orebit/vinebridge] armed: variant={}",
-                vineupVariant() ? "VINEUP (DiagonalAscend into a vine curtain — flagship 207,118,297 replay)"
+                hangdropVariant() ? "HANGDROP (hang-sourced Fall walkoff-skip — flagship 627,·,837/838 replay)"
+                        : vineupVariant() ? "VINEUP (DiagonalAscend into a vine curtain — flagship 207,118,297 replay)"
                         : vineupGreenVariant() ? "VINEUPGREEN (vined landing routed via the cardinal ladder — the route-exists gate)"
                         : pathdownVariant() ? "PATHDOWN (DiagonalDescend corner-lift)"
                         : pathupVariant() ? "PATHUP (DiagonalAscend corner-lift)"
@@ -274,7 +298,10 @@ public final class VineBridgeCourse {
             // floor+1 even though a 15/16 floor SEATS the feet in the floor cell itself — passing the
             // path cell's own Y sends the search after a void floor one below (16 expansions, BLOCKED,
             // bot never leaves spawn; measured, pathdiag cut 3).
-            this.goal = vineupFamily()
+            this.goal = hangdropVariant()
+                    // The base of T's curtain: feet Y0 on the stone floor at Y0-1.
+                    ? new BlockPos(BASE_X, Y0, BASE_Z - 1)
+                    : vineupFamily()
                     // The exit strip's far end, PAST the vined landing — D must be an intermediate
                     // waypoint or comeTo's arrival radius masks the race (cuts 6–7).
                     ? new BlockPos(BASE_X + 1, Y0 + 2, BASE_Z + 3)
@@ -295,6 +322,8 @@ public final class VineBridgeCourse {
             // FakePlayerEntity to the level NPEs the first packet send (learned the hard way).
             if (pathupVariant()) {
                 owner.setPos(BASE_X + 2.5, Y0 + 2, BASE_Z - 0.5);   // pathup's stone pad is one level up
+            } else if (hangdropVariant()) {
+                owner.setPos(BASE_X + 4.5, Y0 + 1, BASE_Z + 3.5);   // hangdrop's disconnected owner pad
             } else if (vineupFamily()) {
                 owner.setPos(BASE_X + 2.5, Y0 + 1, BASE_Z - 1.5);   // middle of vineup's grass pad
             } else if (pathdiagVariant() || pathdownVariant()) {
@@ -309,6 +338,11 @@ public final class VineBridgeCourse {
             if (bot == null) {
                 finish("bot never spawned");
                 return;
+            }
+            if (hangdropVariant()) {
+                // Deterministic start: place the bot HANGING in S's lower vine (feet cell = the vine).
+                // The planless cling (fix A) holds it there until the goto's first plan adopts.
+                bot.setPos(BASE_X + 0.5, Y0 + 8, BASE_Z + 0.5);
             }
             if (vineupFamily()) {
                 // Deterministic start: spawn-beside-owner snapped the bot straight onto the wedge
@@ -579,8 +613,59 @@ public final class VineBridgeCourse {
             }
         }
 
+        /**
+         * The hang-sourced-Fall scene — see {@link #hangdropVariant}. Lone hang column S, gapped
+         * curtain column T one cell −z, shared host wall east of both, floor+goal at T's base,
+         * owner pad disconnected. Void elsewhere.
+         */
+        void paintHangdrop() {
+            BlockState air = Blocks.AIR.defaultBlockState();
+            BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+            BlockState stone = Blocks.STONE.defaultBlockState();
+            for (int dx = -4; dx <= 8; dx++) {
+                for (int dy = -4; dy <= 13; dy++) {
+                    for (int dz = -5; dz <= 7; dz++) {
+                        level.setBlockAndUpdate(new BlockPos(BASE_X + dx, Y0 + dy, BASE_Z + dz), air);
+                    }
+                }
+            }
+            // Shared host wall east of both vine columns (painted FIRST — support check).
+            for (int dy = -1; dy <= 9; dy++) {
+                level.setBlockAndUpdate(new BlockPos(BASE_X + 1, Y0 + dy, BASE_Z), stone);
+                level.setBlockAndUpdate(new BlockPos(BASE_X + 1, Y0 + dy, BASE_Z - 1), stone);
+            }
+            // S: the lone hang column — vines at Y0+8..Y0+9 only, VOID below (the flagship's lone
+            // vine at (627,97,838); the pre-fix release falls through this empty column).
+            for (int dy = 8; dy <= 9; dy++) {
+                level.setBlockAndUpdate(new BlockPos(BASE_X, Y0 + dy, BASE_Z),
+                        Blocks.VINE.defaultBlockState().setValue(VineBlock.EAST, Boolean.TRUE));
+            }
+            // T: upper run Y0+5..Y0+7, GAP Y0+3..Y0+4, lower run Y0..Y0+2 (the flagship's split
+            // curtain at (627,·,837): runs 95–98 and ≤92 with the 93–94 gap).
+            for (int dy = 5; dy <= 7; dy++) {
+                level.setBlockAndUpdate(new BlockPos(BASE_X, Y0 + dy, BASE_Z - 1),
+                        Blocks.VINE.defaultBlockState().setValue(VineBlock.EAST, Boolean.TRUE));
+            }
+            for (int dy = 0; dy <= 2; dy++) {
+                level.setBlockAndUpdate(new BlockPos(BASE_X, Y0 + dy, BASE_Z - 1),
+                        Blocks.VINE.defaultBlockState().setValue(VineBlock.EAST, Boolean.TRUE));
+            }
+            // Floor + goal at T's base.
+            level.setBlockAndUpdate(new BlockPos(BASE_X, Y0 - 1, BASE_Z - 1), stone);
+            // Disconnected owner pad (spawn footing only — void separates it from everything).
+            for (int dx = 4; dx <= 6; dx++) {
+                for (int dz = 2; dz <= 4; dz++) {
+                    level.setBlockAndUpdate(new BlockPos(BASE_X + dx, Y0, BASE_Z + dz), grass);
+                }
+            }
+        }
+
         /** Start ledge -> SPAN vines on a 4-tall north wall -> end ledge. Everything else is void. */
         void paint() {
+            if (hangdropVariant()) {
+                paintHangdrop();
+                return;
+            }
             if (vineupFamily()) {
                 paintVineup();
                 return;
@@ -668,6 +753,13 @@ public final class VineBridgeCourse {
             // the ledge and not grounded on anything. The crossing is only proven when the bot is STANDING on
             // the far ledge, so that is what this asserts: feet on (or past) the ledge column AND on real
             // ground, which no cell of the span can satisfy.
+            if (hangdropVariant()) {
+                // Standing at T's base — the one stance the below-target bob can never reach.
+                if (d < 0.75 && bot.blockPosition().getY() == Y0 && bot.grounded()) {
+                    finish("PASS descended the gapped curtain to the goal");
+                    return;
+                }
+            }
             if (vineupFamily()) {
                 // Standing at the strip's far end, PAST the vined landing — a stance the vine-top
                 // bob (never grounded, cursor parked on D) can never reach. Radius-matched to
@@ -697,6 +789,14 @@ public final class VineBridgeCourse {
                 return;
             }
             if (ticks >= BUDGET_TICKS) {
+                if (hangdropVariant()) {
+                    // The wedge signature: never grounded, bobbing at the lower run's top edge —
+                    // between the runs, in T's column, target hanging unreachably above the gap.
+                    if (!bot.grounded() && bot.getY() >= Y0 && bot.getY() <= Y0 + 4.5) {
+                        finish("FAIL hang-bob below target (the hang-sourced-Fall walkoff-skip wedge)");
+                        return;
+                    }
+                }
                 if (vineupVariant()) {
                     // Post-arc-rule, plain vineup's geometry has NO route (every composable cell is
                     // deliberately fenced), so the CORRECT outcome is a clean refusal: the bot never
