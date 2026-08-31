@@ -15,6 +15,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.BotSteering;
 import com.orebit.mod.pathfinding.blockpathfinder.ClutchModel;
 import com.orebit.mod.pathfinding.blockpathfinder.MovementContext;
 import com.orebit.mod.pathfinding.blockpathfinder.RegionBound;
+import com.orebit.mod.pathfinding.blockpathfinder.ServoMemory;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerControl;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Climb;
 import com.orebit.mod.config.Config;
@@ -240,6 +241,9 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
     boolean steeredThisTick;
     /** Simple name of the Movement whose steer ran this tick (written by the navigator). */
     String lastSteerMove = "-";
+
+    /** This bot's servo disturbance-observer state; see {@link #servoMemory()}. Allocated once. */
+    private final ServoMemory servoMemory = new ServoMemory();
 
     /** Reused mutable cursor for the {@link #mine} pre-flight refusal read (no per-check allocation). */
     private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
@@ -1351,6 +1355,16 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
     @Override
     public boolean horizontalCollision() {
         return this.horizontalCollision;   // vanilla's own flag, set from the ATTEMPTED movement
+    }
+
+    /**
+     * This bot's servo disturbance-observer memory ({@link com.orebit.mod.pathfinding.blockpathfinder.ServoMemory}).
+     * One instance for the bot's lifetime — the servo is static and needs somewhere to remember what it
+     * solved for last tick. Allocated once at construction, never on the hot path.
+     */
+    @Override
+    public ServoMemory servoMemory() {
+        return this.servoMemory;
     }
 
     @Override

@@ -337,6 +337,16 @@ public interface BotSteering {
      */
     default boolean horizontalCollision() { return false; }
 
+    /**
+     * Per-bot memory for the servo's disturbance observer — see {@link ServoMemory}.
+     *
+     * <p>{@link SteerControl} is static, so this is the one piece of state it needs carried between ticks.
+     * Returning {@code null} (the default) DISABLES the observer and leaves the servo bit-identical to its
+     * pre-observer behaviour, which is deliberate: a headless double that supplies no memory is not silently
+     * opted into a control law it was not written against.
+     */
+    default ServoMemory servoMemory() { return null; }
+
     default boolean standableBelow() { return false; }
 
     /**

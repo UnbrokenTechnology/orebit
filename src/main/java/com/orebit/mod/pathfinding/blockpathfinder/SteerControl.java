@@ -1104,6 +1104,48 @@ public final class SteerControl {
         return Math.sqrt(ux * ux + uz * uz) <= 1.0;
     }
 
+    /** Observer gain: the fraction of the estimate's measured error folded in each tick. Small enough that
+     *  the estimate tracks the MEAN of a disturbance that alternates (the bbox-average push changes
+     *  discontinuously as the body crosses a cell plane) instead of chasing the alternation and going
+     *  anti-phase; large enough to converge in a handful of ticks. */
+    private static final double OBSERVER_GAIN = 0.35;
+    /** Slow leak, so a stale estimate fades when the bot leaves whatever was pushing it. Costs a small
+     *  standing residual at equilibrium — {@code (1-LEAK)/GAIN} of the disturbance, ~6%, i.e. ~0.0008
+     *  blocks/tick against water's 0.014 — which is far inside any arrive tolerance. */
+    private static final double OBSERVER_LEAK = 0.98;
+    /** Authority bound. Deliberately NOT tuned to water (0.014/tick): the observer is medium-agnostic and
+     *  must also answer bubble columns and mob shove, so the bound is on how much correction the servo may
+     *  ever attribute to the world, not on which force it is. */
+    private static final double OBSERVER_MAX = 0.08;
+    /** Squared position jump that means "teleported / re-seated", not "pushed". */
+    private static final double OBSERVER_JUMP_SQ = 4.0;
+
+    /**
+     * Fold this tick's residual into the disturbance estimate (see {@link ServoMemory}).
+     *
+     * <p>{@code actuate} solves the input in closed form, so absent any disturbance the velocity NOW should
+     * be exactly the velocity it solved for last tick. With the feed-forward already active the actual
+     * relation is {@code v = desired + (d_true - d_est)*q}, so the residual measures the ERROR IN THE
+     * ESTIMATE — which is why this INTEGRATES rather than averaging. A plain low-pass would decay to zero the
+     * moment compensation started working and hand the push straight back.
+     */
+    private static void observeDisturbance(BotSteering b, ServoMemory mem, double q) {
+        if (!mem.armed || q <= EPS) return;
+        double jx = b.x() - mem.lastX, jz = b.z() - mem.lastZ;
+        if (jx * jx + jz * jz > OBSERVER_JUMP_SQ) {   // teleport / re-seat: the residual is meaningless
+            mem.reset();
+            return;
+        }
+        double rx = (b.velX() - mem.lastDesiredX) / q;   // /q: back out of the post-drag frame
+        double rz = (b.velZ() - mem.lastDesiredZ) / q;
+        mem.dEstX = clampMag(mem.dEstX * OBSERVER_LEAK + OBSERVER_GAIN * rx, OBSERVER_MAX);
+        mem.dEstZ = clampMag(mem.dEstZ * OBSERVER_LEAK + OBSERVER_GAIN * rz, OBSERVER_MAX);
+    }
+
+    private static double clampMag(double v, double max) {
+        return v > max ? max : (v < -max ? -max : v);
+    }
+
     private static void actuate(BotSteering b, String tagName, String tagDead,
                                 double errx, double errz, double faceX, double faceZ) {
         double emag = Math.sqrt(errx * errx + errz * errz);
@@ -1140,9 +1182,43 @@ public final class SteerControl {
         // over-command oscillates. If a sprint seam is ever added, this becomes exact.
         double q = dragQ(b);
         double k = inputK(b, q);
-        double ux = (errx + b.velX() * (1.0 - q)) * k;   // the input vector, in key units
-        double uz = (errz + b.velZ() * (1.0 - q)) * k;
+
+        // ---- DISTURBANCE FEED-FORWARD (the term that survives at zero error) ----------------------------
+        //
+        // Everything above is a cascade whose every term vanishes as the error does, so under a CONSTANT
+        // external push the servo settles at a standing offset: its scheduled thrust shrinks with distance
+        // while the push does not, and the crossing point is a stable attractor short of the anchor. That is
+        // the flagship (492,37,576) freeze and the `diagcascade` card.
+        //
+        // Carrying a per-tick disturbance d through the SAME recurrence actuate already solves:
+        //     v(t+1) = (v + d + A*u)*q = desired   =>   u = (err + v*(1-q))*k  -  d/A
+        // so the correction is one additive term and needs no new gain. A = 1/(k*q) from the existing
+        // helpers, hence d/A == d*k*q. It is exact rather than approximate because vanilla adds the fluid
+        // push in baseTick, BEFORE travel's input accel — both pre-drag, one frame (Entity.java:510).
+        ServoMemory mem = b.servoMemory();
+        double ffx = 0.0, ffz = 0.0;
+        if (mem != null) {
+            observeDisturbance(b, mem, q);
+            ffx = mem.dEstX * k * q;
+            ffz = mem.dEstZ * k * q;
+        }
+
+        double ux = (errx + b.velX() * (1.0 - q)) * k - ffx;   // the input vector, in key units
+        double uz = (errz + b.velZ() * (1.0 - q)) * k - ffz;
         double umag = Math.sqrt(ux * ux + uz * uz);
+
+        // Record what we solved for, and whether the world's answer next tick will be worth believing. Done
+        // BEFORE the early-outs below so no path leaves a stale arming behind.
+        if (mem != null) {
+            mem.lastDesiredX = errx + b.velX();      // every caller passes err = desired - vel
+            mem.lastDesiredZ = errz + b.velZ();
+            mem.lastX = b.x();
+            mem.lastZ = b.z();
+            // Believe the residual only when we actually delivered what we asked for. A saturated tick's
+            // shortfall is our own clipping, a quiescent tick commands nothing, and a wall is not a force to
+            // fight — compensating for a collision just presses harder into it.
+            mem.armed = !dead && umag <= 1.0 && !b.horizontalCollision();
+        }
 
         // §2.2 SEMANTIC yaw: face the step's target; yaw onto the correction only when the keys cannot
         // deliver it. That condition is now EXACT — |u| > 1 means "more than full input is required" —
@@ -1708,9 +1784,59 @@ public final class SteerControl {
         // already computed, so it costs nothing to establish it first.
         double errx = dvx - b.velX();
         double errz = dvz - b.velZ();
+
         double emag = Math.sqrt(errx * errx + errz * errz);
         boolean dead = emag < SERVO_DEADBAND;
         tag(dead ? tagDead : tagName);
+
+        // ---- THE INPUT IS SOLVED, NOT APPROXIMATED — WITH WATER'S OWN CONSTANTS -------------------------
+        //
+        // This law used to be `fwd = min(1, SERVO_GAIN * emag)`: the pre-2026-08-26 form, which actuate() was
+        // converted away from and this servo was not. Two faults, and they compound.
+        //
+        // 1. SERVO_GAIN IS A GROUND CONSTANT. It is 1/(A*q) evaluated on stone:
+        //        A = 0.1 * (0.216/0.6^3) * 0.98 = 0.098    q = 0.6 * 0.91 = 0.546   ->  1/(A*q) = 18.7
+        //    Water's numbers are not close: A = WATER_ACCEL = 0.02, q = 0.9 prone / 0.8 upright, giving
+        //    1/(A*q) = 55.6 / 62.5. So the swim servo UNDER-COMMANDED BY 3.1-3.5x on every tick, in every
+        //    medium-appropriate situation, disturbance or none.
+        // 2. It omitted the `v*(1-q)` term, so it was also wrong in FRAME — err is a POST-drag quantity while
+        //    the input acts PRE-drag (vanilla applies friction at the end of the tick).
+        //
+        // Measured consequence, and the reason the flagship (492,37,576) wedge existed at all: at that stall
+        // desired = gain*dist = 0.111*0.357 = 0.0397 with v = 0, so the old law commanded
+        // min(1, 18*0.0397) = 0.714 — matching the observed fwd=0.70 exactly. The correct solve asks for
+        // 0.0397*55.6 = 2.21, i.e. SATURATION. Full throttle puts 0.02/tick into the water against a
+        // 0.014/tick push and the bot simply leaves. The push only ever won because the servo was delivering
+        // a third of the thrust its own model claimed.
+        //
+        // The disturbance feed-forward stays, and is now expressed where it belongs — in input units, u_ff =
+        // -d/A — because a real current, a bubble column or a mob shove is a genuine external force that no
+        // amount of correct gain models. On a correct model it reads ~0 where nothing is pushing, which is
+        // the property the old gain deficit was hiding.
+        double swimQ = swimDrag(b.prone());
+        double swimK = 1.0 / (WATER_ACCEL * swimQ);
+        ServoMemory swimMem = b.servoMemory();
+        double swimFfx = 0.0, swimFfz = 0.0;
+        if (swimMem != null) {
+            observeDisturbance(b, swimMem, swimQ);
+            swimFfx = swimMem.dEstX / WATER_ACCEL;          // u_ff = -d/A, in input units
+            swimFfz = swimMem.dEstZ / WATER_ACCEL;
+        }
+        double sux = (errx + b.velX() * (1.0 - swimQ)) * swimK - swimFfx;
+        double suz = (errz + b.velZ() * (1.0 - swimQ)) * swimK - swimFfz;
+        double sumag = Math.sqrt(sux * sux + suz * suz);
+
+        // Record what this law asked for, so next tick's residual is meaningful. Same arming rules as
+        // actuate(): a saturated tick did not deliver what it asked, a quiescent tick asked for nothing, and
+        // a wall is not a force to fight. `dv` is the desired velocity BEFORE the feed-forward — the observer
+        // must compare against what the servo intended, not against its own correction.
+        if (swimMem != null) {
+            swimMem.lastDesiredX = dvx;
+            swimMem.lastDesiredZ = dvz;
+            swimMem.lastX = b.x();
+            swimMem.lastZ = b.z();
+            swimMem.armed = !dead && sumag <= 1.0 && !b.horizontalCollision();
+        }
 
         // ---- vertical: ONE set-point, and for the prone pose TWO actuators ------------------------------
         //
@@ -1780,15 +1906,20 @@ public final class SteerControl {
             look = proneLookYFor(slope * arriveXZ + vgain * (depth - b.y()));
         }
 
-        // ---- actuation: face the velocity error, hold forward --------------------------------------------
+        // ---- actuation: face the INPUT, hold forward -----------------------------------------------------
+        // The heading is the solved input rather than the raw error. With no feed-forward and no v*(1-q) term
+        // the two directions coincide, which is why the old law could get away with facing `err`; once either
+        // term is present they diverge, and it is the INPUT that has to be pointed where the thrust is needed.
+        // Still no strafe: water's thrust is a disc of radius WATER_ACCEL that facing + forward covers
+        // completely, so the yaw carries the whole direction (see the note above swimDrag).
         double hx = 0.0, hz = 0.0;
-        if (!dead) {
-            hx = errx / emag; hz = errz / emag;              // the correction IS the heading (water actuation)
+        if (!dead && sumag > EPS) {
+            hx = sux / sumag; hz = suz / sumag;              // the correction IS the heading (water actuation)
         } else {
             double vl = Math.sqrt(dvx * dvx + dvz * dvz);    // at speed: hold the travel heading and coast
             if (vl > EPS) { hx = dvx / vl; hz = dvz / vl; }
         }
-        double fwd = dead ? 0.0 : Math.min(1.0, SERVO_GAIN * emag);
+        double fwd = dead ? 0.0 : Math.min(1.0, sumag);
 
         if (prone) {
             // Synthesize a look vector whose NORMALIZED y is exactly the commanded set-point: scaling the
