@@ -115,6 +115,16 @@ public final class ParkourCourse {
     /** Soul sand: a full-block SLOW floor (speedFactor 0.4, jumpFactor 1.0 — NOT reduced-jump like honey),
      *  so it reaches the envelope's soul-sand row and tightens the offered gaps. */
     private static final BlockState SOUL = Blocks.SOUL_SAND.defaultBlockState();
+    /** Dirt path: the 15/16 SEATED-FEET floor (topY 15 — resting feet sit IN the floor cell at +0.9375,
+     *  foot cell == floor cell), the village-terrain block behind the whole cell-quantization defect
+     *  family. Distinct from {@link #SLAB} (8/16 — feet rest in the cell ABOVE, no seating flip). */
+    private static final BlockState PATH = Blocks.DIRT_PATH.defaultBlockState();
+    /** Farmland at full moisture: the TRAMPLE-UNSTABLE landing (FarmBlock.fallOn: chance = fallDistance
+     *  − 0.5 → certain from any drop-1 arc's ~2.25 fall) — landing on it converts it to full DIRT and
+     *  pushEntitiesUp lifts the bot +1/16, flipping the foot cell out of the planned stand. Moisture 7 so
+     *  random-tick drying (≈8 random ticks ≈ 9k+ game-ticks) can never convert it within a trial. */
+    private static final BlockState FARM = Blocks.FARMLAND.defaultBlockState()
+            .setValue(BlockStateProperties.MOISTURE, 7);
     private static final BlockState BAMBOO = Blocks.BAMBOO.defaultBlockState();
     private static final BlockState ICE_BLK = Blocks.ICE.defaultBlockState();          // friction 0.98
     private static final BlockState BLUE_ICE_BLK = Blocks.BLUE_ICE.defaultBlockState();// friction 0.989
@@ -179,6 +189,14 @@ public final class ParkourCourse {
         boolean soulRunway;             // soul-sand takeoff+runway (slow floor — tighter envelope row)
         boolean soulTakeoff;            // STONE runway but the takeoff cell ONLY is soul sand (issue-1 repro:
                                         //   +X momentum builds on stone, only the launch block is slow)
+        boolean pathTakeoff;            // STONE runway but the takeoff cell ONLY is dirt path (15/16): the
+                                        //   seated takeoff foot (== floor cell) against a FULL landing whose
+                                        //   feet sit one ABOVE — the flagship (1194,63,1256) landing-latch pin
+        boolean farmLanding;            // the LANDING cell is FARMLAND and the strip beyond is 1-wide
+                                        //   IN-LINE (no 3-wide platform, no perpendicular walkway): the
+                                        //   aligned scan terminates AT the farm cell and the offset probe
+                                        //   offers only ±1 OFF-line cells, so everything past the gap is
+                                        //   reachable ONLY through the trample-unstable landing
         BlockState gapFloor;            // magma/honey placed in the FIRST gap cell (null = normal void gap)
         boolean fastEntry;              // owner-gate: force a full-SPRINT approach (real 3-stone run) into the jump
         boolean descendRunway;          // raised (Y0+1) approach stepping DOWN onto the takeoff cell — the
@@ -685,6 +703,30 @@ public final class ParkourCourse {
         void ownerRepro() {
             slowStepTrial("slowstep.honey", HONEY);
             slowStepTrial("slowstep.soul", SOUL);
+            // 15/16-TAKEOFF diagonal CONTROL (the flagship (1194,63,1256) investigation, 2026-08-31): a
+            // gap-1 diagonal from a dirt-path takeoff onto a FULL STONE landing. Proves the SEATED launch
+            // alone is consistent end-to-end (search seat, feetYOf lift, envelope, done) — both trials
+            // PASS. The flagship's latch needed the extra ingredient this control deliberately omits: a
+            // FARMLAND landing whose fallOn tramples it to dirt (+1/16, 75%/landing at flat fall
+            // distance) under the planned stand — see the trample cards beside it.
+            // REGISTERED AT THE TAIL, never mid-list: the first cut registered after diag3 and shifted
+            // every later trial's snake-grid base by 2, marching slowstep.honey onto the documented
+            // positional degeneracy (DESIGN-diagonal-vertical-moves.md Known residuals — the slowstep
+            // incident, verbatim).
+            pathDiag("pathdiag1", 2, 0, 2);
+            // FARMLAND-TRAMPLE landing latch (the flagship (1194,63,1256) conviction, 2026-08-31): a
+            // falling gap-1 cardinal onto FARMLAND. FarmBlock.fallOn tramples at chance fallDistance−0.5
+            // — the drop-1 arc falls ~2.25 → CERTAIN (the flagship's flat arc was 75%; falling makes the
+            // card deterministic). The trample converts the landing to full dirt (+1/16), pushEntitiesUp
+            // lifts the bot to exactly landY+1.000, the foot cell flips out of the planned seated stand,
+            // and both the envelope and done latch — the bot's own landing edits the world under the
+            // plan. expectRefusal (owner ruling 2026-08-31, the TRAMPLE_UNSAFE arc): pre-fix the planner
+            // wrongly OFFERS the landing → attempt-and-latch = FAIL (red); post-fix it declines
+            // trample-unsafe landings → clean nav-gave-up = PASS (soulflat2 semantics).
+            farmFall("farmfall1", 2, -1, 0);
+            markRefusal("farmfall1.walkin", "farmfall1.rest");
+            markRefuseNote("farmfall1.walkin", "trample-unsafe landing (farmland) declined");
+            markRefuseNote("farmfall1.rest", "trample-unsafe landing (farmland) declined");
         }
 
         /**
@@ -1139,6 +1181,35 @@ public final class ParkourCourse {
                 b[1] += 1;
             }
             trials.add(new Trial(name, a, 1, 1, jdx, jdy, jdz, Template.REACH, false, b[0], b[1]));
+        }
+
+        /** Cardinal falling pair with {@code farmLanding} — the trample-latch card. */
+        void farmFall(String name, int jdx, int jdy, int jdz) {
+            addFarmTrial(name + ".walkin", Approach.WALKIN, jdx, jdy, jdz);
+            addFarmTrial(name + ".rest", Approach.REST, jdx, jdy, jdz);
+        }
+
+        void addFarmTrial(String name, Approach a, int jdx, int jdy, int jdz) {
+            int[] b = nextBase();
+            Trial t = new Trial(name, a, 1, 0, jdx, jdy, jdz, Template.REACH, false, b[0], b[1]);
+            t.farmLanding = true;
+            trials.add(t);
+        }
+
+        /** {@link #diag}'s shape with {@code pathTakeoff} — the 15/16 seated-launch diagonal pair. */
+        void pathDiag(String name, int jdx, int jdy, int jdz) {
+            addPathDiagTrial(name + ".walkin", Approach.WALKIN, jdx, jdy, jdz);
+            addPathDiagTrial(name + ".rest", Approach.REST, jdx, jdy, jdz);
+        }
+
+        void addPathDiagTrial(String name, Approach a, int jdx, int jdy, int jdz) {
+            int[] b = nextBase();
+            if (Math.floorMod(b[0] - b[1], RegionAddress.LEAF_SIZE) == 0) {
+                b[1] += 1;
+            }
+            Trial t = new Trial(name, a, 1, 1, jdx, jdy, jdz, Template.REACH, false, b[0], b[1]);
+            t.pathTakeoff = true;
+            trials.add(t);
         }
 
         /**
@@ -1761,6 +1832,10 @@ public final class ParkourCourse {
                 // soulTakeoff: 1-wide STONE runway with soul sand ONLY on the last (takeoff) cell. Placed BEFORE
                 // the wideRunway branch so no stone side-cell exists to corner-cut the diagonal from.
                 else if (tr.soulTakeoff) placeState(cx, Y0, cz, k == RUN - 1 ? SOUL : FLOOR);
+                // pathTakeoff: soulTakeoff's shape with the 15/16 dirt path on the takeoff cell only —
+                // the runway stays full stone so approach momentum and the runup servo are unchanged;
+                // the SEATING flip happens exactly at the launch block, as on the flagship's village path.
+                else if (tr.pathTakeoff) placeState(cx, Y0, cz, k == RUN - 1 ? PATH : FLOOR);
                 // descendRunway (owner ruling 2026-07-31): RAISED approach stepping DOWN onto the takeoff
                 // cell right before the jump — the planner must chain Descend into the Parkour, grounding
                 // the bot on the takeoff with carried momentum (the hot-entry condition).
@@ -1807,7 +1882,24 @@ public final class ParkourCourse {
                     place(cx, Y0 + 2, cz);
                 }
             }
-            if (tr.template == Template.REACH) {
+            if (tr.farmLanding) {
+                // Farm cell + 1-wide IN-LINE continuation (see the field comment: only the farm cell
+                // enters the far side). No water: FARM ships moisture 7, drying is out of trial range.
+                placeState(tr.landX, tr.landY, tr.landZ, FARM);
+                for (int k = 1; k <= GOAL_LEN; k++) {
+                    place(tr.landX + k * tr.cdx, tr.landY, tr.landZ + k * tr.cdz);
+                }
+                // CEILING over the STRIP cells only, at landY+3 (walking headroom feet/head at +1/+2
+                // stays clear; an arc's descent into the column does not): cut 1 proved the FALLING tier
+                // scans DEEPER gap columns, so a gap-2 falling jump landed directly on the strip's first
+                // stone, overflying the farm entirely — identical takeoff numbers red and green, goal
+                // reached without ever touching the farmland. The farm cell keeps open sky — it is the
+                // one intended landing, and with the strip arcs blocked the post-fix verdict is a true
+                // refusal (no route at all).
+                for (int k = 1; k <= GOAL_LEN; k++) {
+                    place(tr.landX + k * tr.cdx, tr.landY + 3, tr.landZ + k * tr.cdz);
+                }
+            } else if (tr.template == Template.REACH) {
                 for (int k = 0; k <= GOAL_LEN; k++) {
                     int cx = tr.landX + k * tr.cdx;
                     int cz = tr.landZ + k * tr.cdz;
