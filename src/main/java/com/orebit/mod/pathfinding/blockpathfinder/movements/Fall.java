@@ -996,6 +996,21 @@ public final class Fall implements Movement {
                 //
                 // translating=false: a landing is not a lip crossing, so the hold is never relaxed away.
                 .drive((b, v) -> {
+                    // THE HOLD, HERE TOO (owner-directed 2026-08-31; the hangdrop card's conviction —
+                    // flagship attempt 5, (627,·,837/838)): a HANG-SOURCED Fall begins airborne, so the
+                    // walkoff phase's advanceWhen (!grounded && !clinging) is already true at plan-begin
+                    // and PhaseRunner fast-forwards straight past the phase that carries this hold. The
+                    // bot then released with vel≈0 in its OWN column, drifted ~1 column per 4–5 blocks of
+                    // drop, entered the target column BELOW its curtain's gap, and bobbed on the lower
+                    // disconnected run forever (never grounded — every grounded-gated check silent).
+                    // The primitive self-disables off climbables, with support underneath, and within
+                    // COLUMN_DEADBAND of the target, so every ordinary mid-air drop is untouched; from a
+                    // hang it clings (sneak arrests the −0.15/t slide), translates along the SOURCE
+                    // climbable, and losing the cling at the boundary IS the crossing (the owner's
+                    // V./../.V derivation — no target-column climbable required). Ordered FIRST: sneak,
+                    // once set, is never cleared by SteerControl, so the stance/cling calls below
+                    // compose with it rather than race it.
+                    SteerControl.holdUntilOverTargetColumn(b, v);
                     SteerControl.arriveOnTarget(b, v);
                     SteerControl.holdClimbableStance(b, v, false);
                     // HANG-LANDING CONVERGENCE (owner-ratified 2026-08-19; design settled by the
