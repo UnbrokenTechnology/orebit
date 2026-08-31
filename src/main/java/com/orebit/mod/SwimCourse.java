@@ -90,8 +90,62 @@ public final class SwimCourse {
     private static final int SHAFT_BOTTOM_Y = S - 10;
     private static final int SIDE_GAP_Y = S - 6;
 
+    /**
+     * {@link Kind#DIAGONAL_CASCADE} — the flagship freeze site TRANSCRIBED from the run world, not invented.
+     *
+     * <p>Rows are X ascending (world x489..x494), characters are Z ascending (world z574..z580), and array
+     * index 0 is the TOP layer (world y=45), so layer {@code k} sits at {@code CASCADE_TOP_Y - k}. Legend:
+     * {@code #} solid, {@code .} air, {@code ~} water in the original.
+     *
+     * <p><b>Water is stamped as AIR and regenerated from one source.</b> Flowing and falling water cannot be
+     * placed directly — without its feeding source vanilla drains it within a few ticks — and the real feed is
+     * an ocean (1463 level-0 sources above y=48, measured 2026-08-31), which cannot go in a tile. So the tile
+     * stamps the SOLIDS verbatim and re-feeds the watercourse from a single source at its head, then the built
+     * world is checked against the original's push vectors before the card is believed.
+     *
+     * <p><b>Why transcription after seven synthetic attempts.</b> The y=37 layer is the answer: {@code x491}
+     * and {@code x492} are both {@code ##~~...}, i.e. a 2x2 water pocket spanning z576..z577, and the flagship
+     * move was the DIAGONAL across it, (491,37,577)->(492,37,576). Every synthetic fixture used a ONE-WIDE
+     * lane, where a diagonal cannot exist at all — so the planner was never able to offer DiagonalSprintSwim
+     * regardless of how exactly the push was reproduced (and it was reproduced, to six decimals, in the very
+     * first one). The pocket is the load-bearing detail, and it is the one thing hand-designed geometry kept
+     * omitting.
+     */
+    private static final String[][] CASCADE_MAP = {
+        /* y=45 */ { "#~.....", "#......", "#......", ".......", ".......", "......." },
+        /* y=44 */ { "#~~....", "#~.....", "#......", ".......", ".......", "......." },
+        /* y=43 */ { "##~....", "#~.....", "#......", ".......", ".......", "......." },
+        /* y=42 */ { "##~....", "#~~....", "#~.....", "#......", ".......", "......." },
+        /* y=41 */ { "##~~...", "##~....", "#~~....", "#~.....", "#......", "......." },
+        /* y=40 */ { "###~...", "##~....", "##~....", "#~.....", "#......", "#......" },
+        /* y=39 */ { "###~...", "##~....", "##~....", "#~~....", "#......", "#......" },
+        /* y=38 */ { "###~...", "##~~...", "##~....", "##~....", "##.....", "#......" },
+        /* y=37 */ { "###~...", "###~...", "##~~...", "##~~...", "##.....", "##....." },
+        /* y=36 */ { "###~...", "###~...", "###~~..", "###~...", "###....", "##....." },
+        /* y=35 */ { "###~...", "###~...", "####~..", "###~...", "###....", "###...." },
+        /* y=34 */ { "###~...", "###~...", "###~~..", "###~~..", "###~...", "###...." },
+        /* y=33 */ { "###~...", "###~...", "###~~..", "####~..", "###~~..", "####..." },
+    };
+    /** World Y of {@code CASCADE_MAP[0]} (the original's y=45). */
+    private static final int CASCADE_TOP_Y = S - 12;
+
     private static final int WARMUP_TICKS = 120;
     private static final int SETTLE_TICKS = 40;
+    /**
+     * Settle window for {@link Kind#DIAGONAL_CASCADE}, which needs FAR longer than the shared 40.
+     *
+     * <p>Every other card places its water as SOURCES, which are final the tick they are set. This one places
+     * a single source and lets vanilla derive a 12-cell descent plus its lateral spread — and water advances
+     * roughly one block per 5 ticks, so the course needs hundreds of ticks to reach the state the card is
+     * about. {@link #WARMUP_TICKS} only applies to trial index 0; every later trial got 40.
+     *
+     * <p>MEASURED 2026-08-31, and it invalidated a lot of earlier reasoning: at 40 ticks the bot spawned on a
+     * cell that is level-1 water in the finished tile and read {@code inWater=0}, so the planner priced
+     * {@code Diagonal + Traverse + Traverse} — DRY moves — and nothing swam. Worse, every world dump used to
+     * diagnose this card had been captured at the END of a run, long after settling, so it showed a tile the
+     * planner never saw. When a fluid card misbehaves, check the water AT PLAN TIME, not post-mortem.
+     */
+    private static final int CASCADE_SETTLE_TICKS = 600;
     private static final int NAV_RETRY_WINDOW = 40;
     private static final int MAX_NAV_RETRY = 5;
     /** Per-trial attempt budget (ticks). Swimming is slow (surface paddle 9.09 t/block), and a deep dive +
@@ -219,7 +273,7 @@ public final class SwimCourse {
                         //   mid-path") and a portal cell is not bubbleUp, so no ride edges exist — the serpentine
                         //   is the ONLY plannable route, and any overshoot clip teleports the bot to the End,
                         //   caught by the dimension tripwire. Owner-designed 2026-08-16.
-        SWIM_MAZE_LAVA  // the serpentine under an OPEN-FENCE-GATE ceiling with a LAVA blanket resting on it —
+        SWIM_MAZE_LAVA, // the serpentine under an OPEN-FENCE-GATE ceiling with a LAVA blanket resting on it —
                         //   keeps the cruise lethal under a ceiling, which neither a stone roof NOR a closed
                         //   gate can do (the swimturn lesson: a solid roof turns a column clip into a
                         //   recoverable pin, and a CLOSED gate's wall was owner-refuted 2026-08-16 for the same
@@ -236,6 +290,34 @@ public final class SwimCourse {
                         //   So the card verifies cruise + corners + a safe under-ceiling ride; the burn tripwire
                         //   stays armed for genuine wall clips, whose ballistic pop through the collisionless
                         //   gate CAN cross into the lava. Owner-designed 2026-08-16.
+        DIAGONAL_CASCADE  // The 2026-08-31 flagship freeze at (492,37,576), TRANSCRIBED from the run world
+                        //   (see CASCADE_MAP). The bot swam a DiagonalSprintSwim toward (492,37,576), stopped
+                        //   0.208 short of its segment end, and stayed there for 29,121 ticks: correct
+                        //   heading, fwd=0.42, hcol=false, vel==0.0000. Its thrust was exactly cancelled by
+                        //   vanilla's water push, and the servo cascade has no feed-forward term that survives
+                        //   at zero error, so the two balanced at a STABLE ATTRACTOR short of the waypoint and
+                        //   `reached` was never satisfiable.
+                        //
+                        //   THE PUSH. Entity.updateFluidHeightAndDoFluidPushing AVERAGES FluidState.getFlow
+                        //   over every cell the bbox overlaps, scales by 0.014, and — for a Player, the
+                        //   !instanceof branch — does NOT normalize. Two cells matter here:
+                        //     (492,37,576) FALLING, full height, solid face adjacent -> getFlow takes the
+                        //         falling branch (normalize().add(0,-6,0)) = (0,-0.98639,+0.16440)
+                        //     (492,37,577) level-1 flowing (amount 7, own height 0.778), AIR above = (0,0,+1)
+                        //   Centred in the first cell a prone bot samples only it: push (0,-0.01381,+0.00230).
+                        //   Nudged 0.208 toward the second its bbox crosses the plane and samples BOTH: push
+                        //   (0,-0.00691,+0.00815). So the opposing component GROWS as the bot falls behind and
+                        //   SHRINKS as it closes — while the arrive servo's thrust shrinks faster still. Where
+                        //   those curves cross is the attractor.
+                        //
+                        //   WHY THIS IS A TRANSCRIPTION. Seven synthetic geometries failed to reproduce it and
+                        //   the reasons are all recorded below at the trial's start/goal block. The short
+                        //   version: the push was never the hard part (the FIRST synthetic tile matched it to
+                        //   six decimals) — the hard part is that the flagship move was PRONE and DIAGONAL,
+                        //   and a diagonal only exists in a pocket at least two cells wide. Hand-designed
+                        //   1-wide lanes made it unofferable. The real y=37 layer is a 2x2 pocket.
+                        //
+                        //   The harness bakes in NO fix and asserts NO mechanism — it reproduces and records.
     }
 
     /** One water challenge: a kind + its tank dimensions, with start/goal geometry precomputed from its base. */
@@ -348,6 +430,78 @@ public final class SwimCourse {
                 return;
             }
 
+            if (kind == Kind.DIAGONAL_CASCADE) {
+                // Transcribed flagship site (see CASCADE_MAP / buildDiagonalCascade). Local (i,j) index the map's
+                // X row and Z char; world x = baseX+1+i, world z = zc-3+j, world y = CASCADE_TOP_Y - k.
+                //
+                // THE BOT SWIMS UPSTREAM. Start at the FOOT of the watercourse (original (493,33,578)), goal
+                // at its HEAD (original (489,44,575)). Direction is not incidental — it is the mechanism:
+                //   * The flagship move was OPPOSED by the current. The bot travelled -Z while the push at
+                //     (492,37,576) was +Z at 0.008151/tick, and thrust-cancelled-by-push is the whole defect.
+                //     Routing downstream instead puts the current BEHIND the bot, where it helps.
+                //   * Downstream also hands the planner a shortcut: measured 2026-08-31, a top-to-bottom goal
+                //     produced `Fall, Fall, DiagonalDescend` — the bot dropped through the wedge row in free
+                //     air (trace flags 0 0 0 0 0, not in water at all) and never swam a stroke. Going UP,
+                //     falling is not on the table and every cell must be swum.
+                // The head is seven cells above the wedge and clear of it in X and Z, so the block tier's
+                // +/-1 goal tolerance cannot be satisfied anywhere near (492,37,576) and it stays an INTERIOR
+                // waypoint on the way.
+                //
+                // SEVEN synthetic attempts failed before this, and the reasons are worth not re-deriving:
+                //  (a) the course PASS gate is dist < 1.8, so a bot settling 0.68 short still scores PASS;
+                //  (b) a flow-opposed cell at the LAST waypoint is forgiven by the +/-1 goal tolerance — the
+                //      plan reported COMPLETE from the NEIGHBOURING cell and the bot never entered the flow;
+                //  (c) an interior flow cell on a straight run is crossed at ~0.14 blocks/tick of cruise
+                //      momentum and a 0.008/tick push never bites;
+                //  (d) a purely VERTICAL rise passes even at 11 cells of continuous 0.0138/tick push, because
+                //      the vertical channel gets holdDepth's jump/sink impulses;
+                //  (e) hand-placed pools that do not meet the fall leave an air gap, splitting the water into
+                //      disconnected bodies — no route is offered and the bot never moves;
+                //  (f) capping a column with stone makes a one-block prone-only squeeze, which is the
+                //      gapnoinit shape and is correctly refused;
+                //  (g) and the one that actually mattered: a 1-WIDE lane cannot offer a diagonal at all, so
+                //      DiagonalSprintSwim — the move that hung — was never on the table. The real y=37 layer
+                //      is a 2x2 pocket, which is why this card is transcribed rather than designed.
+                // START on the flagship's own departure cell, original (491,37,577), and run the bot the way
+                // the flagship ran it. The wedge is then wp0 — which is exactly where the flagship stalled,
+                // on wp0 of a 43-waypoint plan.
+                //
+                // DIRECTION IS A LOCAL AXIS QUESTION, not upstream-vs-downstream. The flagship move was
+                // (491,37,577)->(492,37,576): +X and -Z, against a push that is purely +Z (0.008151/tick).
+                // Only the -Z COMPONENT is opposed. Routing the bot to the course HEAD instead sends it -X,
+                // so the planner never has reason to enter x492 and the diagonal is never offered — measured
+                // 2026-08-31. The goal therefore sits EAST of the wedge, on the flagship's own heading.
+                //
+                // START on the flagship's own departure cell, original (491,37,577), PRONE — the pose is
+                // supplied by armPrecondition() at the moment the goto is issued (owner-approved).
+                //
+                // PRONE IS MANDATORY AND UNREACHABLE HERE BY ANY GEOMETRY. DiagonalSprintSwim is the only
+                // diagonal swim move and lives solely in the prone family, so no prone means no diagonal and
+                // the card tests nothing. Entering prone needs setSwimming's isUnderWater() — a STANDING eye
+                // at feet+1.62 below the surface — and this cell is level 1, own height 0.778, so the eye sits
+                // at 38.62 against a surface at 37.778: nearly a block of head clear of the water. Measured
+                // 2026-08-31: spawned here the bot wades and the planner prices Ascend+Traverse, swimming
+                // nothing. The flagship bot was prone here only because it ARRIVED prone from deep water far
+                // upstream (STAYING prone needs merely isSprinting() && isInWater()).
+                //
+                // Nor does the tile's one deep body help: the x489 falling column three cells west can enter
+                // prone, but it is FALLING water, so a bot placed in it sank four blocks to the column floor
+                // during the settle window and ended cut off from the wedge by the tile's dry lower band.
+                // Shallow-near-the-wedge cannot enter prone; deep-enough-to-enter-prone sinks and is isolated.
+                // A 6x13x7 box cannot reproduce a 2,700-block prone approach, so the pose is supplied.
+                //
+                // GOAL at original (494,37,576) — two cells EAST of the wedge along the flagship's heading,
+                // so the +/-1 goal tolerance cannot be satisfied from the wedge cell and the wedge stays an
+                // INTERIOR waypoint. The cheapest route is diagonal-then-east (2 moves); going around via the
+                // cardinal (491,37,576) costs 3, so the planner should prefer the diagonal.
+                this.startX = baseX + 1 + 2 + 0.5;               // original x491 — the flagship's own cell
+                this.startY = CASCADE_TOP_Y - 8;                 // original y37 — the flagship's own row
+                this.startZ = zc - 3 + 3 + 0.5;                  // original z577
+                this.startYaw = yaw(1, 0);                       // face +X, the flagship's heading
+                this.goal = new BlockPos(baseX + 1 + 5, CASCADE_TOP_Y - 8, zc - 3 + 2); // original (494,37,576)
+                return;
+            }
+
             // Generic tank kinds.
             if (kind == Kind.RISE) {
                 // Start submerged at the bottom of the shaft; climb out to the top far platform.
@@ -432,6 +586,7 @@ public final class SwimCourse {
             add("sidegapdry",  Kind.SIDE_GAP_DRY, 10, 8);
             add("mazeportal",  Kind.SWIM_MAZE_PORTAL, 4, 8);
             add("mazelava",    Kind.SWIM_MAZE_LAVA,   4, 8);
+            add("diagcascade", Kind.DIAGONAL_CASCADE, 6, 8);
         }
 
         void add(String name, Kind kind, int depth, int poolLen) {
@@ -473,6 +628,36 @@ public final class SwimCourse {
                 OrebitCommon.LOGGER.error("[Orebit/swim] setup threw", t);
                 finish("setup threw " + t.getClass().getSimpleName());
             }
+        }
+
+        /**
+         * Arm a trial's ENTRY PRECONDITION at the instant the goto is issued. No-op for every card but
+         * {@link Kind#DIAGONAL_CASCADE} (owner-approved 2026-08-31: "forcing the precondition is fine").
+         *
+         * <p><b>What it forces and why.</b> The flagship move was a {@code DiagonalSprintSwim}, and that is
+         * the ONLY diagonal swim move — it exists solely in the PRONE family, so without prone the diagonal
+         * is unofferable and the card cannot test the thing it exists for. But prone cannot be established at
+         * the wedge: {@code Entity.setSwimming} needs {@code isUnderWater()}, a STANDING eye at feet+1.62
+         * below the surface, and the water there is level 1 (own height 0.778) — nearly a full block of head
+         * out of the water. The flagship bot was prone there only because it ARRIVED prone, carrying the pose
+         * from deep water hundreds of blocks upstream (vanilla's asymmetry: STAYING prone needs merely
+         * {@code isSprinting() && isInWater()}). A 6x13x7 tile cannot reproduce a 2,700-block approach, so the
+         * pose is supplied directly. Prone is the wedge's PRECONDITION, not the defect under test.
+         *
+         * <p><b>Why it also re-seats position.</b> The start cell has WATER beneath it, not stone, so across
+         * the settle window the bot sinks out of it — measured 2026-08-31, a start in the deep column sank
+         * four blocks to the column floor and left the goal unreachable. Re-seating at the moment planning
+         * begins makes the entry state independent of whatever the settle did.
+         *
+         * <p>Deliberately NOT re-applied per tick: the card must be free to lose the pose if the bot's own
+         * behaviour loses it. Only the ENTRY state is supplied.
+         */
+        void armPrecondition(Trial tr) {
+            if (tr.kind != Kind.DIAGONAL_CASCADE) return;
+            bot.setPos(tr.startX, tr.startY, tr.startZ);
+            bot.setDeltaMovement(Vec3.ZERO);
+            bot.setSprinting(true);
+            bot.setSwimming(true);
         }
 
         void enter(int i) {
@@ -520,9 +705,12 @@ public final class SwimCourse {
             Trial tr = trials.get(index);
 
             if (settling) {
-                int target = index == 0 ? WARMUP_TICKS : SETTLE_TICKS;
+                int target = tr.kind == Kind.DIAGONAL_CASCADE ? CASCADE_SETTLE_TICKS
+                           : index == 0 ? WARMUP_TICKS
+                           : SETTLE_TICKS;
                 if (++settleTicks < target) return;
                 settling = false;
+                armPrecondition(tr);
                 bot.comeTo(tr.goal, 0.75, 0.75, 0);
                 return;
             }
@@ -726,6 +914,7 @@ public final class SwimCourse {
             if (tr.kind == Kind.SWIM_MAZE)     { buildSwimMaze(tr); return; }
             if (tr.kind == Kind.SWIM_MAZE_PORTAL) { buildMazePortal(tr); return; }
             if (tr.kind == Kind.SWIM_MAZE_LAVA)   { buildMazeLava(tr); return; }
+            if (tr.kind == Kind.DIAGONAL_CASCADE) { buildDiagonalCascade(tr); return; }
             if (tr.kind == Kind.SIDE_GAP_WET)  { buildSideGap(tr, false); return; }
             if (tr.kind == Kind.SIDE_GAP_DRY)  { buildSideGap(tr, true); return; }
             buildTank(tr);
@@ -917,6 +1106,62 @@ public final class SwimCourse {
          * pocket stays dry, for the whole trial. The wet variant is fully sealed and has no fluid motion at all,
          * which makes it the bit-stable oracle of the pair; the dry one is the faithful reproduction.
          */
+        /**
+         * Stamp the transcribed flagship site ({@link #CASCADE_MAP}) and re-feed its watercourse.
+         *
+         * <p>Solids go down verbatim as STONE. The original is a mix of stone, andesite, diorite and
+         * dripstone, but every one of them is a full solid block, so the substitution changes neither the
+         * navigation geometry nor {@code getFlow} (which reads fluid heights and solid FACES, not block
+         * identity) — and it keeps the fixture readable.
+         *
+         * <p>Water cells become AIR and the course is re-fed by ONE source at its head. That is not a
+         * shortcut: flowing and falling water cannot be stamped, because vanilla drains any non-source cell
+         * that has no feed, and the real feed is an ocean of 1463 sources sitting above y=48 — not something a
+         * 6x13x7 tile can carry. Whether the single source reproduces the original's LEVELS is the one thing
+         * this tile cannot guarantee by construction, so it must be verified against the built world (the
+         * wedge cell must come out FALLING with a level-1 neighbour at +Z) rather than assumed.
+         *
+         * <p>A one-cell stone shell is wrapped around the whole box. The transcribed box has open air on its
+         * east and south faces, and without the shell both the water and a drifting bot would leave the tile.
+         */
+        void buildDiagonalCascade(Trial tr) {
+            final int rows = CASCADE_MAP[0].length;          // X span of the map (6)
+            final int cols = CASCADE_MAP[0][0].length();     // Z span of the map (7)
+            final int x0 = tr.baseX + 1;
+            final int z0 = tr.zc - 3;
+            final int yBottom = CASCADE_TOP_Y - (CASCADE_MAP.length - 1);
+
+            // (1) A solid shell one cell proud of the box on every face, so nothing leaks out of the tile.
+            for (int x = x0 - 1; x <= x0 + rows; x++) {
+                for (int z = z0 - 1; z <= z0 + cols; z++) {
+                    for (int y = yBottom - 1; y <= CASCADE_TOP_Y + 1; y++) set(x, y, z, STONE);
+                }
+            }
+
+            // (2) The transcription. '#' -> stone, '.' and '~' -> air; the water is re-derived in (3).
+            for (int k = 0; k < CASCADE_MAP.length; k++) {
+                int y = CASCADE_TOP_Y - k;
+                for (int i = 0; i < rows; i++) {
+                    String row = CASCADE_MAP[k][i];
+                    for (int j = 0; j < cols; j++) {
+                        set(x0 + i, y, z0 + j, row.charAt(j) == '#' ? STONE : AIR);
+                    }
+                }
+            }
+
+            // (3) Re-feed the watercourse from its head — the original's (489,45,575), the topmost water cell
+            //     in the box, where the ocean above drained in.
+            set(x0, CASCADE_TOP_Y, z0 + 1, WATER);
+
+            // (4) ONE added block: a floor under the goal cell at original (494,37,576). The original has open
+            //     air there — it is the lip of a large cavern the flagship route continued into — and a goal
+            //     with no floor is not standable. This is the tile's only deviation from the transcription,
+            //     it sits two cells EAST of the wedge and outside every cell getFlow reads for it, so the
+            //     measured push at (492,37,576) is unaffected. The cell east of the wedge, (493,36,576), is
+            //     already solid in the original and needs nothing.
+            set(x0 + 5, CASCADE_TOP_Y - 9, z0 + 2, STONE);
+        }
+
         void buildSideGap(Trial tr, boolean dry) {
             final int x0 = tr.baseX + 1, x1 = tr.baseX + 8;
             final int z0 = tr.zc - 2, z1 = tr.zc + 2;
