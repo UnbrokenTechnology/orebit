@@ -18,14 +18,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BubbleColumnBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FallingBlock;
-import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.PointedDripstoneBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
-import net.minecraft.world.level.block.TurtleEggBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
@@ -579,10 +577,11 @@ public final class NavBlock {
         if (block == Blocks.END_PORTAL || block == Blocks.END_GATEWAY) d |= PORTAL_BIT;
         if (reducesJump(block))               d |= REDUCED_JUMP_BIT;
         // TRAMPLE-UNSAFE (owner ruling 2026-08-31): identity classes whose fallOn mutates the block —
-        // FarmBlock (→ dirt, the flagship (1194,63,1256) landing latch) and TurtleEggBlock (→ broken).
-        // Splits farmland from dirt_path (same 15/16 geometry, previously one fingerprint). Both classes
-        // range-stable 1.17.1→26.x — direct references, matching the Blocks.* folds above.
-        if (block instanceof FarmBlock || block instanceof TurtleEggBlock) d |= TRAMPLE_UNSAFE_BIT;
+        // farmland (→ dirt, the flagship (1194,63,1256) landing latch) and turtle eggs (→ broken).
+        // Splits farmland from dirt_path (same 15/16 geometry, previously one fingerprint). Via the
+        // BlockKinds platform seam, NOT a direct reference: the farmland class is FarmBlock through
+        // 1.21.11 but renamed FarmlandBlock at 26.x (jar-verified) — the isBambooStalk precedent.
+        if (BlockKinds.isTrampleUnsafe(block)) d |= TRAMPLE_UNSAFE_BIT;
         // Bubble column: a water cell whose vertical push overrides swim control. Blocks.BUBBLE_COLUMN and
         // BubbleColumnBlock.DRAG_DOWN are range-stable 1.17+, so no platform adapter is needed (matches the
         // direct Blocks.* / NETHER_PORTAL references above). DRAG_DOWN=false → up (soul sand), true → down (magma).
