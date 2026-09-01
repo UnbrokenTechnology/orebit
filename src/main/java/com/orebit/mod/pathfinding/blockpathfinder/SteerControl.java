@@ -1948,6 +1948,74 @@ public final class SteerControl {
      * diagonal subclass. The caller supplies the pose {@code bias}; it must NOT also call
      * {@link #holdDepth} — jump/sink and pitch are two vertical controllers and they fight.
      */
+    /**
+     * <b>Horizontal station-keeping in water, on an arbitrary anchor.</b> The {@link #swimArrive} family
+     * derives its anchor from the plan's {@link SteerView}; this one is aimed by the caller, for moves that
+     * need to hold a COLUMN rather than track a segment — currently {@code ExitWater}'s rise.
+     *
+     * <p>Vertical is deliberately NOT touched. The caller owns it: {@code ExitWater} holds jump, and a depth
+     * autopilot underneath it would fight the climb it is trying to make.
+     *
+     * <p>Same physics as the swim servo — water's own {@code A} and {@code q}, the closed-form input solve,
+     * and the disturbance feed-forward — for the reason recorded there: {@link #dragQ}/{@link #inputK} read
+     * the block UNDERFOOT and vanilla's GROUND accel formula, which describe nothing about a swimming body.
+     *
+     * <p>No {@code cap} argument, and none needed: this anchors a column the bot is already inside, so
+     * {@code dist} is under one and a half blocks and {@code gain*dist} cannot ask for more than the input
+     * saturation below already clamps. Facing carries the whole direction (water thrust is a disc that facing
+     * plus forward covers completely), so there is no strafe here either.
+     */
+    public static void waterAnchoredDrive(BotSteering b, String tagName, String tagDead,
+                                          double ax, double az) {
+        final boolean prone = b.prone();
+        final double q = swimDrag(prone);
+        final double gain = swimArriveGain(prone);
+
+        double dx = ax - b.x(), dz = az - b.z();
+        double dist = Math.hypot(dx, dz);
+        double dvx = 0.0, dvz = 0.0;
+        if (dist >= EPS) {
+            double sp = gain * dist;
+            dvx = (dx / dist) * sp;
+            dvz = (dz / dist) * sp;
+        }
+
+        double errx = dvx - b.velX();
+        double errz = dvz - b.velZ();
+        double emag = Math.hypot(errx, errz);
+        boolean dead = emag < SERVO_DEADBAND;
+        tag(dead ? tagDead : tagName);
+
+        ServoMemory mem = b.servoMemory();
+        double ffx = 0.0, ffz = 0.0;
+        if (mem != null) {
+            observeDisturbance(b, mem, q);
+            ffx = mem.dEstX / WATER_ACCEL;                 // u_ff = -d/A, in input units
+            ffz = mem.dEstZ / WATER_ACCEL;
+        }
+        final double k = 1.0 / (WATER_ACCEL * q);
+        double ux = (errx + b.velX() * (1.0 - q)) * k - ffx;
+        double uz = (errz + b.velZ() * (1.0 - q)) * k - ffz;
+        double umag = Math.hypot(ux, uz);
+
+        if (mem != null) {
+            mem.lastDesiredX = dvx;
+            mem.lastDesiredZ = dvz;
+            mem.lastX = b.x();
+            mem.lastZ = b.z();
+            mem.armed = !dead && umag <= 1.0 && !b.horizontalCollision();
+        }
+
+        if (dead || umag < EPS) {
+            b.setForward(0.0f);
+            b.setStrafe(0.0f);
+            return;
+        }
+        b.faceHorizontally(ux / umag, uz / umag);
+        b.setForward((float) Math.min(1.0, umag));
+        b.setStrafe(0.0f);
+    }
+
     public static void swimServo(BotSteering b, SteerView p, double bias) {
         swimArrive(b, p, bias, true, "swim:prone", "swim:prone:dead");
     }

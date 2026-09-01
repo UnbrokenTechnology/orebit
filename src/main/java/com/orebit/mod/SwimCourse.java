@@ -129,6 +129,51 @@ public final class SwimCourse {
     /** World Y of {@code CASCADE_MAP[0]} (the original's y=45). */
     private static final int CASCADE_TOP_Y = S - 12;
 
+    /**
+     * {@link Kind#EXIT_FLOW_AWAY} — the flagship's SECOND wedge site (2026-08-31), transcribed: the
+     * {@code ExitWater} at {@code (486,49,574)->(486,50,573)} that failed its validity envelope and dropped
+     * the bot twenty blocks.
+     *
+     * <p>Rows are X ascending (world x484..x490), characters Z ascending (world z570..z578), index 0 is the
+     * TOP layer (world y=54), so layer {@code k} sits at {@code EXITFLOW_TOP_Y - k}. Legend as
+     * {@link #CASCADE_MAP}: {@code #} solid, {@code .} air, {@code ~} water in the original.
+     *
+     * <p><b>The shape that matters is a LIP, not a channel.</b> At the bot's cell {@code (486,50,574)} the
+     * +Z neighbour {@code (486,50,575)} is AIR with water below it at {@code (486,49,575)} — so getFlow's
+     * {@code f == 0} branch looks DOWN, finds fluid, and yields flow toward the drop. Water accelerates
+     * toward where it falls, and here that is directly away from the bank at {@code (486,50,573)}. It is also
+     * why the fall was twenty blocks: the cell the current pushes the bot into is open air.
+     *
+     * <p>Water is stamped as AIR and re-fed from the TOP layer's own water cells (the original's supply
+     * arrives from above at x484-485), for the same reason as {@link #CASCADE_MAP}: flowing water cannot be
+     * placed, only derived.
+     */
+    private static final String[][] EXITFLOW_MAP = {
+        /* y=54 */ { ".~##~~~~~", "..###~~~~", "...###~~~", "....###~~", "....###~~", "#....###~", "###...###" },
+        /* y=53 */ { "#~.###~~~", "....###~~", "...####~~", ".....###~", "......###", "#.....###", "###....##" },
+        /* y=52 */ { "#~~~###~~", ".~~~.###~", "......###", "......###", "##.....##", "###.....#", "###......" },
+        /* y=51 */ { "####..###", "###~~.###", "###....##", "###.....#", "###......", "###......", "###......" },
+        /* y=50 */ { "####...##", "####~~..#", "####~...#", "####.....", "###......", "###......", "###......" },
+        /* y=49 */ { "#####...#", "#####~~..", "####~~...", "####.....", "####.....", "####.....", "####....." },
+        /* y=48 */ { "######...", "######~..", "#####~...", "#####....", "####.....", "####.....", "####....." },
+        /* y=47 */ { "#######..", "######~..", "#####~~..", "#####~...", "#####....", "####.....", "####....." },
+    };
+    /** World Y of {@code EXITFLOW_MAP[0]} (the original's y=54). */
+    private static final int EXITFLOW_TOP_Y = S - 4;
+
+    /** {@link Kind#EXIT_FLOW_CROSS} geometry: a fed pool whose +Z side is a LIP over a void (so the current
+     *  runs +Z, toward the drop) with the exit bank stepped up on -X — putting the push exactly ORTHOGONAL to
+     *  the direction the bot must leave in. */
+    /** X offset of the cross-flow tile's bore within its trial cell (the tile spans baseX+2..baseX+8). */
+    private static final int XFLOW_LANE = 5;
+    /** Top tread of the step-waterfall (owner's design, 2026-08-31). */
+    private static final int XFLOW_TOP_Y = S - 4;
+    /** Number of treads. Six gives the water room to reach a steady cascade and leaves spare steps below the
+     *  one under test, so the goal can sit two treads further down and stay outside the +/-1 goal tolerance. */
+    private static final int XFLOW_STEPS = 6;
+    /** Tread index the bot starts on — mid-staircase, so the cascade above it is fully established. */
+    private static final int XFLOW_START_STEP = 3;
+
     private static final int WARMUP_TICKS = 120;
     private static final int SETTLE_TICKS = 40;
     /**
@@ -318,6 +363,34 @@ public final class SwimCourse {
                         //   1-wide lanes made it unofferable. The real y=37 layer is a 2x2 pocket.
                         //
                         //   The harness bakes in NO fix and asserts NO mechanism — it reproduces and records.
+        ,
+        EXIT_FLOW_AWAY, // ExitWater with the current pushing the bot AWAY from the bank. The flagship's second
+                        //   wedge (2026-08-31), transcribed — see EXITFLOW_MAP. The bot reached
+                        //   (486,50,574) on a 33-waypoint plan, began ExitWater toward the bank at
+                        //   (486,50,573), drifted +Z at ~0.02/tick with ZERO input, crossed the z=575 cell
+                        //   plane, and its envelope — which tolerates only the source and destination columns
+                        //   — failed. fail->hold then stopped the drive and the undriven bot fell 20 blocks.
+                        //
+                        //   WHY THERE IS NO INPUT TO RESIST IT. ExitWater's `rise` phase sets
+                        //   setForward(0.0f) deliberately, on the stated grounds that pressing the bank wall
+                        //   would stall the climb. Vanilla says otherwise, and says the opposite:
+                        //   jumpInLiquid adds a flat (0, +0.04, 0) — pure Y, independent of horizontal input,
+                        //   so forward CANNOT arrest a rise — while jumpOutOfFluid, called every tick of the
+                        //   water travel branch, is GATED ON horizontalCollision and substitutes vy = 0.3.
+                        //   Pressing into the bank is not what stalls the exit; it is the vanilla mechanism
+                        //   that launches a swimmer out of water, and it is how a player leaves a pool. The
+                        //   zero-forward therefore costs the move its 7.5x exit impulse AND leaves it with no
+                        //   horizontal authority to hold its own cell.
+                        //
+                        //   The card asserts nothing about that. It reproduces and records.
+        EXIT_FLOW_CROSS // ExitWater with the current ORTHOGONAL to the exit: a fed pool whose +Z face is a
+                        //   lip over a void, so the flow runs +Z toward the drop, while the bank the bot must
+                        //   climb is stepped up on -X. The sibling of EXIT_FLOW_AWAY, and the one a
+                        //   disturbance-cancelling actuator is really aimed at: here the push is not merely
+                        //   opposing progress, it is sliding the bot sideways out of a column whose identity
+                        //   the phase gate is testing (floorEq), with no component along the exit at all.
+                        //   Synthetic rather than transcribed — the flagship happened to hit the head-on
+                        //   case, and the orthogonal one is a straightforward rotation of the same lip.
     }
 
     /** One water challenge: a kind + its tank dimensions, with start/goal geometry precomputed from its base. */
@@ -502,6 +575,43 @@ public final class SwimCourse {
                 return;
             }
 
+            if (kind == Kind.EXIT_FLOW_AWAY) {
+                // Transcribed flagship ExitWater site (EXITFLOW_MAP). Local (i,j) index the map's X row and
+                // Z char; world x = baseX+1+i, world z = zc-4+j, world y = EXITFLOW_TOP_Y - k.
+                //
+                // START on the bot's own cell, original (486,50,574) — a lip cell, with the bank one up and
+                // one -Z at (486,50,573) and OPEN AIR at +Z. The current runs +Z, toward the drop.
+                // GOAL three cells along the bank platform so the block tier's +/-1 tolerance cannot be
+                // satisfied from the lip and the ExitWater must actually complete. The original bank is a
+                // single cell wide, so buildExitFlowAway extends it with two added blocks (documented there).
+                this.startX = baseX + 1 + 2 + 0.5;               // original x486
+                this.startY = EXITFLOW_TOP_Y - 4;                // original y50 — the bot's own row
+                this.startZ = zc - 4 + 4 + 0.5;                  // original z574
+                this.startYaw = yaw(0, -1);                      // face the bank (-Z), the exit direction
+                this.goal = new BlockPos(baseX + 1 + 4, EXITFLOW_TOP_Y - 3, zc - 4 + 3); // (488,51,573)
+                return;
+            }
+
+            if (kind == Kind.EXIT_FLOW_CROSS) {
+                // Synthetic sibling (see buildExitFlowCross): the same lip, rotated so the push is orthogonal
+                // to the exit. Pool runs -Z to +Z with its lip at zc+1 over a void, so the flow is +Z; the
+                // bank is stepped up on -X, so the bot must leave in -X while being slid in +Z.
+                // Step-waterfall (see buildExitFlowCross). Start in the BORE on the mid staircase tread, feet
+                // in its UPPER water cell: the cell below is water too, so Ascend's rule R1 (which refuses
+                // without solid footing) declines and ExitWater is the move that gets planned. The cascade
+                // runs DOWN the stair in +Z while the exit is sideways in -X — the push is orthogonal.
+                this.startX = baseX + XFLOW_LANE + 0.5;
+                this.startY = XFLOW_TOP_Y - XFLOW_START_STEP;    // the bore's upper water cell
+                this.startZ = zc + XFLOW_START_STEP + 0.5;
+                this.startYaw = yaw(-1, 0);                      // face the tread (-X), the exit direction
+                // Goal two treads further down the -X side lane, so the +/-1 goal tolerance cannot be met
+                // from the bore and the ExitWater has to actually complete.
+                this.goal = new BlockPos(baseX + XFLOW_LANE - 1,
+                                         XFLOW_TOP_Y - (XFLOW_START_STEP + 2) + 1,
+                                         zc + XFLOW_START_STEP + 2);
+                return;
+            }
+
             // Generic tank kinds.
             if (kind == Kind.RISE) {
                 // Start submerged at the bottom of the shaft; climb out to the top far platform.
@@ -587,6 +697,8 @@ public final class SwimCourse {
             add("mazeportal",  Kind.SWIM_MAZE_PORTAL, 4, 8);
             add("mazelava",    Kind.SWIM_MAZE_LAVA,   4, 8);
             add("diagcascade", Kind.DIAGONAL_CASCADE, 6, 8);
+            add("exitaway",    Kind.EXIT_FLOW_AWAY,   6, 8);
+            add("exitcross",   Kind.EXIT_FLOW_CROSS,  6, 8);
         }
 
         void add(String name, Kind kind, int depth, int poolLen) {
@@ -653,6 +765,17 @@ public final class SwimCourse {
          * behaviour loses it. Only the ENTRY state is supplied.
          */
         void armPrecondition(Trial tr) {
+            // The two ExitWater cards need only the SEAT, not the pose: the flagship bot was upright
+            // (pose=STANDING) when its ExitWater failed. But they need the seat badly — both sit on a lip
+            // with a current running over it, so across the 600-tick settle the current simply carries the
+            // bot off the edge before the goto is ever issued. Measured 2026-08-31: exitaway fell to
+            // (37,149,125) and planned from there; exitcross fell six blocks down its own lip. Re-seating at
+            // plan time is what makes the entry state the card's, not the settle's.
+            if (tr.kind == Kind.EXIT_FLOW_AWAY || tr.kind == Kind.EXIT_FLOW_CROSS) {
+                bot.setPos(tr.startX, tr.startY, tr.startZ);
+                bot.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
             if (tr.kind != Kind.DIAGONAL_CASCADE) return;
             bot.setPos(tr.startX, tr.startY, tr.startZ);
             bot.setDeltaMovement(Vec3.ZERO);
@@ -705,7 +828,10 @@ public final class SwimCourse {
             Trial tr = trials.get(index);
 
             if (settling) {
-                int target = tr.kind == Kind.DIAGONAL_CASCADE ? CASCADE_SETTLE_TICKS
+                boolean fluidDerived = tr.kind == Kind.DIAGONAL_CASCADE
+                                    || tr.kind == Kind.EXIT_FLOW_AWAY
+                                    || tr.kind == Kind.EXIT_FLOW_CROSS;
+                int target = fluidDerived ? CASCADE_SETTLE_TICKS
                            : index == 0 ? WARMUP_TICKS
                            : SETTLE_TICKS;
                 if (++settleTicks < target) return;
@@ -915,6 +1041,8 @@ public final class SwimCourse {
             if (tr.kind == Kind.SWIM_MAZE_PORTAL) { buildMazePortal(tr); return; }
             if (tr.kind == Kind.SWIM_MAZE_LAVA)   { buildMazeLava(tr); return; }
             if (tr.kind == Kind.DIAGONAL_CASCADE) { buildDiagonalCascade(tr); return; }
+            if (tr.kind == Kind.EXIT_FLOW_AWAY)   { buildExitFlowAway(tr); return; }
+            if (tr.kind == Kind.EXIT_FLOW_CROSS)  { buildExitFlowCross(tr); return; }
             if (tr.kind == Kind.SIDE_GAP_WET)  { buildSideGap(tr, false); return; }
             if (tr.kind == Kind.SIDE_GAP_DRY)  { buildSideGap(tr, true); return; }
             buildTank(tr);
@@ -1160,6 +1288,124 @@ public final class SwimCourse {
             //     measured push at (492,37,576) is unaffected. The cell east of the wedge, (493,36,576), is
             //     already solid in the original and needs nothing.
             set(x0 + 5, CASCADE_TOP_Y - 9, z0 + 2, STONE);
+        }
+
+        /**
+         * Stamp the transcribed flagship {@code ExitWater} site ({@link #EXITFLOW_MAP}) and re-feed it.
+         *
+         * <p>Same method as {@link #buildDiagonalCascade}: solids verbatim as STONE (the original's mix of
+         * stone/andesite/diorite is all full solid, and getFlow reads fluid heights and solid FACES, not block
+         * identity), water stamped AIR and re-derived, because flowing water cannot be placed.
+         *
+         * <p><b>The feed is the TOP LAYER's own water cells,</b> not a single source. The original's supply
+         * arrives from above at x484-485 across a wide front, and the cell under test sits only four layers
+         * down — close enough that the shape of the feed still matters. Every {@code ~} in layer 0 becomes a
+         * source; everything below is vanilla's.
+         *
+         * <p><b>Two added blocks.</b> The original bank {@code (486,50,573)} is one cell wide, so a goal on it
+         * would sit inside the block tier's +/-1 tolerance of the start and be satisfied without the
+         * ExitWater ever completing. The platform is extended to {@code (487,50,573)} and {@code (488,50,573)}
+         * — both open air in the original, both three or more cells from the lip, and outside every cell
+         * getFlow reads for the bot's own, so the measured push is unaffected.
+         */
+        void buildExitFlowAway(Trial tr) {
+            final int rows = EXITFLOW_MAP[0].length;
+            final int cols = EXITFLOW_MAP[0][0].length();
+            final int x0 = tr.baseX + 1;
+            final int z0 = tr.zc - 4;
+            final int yBottom = EXITFLOW_TOP_Y - (EXITFLOW_MAP.length - 1);
+
+            // (1) A shell one cell proud of the box: the transcribed region is open air on several faces, and
+            //     without it both the water and a drifting bot leave the tile.
+            for (int x = x0 - 1; x <= x0 + rows; x++) {
+                for (int z = z0 - 1; z <= z0 + cols; z++) {
+                    for (int y = yBottom - 1; y <= EXITFLOW_TOP_Y + 1; y++) set(x, y, z, STONE);
+                }
+            }
+
+            // (2) The transcription: '#' -> stone, '.' and '~' -> air (water re-derived in (3)).
+            for (int k = 0; k < EXITFLOW_MAP.length; k++) {
+                int y = EXITFLOW_TOP_Y - k;
+                for (int i = 0; i < rows; i++) {
+                    String row = EXITFLOW_MAP[k][i];
+                    for (int j = 0; j < cols; j++) {
+                        set(x0 + i, y, z0 + j, row.charAt(j) == '#' ? STONE : AIR);
+                    }
+                }
+            }
+
+            // (3) Re-feed from every water cell of the top layer.
+            for (int i = 0; i < rows; i++) {
+                String row = EXITFLOW_MAP[0][i];
+                for (int j = 0; j < cols; j++) {
+                    if (row.charAt(j) == '~') set(x0 + i, EXITFLOW_TOP_Y, z0 + j, WATER);
+                }
+            }
+
+            // (4) The two added platform blocks — see the javadoc.
+            set(x0 + 3, EXITFLOW_TOP_Y - 4, z0 + 3, STONE);
+            set(x0 + 4, EXITFLOW_TOP_Y - 4, z0 + 3, STONE);
+        }
+
+        /**
+         * The ORTHOGONAL-current {@code ExitWater} tile: the flagship's lip, rotated.
+         *
+         * <pre>
+         *        -X   bank        the bot stands in the pool at (cx, yF+1, zc);
+         *         |                the bank it must climb is one up and one -X;
+         *   . . [B][~][ ]  +Z      the pool's +Z face is a LIP over a void, so the
+         *              ^  lip      current runs +Z — across the exit, not against it.
+         * </pre>
+         *
+         * <p><b>Why the lip and not a channel.</b> A cell whose horizontal neighbour is empty at feet level
+         * with fluid below takes getFlow's {@code f == 0} branch, which looks DOWN, finds fluid, and produces
+         * flow toward the drop. That is exactly how the flagship site generated its current, and it is far
+         * easier to build deterministically than a graded channel — the drop does the work.
+         *
+         * <p>The pool is fed by a single source two cells upstream, so the bot's own cell is level-2 flowing
+         * water with its only height difference toward -Z: a clean {@code (0,0,+1)} unit flow, pure +Z, and a
+         * push of the full 0.014/tick once the settle has run.
+         */
+        void buildExitFlowCross(Trial tr) {
+            final int cx = tr.baseX + XFLOW_LANE;
+            final int z0 = tr.zc;
+            final int yTop = XFLOW_TOP_Y;
+
+            // (1) One solid block; the staircase is carved out of it.
+            for (int x = cx - 3; x <= cx + 3; x++) {
+                for (int z = z0 - 2; z <= z0 + XFLOW_STEPS + 2; z++) {
+                    for (int y = yTop - XFLOW_STEPS - 4; y <= yTop + 4; y++) set(x, y, z, STONE);
+                }
+            }
+
+            // (2) The staircase. Each tread drops one Y and advances one +Z; the middle lane is BORED TWO
+            //     cells below the tread surface, so the bore carries two water cells while the treads either
+            //     side stay dry walking surfaces exactly one step up from the bore's upper cell.
+            //
+            //     TWO deep, not one (the sketch says one; measurement forced the change). With a single bore
+            //     cell the block under the bot's feet is stone, so it has SOLID FOOTING — Ascend's rule R1
+            //     does not refuse, and Ascend, far cheaper than ExitWater's swim-ruler cost, wins every time.
+            //     Measured 2026-08-31: the planner priced Ascend at fwd=0.98 and walked out in 17 ticks with
+            //     a full-strength 0.014/tick current it never felt. ExitWater is only ever SELECTED when the
+            //     bot is AFLOAT, and the second bore cell is what buys that. (ExitWater's own candidates()
+            //     asks merely for a fluid FEET cell and two cells of headroom — no depth at all — so this is
+            //     about which move wins, not about which is legal.)
+            for (int n = 0; n < XFLOW_STEPS; n++) {
+                final int y = yTop - n;
+                final int z = z0 + n;
+                for (int x = cx - 1; x <= cx + 1; x++) {      // headroom over the whole 3-wide tread
+                    for (int yy = y + 1; yy <= y + 3; yy++) set(x, yy, z, AIR);
+                }
+                set(cx, y, z, AIR);                           // bore, upper cell — the bot's feet cell
+                set(cx, y - 1, z, AIR);                       // bore, lower cell — removes the solid footing
+                // (cx, y-2, z) is left stone: the bore's floor.
+            }
+
+            // (3) One source at the head of the bore. Vanilla runs the rest: at every tread the water spreads
+            //     along the bore and falls to the next, so the cascade is FLOWING (never source) the whole way
+            //     down. That is what gives each bore cell a real getFlow — running +Z down the stair, while
+            //     the exit the bot must take is sideways in -X.
+            set(cx, yTop, z0, WATER);
         }
 
         void buildSideGap(Trial tr, boolean dry) {

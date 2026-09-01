@@ -127,8 +127,26 @@ public final class ExitWater implements Movement {
         });
         plan.phase("rise")
                 .drive((b, v) -> {
-                    b.faceHorizontally(tx - fx, tz - fz);
-                    b.setForward(0.0f);        // climb first; pressing the bank wall would only stall the rise
+                    // Station-keep on the DESTINATION column while the jump hold does the climbing.
+                    //
+                    // This used to be `faceHorizontally(dir); setForward(0.0f)` on the stated grounds that
+                    // "pressing the bank wall would only stall the rise". Vanilla says the opposite, at both
+                    // call sites of the water travel branch (LivingEntity 2409/2427):
+                    //     jumpInLiquid()   -> deltaMovement.add(0, +0.04, 0)   pure Y, input-INDEPENDENT
+                    //     jumpOutOfFluid() -> if (horizontalCollision && isFree(..)) vy = 0.3F
+                    // Forward cannot arrest a rise, and pressing INTO the bank is the vanilla mechanism that
+                    // launches a swimmer out of water — 0.3 against the 0.04 trickle, 7.5x. Withholding it
+                    // forfeited that impulse AND left the move with no horizontal authority at all, so any
+                    // current walked the bot out of its own column: the flagship (486,50,574) wedge, where a
+                    // ~0.02/tick drift crossed a cell plane, failed the envelope, and dropped the bot 20
+                    // blocks (pinned by SwimCourse `exitaway`).
+                    //
+                    // Anchoring on the destination rather than merely pressing forward is what handles a CROSS
+                    // current too: the servo's facing turns into the correction, so a push perpendicular to
+                    // the exit is answered instead of ignored, and it inherits the disturbance feed-forward.
+                    // Vertical stays entirely with the jump hold — the servo writes no depth.
+                    SteerControl.waterAnchoredDrive(b, "exitwater:rise", "exitwater:rise:dead",
+                                                    tx + 0.5, tz + 0.5);
                     b.setJumping(true);        // HOLD, not tap — fluid damps an impulse
                 })
                 .advanceWhen(b -> b.y() >= landY);
