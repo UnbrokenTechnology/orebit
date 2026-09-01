@@ -210,11 +210,16 @@ public final class Pillar implements Movement {
      * jump-bump or residual momentum can't carry the bot sideways — the fix for the "pillar up a few, then
      * drift sideways, then resume" wander) and hold the jump input. The held jump leaves the feet cell so
      * {@link #editsReadyNow} can fold the footing under it, and it climbs a flooded shaft for free (jump =
-     * swim-up in water). Re-centre, not a forward shove, because there is no horizontal target to walk to.
+     * swim-up in water). Hold the column, not a forward shove, because there is no horizontal target to walk
+     * to.
+     *
+     * <p>The hold is {@link SteerControl#columnHold} — the medium-aware cascade with the disturbance
+     * observer, not the old position-only {@code recenterOnTarget} (owner ruling 2026-09-01; see that
+     * method's doc for the {@code (481,41,585)} conviction).
      */
     @Override
     public void steer(BotSteering b, SteerView path) {
-        SteerControl.recenterOnTarget(b, path);
+        SteerControl.columnHold(b, path.tx(), path.tz());
         b.setJumping(true);
     }
 
@@ -285,32 +290,36 @@ public final class Pillar implements Movement {
         // the ~4.6 needed, and the validity envelope failed the step. The pillar mis-delivery is the
         // cause; every move that follows a pillar inherits whatever pose it leaves.
         //
-        // The gate is two existing predicates, no new constants. atRest() is the carry test
-        // (grounded AND horizontal speed < REST_HSPEED = 0.02, itself derived from vanilla ground drag,
-        // not tuned); COLUMN_DEADBAND is the same centred verdict recenterOn returns and Parkour's run-up
-        // already consumes. The drive is plain recenterOnTarget, which is what actually does the braking:
-        // grounded, with forward input zeroed inside the deadband, ground drag arrests the carry in a few
-        // ticks (measured on the same flagship Ascend: 0.0586 -> 0.0000 in nine).
+        // ONE GATE, EVERY MEDIUM (owner ruling 2026-09-01 — this replaces the atRest()+centred pair and its
+        // fluid exemption, both retired as bandaids over the old servo). The intent above is unchanged and
+        // still the point: do not take off carrying momentum, because a pillar has no downrange component to
+        // spend it on and the block being built is one cell wide.
         //
-        // FLUID AND CLIMBABLE ARE EXEMPT, deliberately: atRest() is already medium-aware and returns true
-        // there (fluid drag arrests carry within a tick or two, and flowing water pushes continuously, so
-        // a speed test would deadlock), and the centring half is skipped for the same reason -- a flowing
-        // column could never satisfy it. So the flooded-shaft swim-pillar keeps its exact behaviour and
-        // only the GROUNDED takeoff, the case actually convicted, changes.
+        // WHAT WAS WRONG. The gate was `atRest() && centred`, with BOTH halves exempted off the ground:
+        //     if (!b.atRest()) return false;
+        //     if (!b.grounded()) return true;   // fluid / climbable: medium-exempt
+        // and BotSteering.atRest() itself opens with `if (inWater() || inLava() || onClimbable()) return
+        // true;`. So in fluid the first line passed vacuously and the second returned before the centring
+        // test ran: the whole gate degenerated to `true`, and a flooded pillar took off under NO precondition
+        // at all — not centred, not settled, never checked. The comment justified that with "a flowing column
+        // could never satisfy it", which is a statement about the SERVO, not the geometry: a position-only
+        // law cannot hold a centre against a current, so the exemption papered over the servo instead of
+        // fixing it. columnHold has the disturbance feed-forward, so the test is satisfiable now.
+        //
+        // WHY PROJECTED-REST AND NOT atRest(). The class doc's §8 corollary: a completion test must not name
+        // an instantaneous velocity, because it is then hostage to whatever transient the servo is in on the
+        // gating tick. columnSettled asks `|offset| + |velocity|*coast <= COLUMN_DEADBAND` — where the bot
+        // will COME TO REST — which is both the thing this phase actually cares about and smooth in the
+        // state. coast = q/(1-q) is read from the live medium, so ground, air and fluid share one law.
+        // On grounded takeoffs this is strictly tighter than the old pair (it prices the carry instead of
+        // merely thresholding it), so the 2026-08-24 (936,51,871) conviction stays covered.
         plan.phase("settle")
-                .drive(SteerControl::recenterOnTarget)
-                .advanceWhen(b -> {
-                    if (!b.atRest()) return false;   // carry must be SPENT, not merely grounded
-                    if (!b.grounded()) return true;  // fluid / climbable: medium-exempt, as atRest is
-                    double dx = (fx + 0.5) - b.x();
-                    double dz = (fz + 0.5) - b.z();
-                    return dx * dx + dz * dz
-                            <= SteerControl.COLUMN_DEADBAND * SteerControl.COLUMN_DEADBAND;
-                });
+                .drive((b, v) -> SteerControl.columnHold(b, fx + 0.5, fz + 0.5))
+                .advanceWhen(b -> SteerControl.columnSettled(b, fx + 0.5, fz + 0.5));
         plan.phase("jump")
                 .need(MovePlan.Need.AIR, fx, fy + 3, fz)
                 .drive((b, v) -> {
-                    SteerControl.recenterOnTarget(b, v);
+                    SteerControl.columnHold(b, fx + 0.5, fz + 0.5);
                     b.setJumping(true);
                     // Armed once off the ground, DISARMED while still on it. A plain one-way arm is not
                     // enough here: after a fall-back, resetWhen sends the cursor to SETTLE, and if the bot
@@ -324,11 +333,11 @@ public final class Pillar implements Movement {
         // PLACE: airborne over the vacated cell — place the footing there; advance once it's solid.
         plan.phase("place")
                 .need(MovePlan.Need.FOOTING, fx, fy + 1, fz)
-                .drive(SteerControl::recenterOnTarget)
+                .drive((b, v) -> SteerControl.columnHold(b, fx + 0.5, fz + 0.5))
                 .advanceWhen(b -> b.solidAt(fx, fy + 1, fz));
         // LAND: settle straight down onto the new footing; complete once standing on it.
         plan.phase("land")
-                .drive(SteerControl::recenterOnTarget)
+                .drive((b, v) -> SteerControl.columnHold(b, fx + 0.5, fz + 0.5))
                 .done(b -> b.grounded() && b.footY() == landedFeetBlockY);
         return plan;
     }

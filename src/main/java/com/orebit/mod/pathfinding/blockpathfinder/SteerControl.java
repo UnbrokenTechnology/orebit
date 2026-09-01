@@ -396,6 +396,84 @@ public final class SteerControl {
     }
 
     /**
+     * The horizontal drag {@code q} of the medium the bot is in <b>right now</b> — water/lava's pose-dependent
+     * fluid drag, air's {@link #VANILLA_HORIZONTAL_DRAG}, or the ground tick's {@code friction·0.91}. Exists so
+     * {@link #columnHold} and {@link #columnSettled} read ONE definition of the medium: a hold and a gate that
+     * disagree about which drag applies is the "one rule applied inconsistently" failure this project has paid
+     * for repeatedly.
+     */
+    private static double mediumDragQ(BotSteering b) {
+        if (b.inWater() || b.inLava()) return swimDrag(b.prone());
+        if (!b.grounded()) return VANILLA_HORIZONTAL_DRAG;
+        return dragQ(b);
+    }
+
+    /**
+     * <b>Hold a column centre, in whatever medium the bot is in</b> — the cascade replacement for
+     * {@link #recenterOnTarget} on in-place column moves ({@link
+     * com.orebit.mod.pathfinding.blockpathfinder.movements.Pillar}).
+     *
+     * <p><b>Why this exists (owner ruling 2026-09-01).</b> {@link #recenterOn} is a pure POSITION law —
+     * {@code setForward(min(1, distance))}: no velocity term, no drag model, no medium awareness, no
+     * disturbance feed-forward. It is exactly the servo this class doc's POSITION-ONLY paragraph warns about,
+     * and on Pillar it failed two ways at once:
+     * <ul>
+     *   <li><b>It is ~5x weaker underwater than its number suggests.</b> The command is scaled by ground
+     *       assumptions; in fluid the tick's accel is {@link #WATER_ACCEL} {@code = 0.02} against ground's
+     *       ~0.098, so an identical {@code fwd} buys a fifth of the authority.</li>
+     *   <li><b>It cannot see a current at all</b>, so under any continuous push it settles at a standing
+     *       offset — the textbook P-controller result — and never reaches the centre.</li>
+     * </ul>
+     * Convicted on the flagship at {@code (481,41,585)}: a flooded Pillar sat 0.371 off-centre in {@code x}
+     * while {@code recenterOn} commanded exactly {@code min(1, 0.4215) = 0.42} — the observed {@code fwd}, to
+     * the digit — for 1,056 consecutive ticks. Off-centre, the bot's 0.6-wide box overlapped the NEIGHBOURING
+     * column, whose stone at {@code (482,43,585)} sat exactly at its head height, so every jump impulse was
+     * eaten by a vertical collision ({@code dm.y} pinned at {@code -0.0050}) and the rise could never happen.
+     * The same anchor under this law solves past saturation and commands full throttle instead.
+     *
+     * <p><b>Both branches carry the disturbance observer</b> ({@link #observeDisturbance}), which is the whole
+     * point: Pillar's centring gate was historically skipped in fluid because "a flowing column could never
+     * satisfy it" — true only for a servo with no disturbance term. Fix the servo and the gate becomes
+     * satisfiable, so the exemption it justified can go. Vertical is untouched by both branches; the caller
+     * owns the jump.
+     */
+    public static void columnHold(BotSteering b, double ax, double az) {
+        if (b.inWater() || b.inLava()) {
+            waterAnchoredDrive(b, "column", "column:dead", ax, az);
+            return;
+        }
+        anchoredServo(b, "column", "column:dead", ax, az,
+                      SERVO_CROSS_CAP, SERVO_CROSS_GAIN, ax - b.x(), az - b.z());
+    }
+
+    /**
+     * <b>Will the bot come to rest on this column?</b> — the PROJECTED-RESTING-STATE gate (the class doc's
+     * §8 corollary: "a completion test must not name an instantaneous velocity"), medium-aware through
+     * {@link #mediumDragQ}.
+     *
+     * <p>{@code |offset| + |velocity| · coast <= }{@link #COLUMN_DEADBAND}, with {@code coast = q/(1−q)} — the
+     * closed-form distance an un-thrusted body still travels before drag stops it. It answers "where will I
+     * end up", which is what an in-place column move actually cares about, and it is smooth in the state
+     * instead of being hostage to whichever transient the servo is in on the gating tick.
+     *
+     * <p><b>What it replaces (owner ruling 2026-09-01).</b> Pillar's settle gate was {@code atRest() &&
+     * centred} with BOTH halves exempted in fluid — and since {@link BotSteering#atRest()} itself returns
+     * {@code true} unconditionally in water/lava/climbable, the gate degenerated to {@code true} there. A
+     * flooded Pillar therefore took off under no precondition whatever: not centred, not settled, never
+     * checked. Those exemptions existed because the OLD servo could not hold a centre against a current, so
+     * the test would have deadlocked; with {@link #columnHold}'s feed-forward it is satisfiable, and one gate
+     * now covers every medium with no special cases.
+     */
+    public static boolean columnSettled(BotSteering b, double ax, double az) {
+        final double dx = ax - b.x(), dz = az - b.z();
+        final double offset = Math.sqrt(dx * dx + dz * dz);
+        final double vx = b.velX(), vz = b.velZ();
+        final double speed = Math.sqrt(vx * vx + vz * vz);
+        final double q = mediumDragQ(b);
+        return offset + speed * (q / (1.0 - q)) <= COLUMN_DEADBAND;
+    }
+
+    /**
      * <b>Coast distance</b> (blocks per block/tick of speed) an un-thrusted body still travels before drag
      * stops it, {@code q/(1−q)} for the medium's horizontal drag {@code q} — the closed form that makes
      * {@link #arriveOnTarget} velocity-aware without a tuned gain.
