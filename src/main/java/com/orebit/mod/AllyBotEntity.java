@@ -117,19 +117,42 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
     private Level lastLevel;
 
     /**
-     * The bot's movement mode to seed the planner's start node with — its REAL pose ({@code Pose.SWIMMING},
-     * the 0.6-tall hitbox) ⇒ {@link MovementContext#MODE_PRONE}, so a replan that fires mid-sprint-swim keeps
-     * the prone state instead of re-deriving STANDING from a buoyancy bob and re-initiating (or, in genuine
-     * 1-deep water, getting stuck unable to re-initiate). Otherwise {@link BlockPathfinder#MODE_AUTO} lets the
-     * search derive the mode from the start geometry.
+     * The bot's movement mode to seed the planner's start node with — <b>always its REAL pose</b>
+     * ({@code Pose.SWIMMING}, the 0.6-tall hitbox ⇒ {@link MovementContext#MODE_PRONE}, else
+     * {@link MovementContext#MODE_STANDING}). The live driver always knows what pose it is in, so it must
+     * never delegate that answer to a guess; {@link BlockPathfinder#MODE_AUTO} remains for callers that have
+     * no live bot to ask (headless fixtures, benches, {@code NavWarmup}).
      *
-     * <p>Reads the same POSE as {@link #prone()} rather than the {@code isSwimming()} flag, for the same
-     * reason and so planner and follower cannot disagree about what mode the bot is in: in the one state where
-     * the two differ (sprint dropped under a 1-tall ceiling — flag false, hitbox still 0.6) seeding
-     * {@code MODE_AUTO} would have the search plan a 1.8-tall body through a gap the bot is lying in.
+     * <p><b>This used to be one-way, and that was the bug</b> (flagship livelock at (1185,62,1297), fixed
+     * 2026-09-01). It read {@code prone() ? MODE_PRONE : MODE_AUTO}: the live pose could pin PRONE but could
+     * never pin STANDING, so an UPRIGHT bot handed the decision back to geometry — and {@code MODE_AUTO}
+     * answers PRONE whenever the start cell is 2-deep water (feet + head). A standing bot on a drowned floor
+     * therefore got a prone-seeded search.
+     *
+     * <p>Measured: a {@code Fall} settled the bot onto floor {@code (1185,60,1296)} with water at
+     * {@code y61} and {@code y62}, {@code pose=STANDING} and {@code spr=false} on every tick. The seam
+     * adopted, {@code MODE_AUTO} derived PRONE from those two water cells, and the search returned a plan
+     * opening on {@code DiagonalSprintSwim} — a PRONE-only move — carrying an {@code EndSprintSwim} later but
+     * <i>no</i> {@code StartSprintSwim} at the front, because it believed it was already prone. Adopted onto
+     * an upright bot, step 0 was unsatisfiable: {@code reached} never fired and it orbited the waypoint in a
+     * ±0.06 limit cycle for 1,959 ticks. Vanilla makes that terminal — {@code Entity.setSwimming} needs
+     * {@code isUnderWater()} (the STANDING eye, feet+1.62), and at the destination's 0.889-deep surface the
+     * upright eye sits above it, so the bot could never enter prone even though prone is perfectly
+     * SUSTAINABLE there (staying prone needs only {@code isSprinting() && isInWater()}). The plan was
+     * realizable for a prone bot and unrealizable for this one.
+     *
+     * <p>Seeding STANDING costs no prone routes: {@code StartSprintSwim} IS the STANDING→PRONE transition, so
+     * an upright start can still plan its way into prone explicitly — which is the honest model, and exactly
+     * the step the bad plan was missing.
+     *
+     * <p>Reads the same POSE as {@link #prone()} rather than the {@code isSwimming()} flag, so planner and
+     * follower cannot disagree about what mode the bot is in. That matters most in the one state where the
+     * two differ — sprint dropped under a 1-tall ceiling, flag false but hitbox still 0.6 — where trusting
+     * the flag would plan a 1.8-tall body through a gap the bot is lying in. Reading the hitbox is what keeps
+     * this change safe in that direction.
      */
     int currentStartMode() {
-        return this.prone() ? MovementContext.MODE_PRONE : BlockPathfinder.MODE_AUTO;
+        return this.prone() ? MovementContext.MODE_PRONE : MovementContext.MODE_STANDING;
     }
 
     /**
