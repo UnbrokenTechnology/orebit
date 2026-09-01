@@ -1423,6 +1423,49 @@ public final class MovementContext {
     }
 
     /**
+     * Smallest fluid {@code amount} (1&ndash;8, {@link NavBlock#fluidLevel}) at which holding jump produces a
+     * SWIM RISE rather than a ground jump. Derived from vanilla, not tuned: {@code LivingEntity.aiStep} routes
+     * a held jump on {@code getFluidJumpThreshold()}, which is {@code 0.4} for a player —
+     * <pre>
+     *   fluidHeight &gt;  0.4              -&gt; jumpInLiquid()    (+0.04/tick swim rise, needs NO footing)
+     *   fluidHeight &lt;= 0.4 &amp;&amp; onGround   -&gt; jumpFromGround()  (the 0.42 impulse, REQUIRES onGround)
+     * </pre>
+     * and {@code getOwnHeight} is {@code amount / 9F}, so {@code 4/9 = 0.444 > 0.4} while {@code 3/9 = 0.333}
+     * falls short. Four is the first amount that floats a jump.
+     */
+    public static final int SWIM_RISE_MIN_AMOUNT = 4;
+
+    /**
+     * <b>Can a bot standing on floor {@code (x,y,z)} gain height out of the fluid at its feet?</b> — the exact
+     * vanilla precondition for {@link com.orebit.mod.pathfinding.blockpathfinder.movements.ExitWater}, and the
+     * gate that keeps it off the one state where NEITHER branch of the jump can fire.
+     *
+     * <p>Owner-measured in-game 2026-09-01 by sweeping a 1-deep stream and then digging the floor out from
+     * under it, which separates the two variables cleanly:
+     * <ul>
+     *   <li><b>Amount 1&ndash;3 WITH solid footing</b> — the bot does not float; a plain ground jump fires and
+     *       clears the lip. Fine.</li>
+     *   <li><b>Amount 4+ (footing irrelevant)</b> — holding jump performs a swim rise. At exactly 4 the rise
+     *       alone does not clear a full block, but vanilla's horizontal-collision boost
+     *       ({@code jumpOutOfFluid}, {@code vy = 0.3F} while pressing the bank) finishes it. Fine.</li>
+     *   <li><b>Amount 1&ndash;3 WITHOUT solid footing</b> — <b>IMPOSSIBLE.</b> Too shallow for
+     *       {@code jumpInLiquid}, and {@code jumpFromGround} is gated on {@code onGround}, which is false. The
+     *       bot has no way to gain height at all; measured, it became permanently trapped.</li>
+     * </ul>
+     * Amount 3 without footing was escapable only intermittently, on lucky collision-boost timing after
+     * seconds of bobbing, so the owner's conservative ruling is to treat the whole {@code <= 3} band as
+     * unavailable rather than emit an edge whose execution is a coin flip.
+     *
+     * <p>Same defect family as the {@code MODE_AUTO} pose seed fixed the same day: a LEVEL-AGNOSTIC water test
+     * ({@code isSwimmableWater} — fluid type plus empty shape) standing in for physics that depends on fluid
+     * HEIGHT. {@code ExitWater.candidates} asked only "is the feet cell fluid", so it emitted exits out of
+     * one-ninth-deep puddles.
+     */
+    public boolean canRiseOutOfFluid(int x, int y, int z, long feetDesc) {
+        return NavBlock.fluidLevel(feetDesc) >= SWIM_RISE_MIN_AMOUNT || solidFooting(x, y, z);
+    }
+
+    /**
      * Whether cell {@code (x,y,z)} is an <b>UP bubble column</b> ({@link NavBlock#BUBBLE_UP} — a soul-sand
      * column, {@code DRAG_DOWN=false}, that pushes an entity upward). Bubble cells are walled off from the
      * ordinary swim/walk vocabulary ({@link #water}/{@link #passable} both reject them — a bubble is water

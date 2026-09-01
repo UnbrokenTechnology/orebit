@@ -67,7 +67,24 @@ public final class ExitWater implements Movement {
         final int feetY = y + 1;
         final int feetPacked = ctx.packedAt(x, feetY, z);
         if (feetPacked == MovementContext.UNBUILT) return;
-        if (!Swim.fluid(ctx, ctx.descriptorOf(x, feetY, z, feetPacked))) return;
+        final long feetDesc = ctx.descriptorOf(x, feetY, z, feetPacked);
+        if (!Swim.fluid(ctx, feetDesc)) return;
+
+        // R2: THE BOT MUST BE ABLE TO GAIN HEIGHT AT ALL (owner-measured 2026-09-01 — see
+        // MovementContext#canRiseOutOfFluid for the sweep and the vanilla derivation). "Feet cell is fluid" is
+        // LEVEL-AGNOSTIC — isSwimmableWater tests fluid type plus empty shape and says nothing about depth —
+        // so this move used to be emitted out of a one-ninth-deep puddle, where BOTH halves of vanilla's
+        // held-jump branch are shut: too shallow for jumpInLiquid (needs height > 0.4 = amount >= 4) and not
+        // grounded, so jumpFromGround cannot fire either. Measured: the bot is permanently trapped.
+        //
+        // The gate is a disjunction because either half rescues it — amount >= 4 gives the swim rise
+        // regardless of footing, and solid footing gives the ordinary 0.42 jump regardless of depth. Only the
+        // shallow-AND-afloat corner is refused, so every case the move historically handled is unchanged: a
+        // real fluid column is amount 8 (or has water above, forcing height 1.0) and sails through.
+        //
+        // Same family as the same day's MODE_AUTO pose-seed fix: a level-agnostic water predicate standing in
+        // for height-dependent physics.
+        if (!ctx.canRiseOutOfFluid(x, y, z, feetDesc)) return;
 
         // Rising to the landing height carries the body up one cell inside the SOURCE column first, so that
         // column's next two cells must be clear or the bot cannot get its head above the lip.
