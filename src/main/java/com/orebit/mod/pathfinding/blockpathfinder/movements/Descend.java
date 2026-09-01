@@ -178,10 +178,32 @@ public final class Descend implements Movement {
         // airborne-exempt.
         // Allowed band = the two REAL feet heights (topY-aware): the destination stand (toFootY) up through
         // the from-stand / lip transit (fromFootY). For a full block this is [fy, fy+1] — unchanged.
+        //
+        // THE BAND IS TWO-SIDED (2026-08-31, the flagship (1855,45,1936) conviction). The from column used to
+        // be pinned to the EXACT stand height (inWaypointCell's footY == fromFootY) while only the destination
+        // got the band. That asymmetry is free on land and fatal in water:
+        //   * ON LAND the bot cannot occupy toFootY in the from column — the from floor is solid, and the
+        //     step-off keeps it GROUNDED on the lip until its box clears (x past the boundary + BODY_RADIUS),
+        //     by which point footX is already tx. The drop itself is airborne, and airborne is exempt.
+        //   * AFLOAT there is no from floor to hold it (the conviction logged fromFloorStandable=false — the
+        //     "floor" was falling water) and no airborne exemption either, because inWater() keeps the
+        //     envelope LIVE every tick. drive() routes a wet tick to uprightSwimServo, which servos depth at
+        //     the TARGET cell, so the bot legitimately sinks toward toFootY inside its own column while it
+        //     paddles across. Measured: feet 46.186 -> 45.950 in four ticks (a commanded sink, stance
+        //     int=-1.00) while x moved only 1855.349 -> 1855.492 — 0.5 short of the column boundary. Crossing
+        //     the y plane first is not a knife-edge in water, it is the norm: the sink runs to a terminal
+        //     ~0.225/tick against a swim of ~0.04. offCentre was (-0.008, 0.171), so the horizontal residency
+        //     test passed with room to spare — footY == fromFootY was the whole verdict.
+        // ASCEND ALREADY HAD THIS and names the same cause: "the FROM column's stand-to-landing feet band (a
+        // water-leaving climb legitimately swims that band)". Descend is its documented gentle counterpart and
+        // was simply left behind; this makes the two agree. Nothing is loosened horizontally (same residency
+        // slack) and nothing is loosened on land, where the extra state stays unreachable under a solid floor.
         final int bandLo = Math.min(fromFootY, toFootY);
         final int bandHi = Math.max(fromFootY, toFootY);
         plan.failWhen(b -> (b.grounded() || b.inWater() || b.inLava())
-                && !(inWaypointCell(b, fx, fromFootY, fz))
+                && !(Math.abs(b.x() - (fx + 0.5)) < Movement.RESIDENCY_HALF_SLACK
+                        && Math.abs(b.z() - (fz + 0.5)) < Movement.RESIDENCY_HALF_SLACK
+                        && b.footY() >= bandLo && b.footY() <= bandHi)
                 && !(b.footX() == tx && b.footZ() == tz
                         && b.footY() >= bandLo && b.footY() <= bandHi));
         // CLEAR: break the step-off transit column and build the step-down floor. The runner mines one AIR cell

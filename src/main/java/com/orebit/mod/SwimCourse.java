@@ -174,6 +174,16 @@ public final class SwimCourse {
     /** Tread index the bot starts on — mid-staircase, so the cascade above it is fully established. */
     private static final int XFLOW_START_STEP = 3;
 
+    /**
+     * {@link Kind#WET_STEP_DOWN}: depth (below the surface {@link #S}) of the drowned ledge's TOP block, so the
+     * ledge top is {@code S - WET_STEP_DEPTH}, the stand on it is one higher, and the bot's afloat seat is one
+     * higher again. The tank itself is dug to {@code depth} 8, leaving six cells of open water under the seat —
+     * enough that {@code standableBelow()} is false there and the bot is genuinely afloat, which is the whole
+     * precondition (the grounded step-down is provably safe: vanilla holds the box on the lip until it clears
+     * by {@code BODY_RADIUS}, by which point the foot cell is already the destination's).
+     */
+    private static final int WET_STEP_DEPTH = 4;
+
     private static final int WARMUP_TICKS = 120;
     private static final int SETTLE_TICKS = 40;
     /**
@@ -391,6 +401,35 @@ public final class SwimCourse {
                         //   the phase gate is testing (floorEq), with no component along the exit at all.
                         //   Synthetic rather than transcribed — the flagship happened to hit the head-on
                         //   case, and the orthogonal one is a straightforward rotation of the same lip.
+        ,
+        WET_STEP_DOWN   // A SUBMERGED STEP-DOWN taken while AFLOAT — the 2026-08-31 flagship freeze at
+                        //   (1855,45,1936), reduced to its mechanism (see buildWetStepDown). The bot floats
+                        //   one cell above and one cell west of a drowned ledge; the cheapest edge is a plain
+                        //   Descend onto it, and executing that Descend used to be an instant permanent fail.
+                        //
+                        //   WHY IT FAILED. Descend's validity envelope allowed the FROM column at exactly
+                        //   fromFootY and gave the feet BAND only to the destination column. On land that
+                        //   asymmetry costs nothing: the from floor is solid, the step-off keeps the bot
+                        //   GROUNDED on the lip until its box clears (centre past the boundary + BODY_RADIUS),
+                        //   so footX is already tx by the time it drops, and the drop itself is airborne —
+                        //   exempt. AFLOAT both halves of that reasoning evaporate. There is no from floor to
+                        //   hold the bot (the flagship logged fromFloorStandable=false — the "floor" was
+                        //   falling water) and no airborne exemption either, because inWater() keeps the
+                        //   envelope live on EVERY tick. drive() hands a wet tick to uprightSwimServo, which
+                        //   servos depth at the TARGET cell, so the bot sinks toward toFootY inside its own
+                        //   column while it paddles across. It crosses the Y plane long before the X one and
+                        //   convicts itself: feet 46.186 -> 45.950 in four ticks (a COMMANDED sink, stance
+                        //   int=-1.00) against x 1855.349 -> 1855.492, half a cell short of the boundary.
+                        //   Not a knife-edge — in water the sink runs to a terminal ~0.225/tick against a
+                        //   swim of ~0.04, so the race is lost every time.
+                        //
+                        //   WHY THIS SHAPE. Sealed and sourced-everywhere, so there is NO flow: the two
+                        //   ExitWater cards already own the current, and this card must fail for the
+                        //   quantization alone. The bot is seated AFLOAT at plan time (armPrecondition) with
+                        //   nothing standable for six cells below it, because the grounded case is provably
+                        //   SAFE and would not reproduce anything. A stone cap two cells over the ledge makes
+                        //   the drowned corridor exactly body-height, so swimming east at the start altitude
+                        //   is not offerable and the step down is the only way through.
     }
 
     /** One water challenge: a kind + its tank dimensions, with start/goal geometry precomputed from its base. */
@@ -612,6 +651,29 @@ public final class SwimCourse {
                 return;
             }
 
+            if (kind == Kind.WET_STEP_DOWN) {
+                // Drowned ledge (see buildWetStepDown). The ledge top is WET_STEP_Y and its pedestal fills the
+                // EAST half of the tank; the west half is open water. Start AFLOAT in the last west column,
+                // feet one cell ABOVE the ledge's stand — which frames the first move as exactly the flagship's
+                // Descend: from floor (ledgeX-1, WET_STEP_Y+1) -> to floor (ledgeX, WET_STEP_Y), i.e.
+                // fromFootY = WET_STEP_Y+2, toFootY = WET_STEP_Y+1.
+                //
+                // Nothing is standable below the seat for six cells (the tank floor is at yFloor), so the bot
+                // is genuinely afloat and its depth servo does the sinking. The seat is re-applied at plan time
+                // by armPrecondition, because across the settle the bot simply sinks to the tank floor and
+                // would plan a different (grounded, and provably safe) route entirely.
+                int ledgeX = (poolX0 + poolX1) / 2;
+                this.startX = ledgeX - 1 + 0.5;
+                this.startY = S - WET_STEP_DEPTH + 2;            // feet cell = WET_STEP_Y + 2
+                this.startZ = zc + 0.5;
+                this.startYaw = yaw(1, 0);                       // face the ledge (+X), the step direction
+                // Goal at the FAR east end of the drowned corridor, standing on the ledge (feet = ledge top +1).
+                // Three cells past the step, so the block tier's +/-1 goal tolerance cannot be satisfied from
+                // the start column and the Descend has to actually complete.
+                this.goal = new BlockPos(poolX1, S - WET_STEP_DEPTH + 1, zc);
+                return;
+            }
+
             // Generic tank kinds.
             if (kind == Kind.RISE) {
                 // Start submerged at the bottom of the shaft; climb out to the top far platform.
@@ -699,6 +761,7 @@ public final class SwimCourse {
             add("diagcascade", Kind.DIAGONAL_CASCADE, 6, 8);
             add("exitaway",    Kind.EXIT_FLOW_AWAY,   6, 8);
             add("exitcross",   Kind.EXIT_FLOW_CROSS,  6, 8);
+            add("wetstep",     Kind.WET_STEP_DOWN,    8, 8);
         }
 
         void add(String name, Kind kind, int depth, int poolLen) {
@@ -771,7 +834,13 @@ public final class SwimCourse {
             // bot off the edge before the goto is ever issued. Measured 2026-08-31: exitaway fell to
             // (37,149,125) and planned from there; exitcross fell six blocks down its own lip. Re-seating at
             // plan time is what makes the entry state the card's, not the settle's.
-            if (tr.kind == Kind.EXIT_FLOW_AWAY || tr.kind == Kind.EXIT_FLOW_CROSS) {
+            //
+            // WET_STEP_DOWN joins them for the same reason and needs nothing else: the flagship bot was
+            // upright (pose=STANDING) and merely AFLOAT, and afloat is precisely what the settle destroys —
+            // there is five cells of open water under the seat, so the bot sinks to the tank floor and would
+            // plan the GROUNDED step-down, which is provably safe and reproduces nothing.
+            if (tr.kind == Kind.EXIT_FLOW_AWAY || tr.kind == Kind.EXIT_FLOW_CROSS
+                    || tr.kind == Kind.WET_STEP_DOWN) {
                 bot.setPos(tr.startX, tr.startY, tr.startZ);
                 bot.setDeltaMovement(Vec3.ZERO);
                 return;
@@ -1043,6 +1112,7 @@ public final class SwimCourse {
             if (tr.kind == Kind.DIAGONAL_CASCADE) { buildDiagonalCascade(tr); return; }
             if (tr.kind == Kind.EXIT_FLOW_AWAY)   { buildExitFlowAway(tr); return; }
             if (tr.kind == Kind.EXIT_FLOW_CROSS)  { buildExitFlowCross(tr); return; }
+            if (tr.kind == Kind.WET_STEP_DOWN)    { buildWetStepDown(tr); return; }
             if (tr.kind == Kind.SIDE_GAP_WET)  { buildSideGap(tr, false); return; }
             if (tr.kind == Kind.SIDE_GAP_DRY)  { buildSideGap(tr, true); return; }
             buildTank(tr);
@@ -1087,6 +1157,67 @@ public final class SwimCourse {
             }
             for (int x = tr.poolX1 + 1; x <= tr.poolX1 + 4; x++) {   // exit platform (layer at S)
                 for (int z = tr.zc - 1; z <= tr.zc + 1; z++) set(x, S, z, STONE);
+            }
+        }
+
+        /**
+         * {@link Kind#WET_STEP_DOWN}: a sealed tank whose EAST half is a stone pedestal drowned under a
+         * body-height corridor, so the only route east is a one-block step DOWN taken while afloat.
+         *
+         * <p><b>Layout</b> (ledge top {@code L = S - WET_STEP_DEPTH}, tank floor {@code yFloor = S - 8}):
+         * <pre>
+         *   y            west half (poolX0..ledgeX-1)   east half (ledgeX..poolX1)
+         *   L+4 .. S     water                          STONE cap
+         *   L+3          water                          water   \
+         *   L+2          water  &lt;- the bot's SEAT       water    |  drowned corridor
+         *   L+1          water                          water   /   (stand on L: feet L+1, head L+2)
+         *   L            water                          STONE   &lt;- the ledge top
+         *   L-1 .. yF+1  water                          STONE pedestal
+         * </pre>
+         * The seat is the WEST column at feet {@code L+2}, so the plan's first edge is exactly the flagship's:
+         * from floor {@code (ledgeX-1, L+1)} to floor {@code (ledgeX, L)} — one over, one down, {@code
+         * fromFootY = L+2}, {@code toFootY = L+1}.
+         *
+         * <p><b>Why the cap sits at {@code L+4} and not lower.</b> Descend's step-off transit is the three cells
+         * {@code (nx, fy .. fy+2)} = {@code L+1..L+3} — the bot crosses at the START height, so its head needs
+         * {@code L+3} clear. Capping at {@code L+3} would make the move fold a BREAK there and the card would
+         * be testing mining instead. That also means the geometry CANNOT forbid a lateral swim east at the seat
+         * altitude (it needs the same top cell), so the step down is forced by COST, not by walls: Descend is
+         * one {@code Traverse.FLAT_COST} against a swim rung of roughly twice that per block, and the goal is a
+         * stand on the ledge, so descending immediately and walking the corridor strictly dominates. This is
+         * the same reason the flagship planner chose Descend over a swim at (1855,45,1936).
+         *
+         * <p><b>All sources, fully sealed</b> — every interior water cell is a source enclosed by solid or
+         * water on all sides, so there is NO flow and the fixture is bit-stable. The two ExitWater cards own
+         * the current; this one must fail on the cell-boundary quantization alone.
+         */
+        void buildWetStepDown(Trial tr) {
+            final int ledgeX = (tr.poolX0 + tr.poolX1) / 2;   // first pedestal column
+            final int L = S - WET_STEP_DEPTH;                 // ledge TOP block Y
+            final int wx0 = tr.poolX0 - 1, wx1 = tr.poolX1 + 1;
+            final int wz0 = tr.zc - 2, wz1 = tr.zc + 2;
+
+            // Shell: floor slab + a solid rim high enough that there is no dry bypass over the tank.
+            for (int x = wx0; x <= wx1; x++) {
+                for (int z = wz0; z <= wz1; z++) {
+                    set(x, tr.yFloor, z, STONE);
+                    if (x == wx0 || x == wx1 || z == wz0 || z == wz1) {
+                        for (int y = tr.yFloor + 1; y <= S + 2; y++) set(x, y, z, STONE);
+                    }
+                }
+            }
+            // Interior: water everywhere first, then carve the pedestal + cap back in over the east half.
+            for (int x = tr.poolX0; x <= tr.poolX1; x++) {
+                for (int z = tr.zc - 1; z <= tr.zc + 1; z++) {
+                    for (int y = tr.yFloor + 1; y <= S; y++) set(x, y, z, WATER);
+                    for (int y = S + 1; y <= S + 2; y++) set(x, y, z, AIR);
+                }
+            }
+            for (int x = ledgeX; x <= tr.poolX1; x++) {
+                for (int z = tr.zc - 1; z <= tr.zc + 1; z++) {
+                    for (int y = tr.yFloor + 1; y <= L; y++) set(x, y, z, STONE);        // pedestal (top = L)
+                    for (int y = L + 4; y <= S + 2; y++) set(x, y, z, STONE);            // cap over the corridor
+                }
             }
         }
 
