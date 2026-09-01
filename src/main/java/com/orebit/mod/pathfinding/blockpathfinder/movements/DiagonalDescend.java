@@ -141,12 +141,32 @@ public final class DiagonalDescend implements Movement {
         // whole-cell departure, in the from column (foot flips out of inWaypointCell's footY==wy) and
         // corner columns (out of [bandLo, bandHi]) alike. The supremum derivation carries over: a
         // corner passable for the crossing carries a floor of at most full-block height, so
-        // band-top + 1.0 bounds every legitimate rest. Lower bounds unchanged — the from column below
-        // its stand stays off-plan, exactly as in Descend.
+        // band-top + 1.0 bounds every legitimate rest.
+        //
+        // THE FROM COLUMN'S LOWER BOUND IS bandLo, NOT fromFootY (2026-09-01, extending Descend's
+        // (1855,45,1936) fix to the diagonal that inherited the defect by copy — this comment used to
+        // read "Lower bounds unchanged — the from column below its stand stays off-plan, exactly as in
+        // Descend", which was precisely the bug). Pinning the from column at the stand height is free on
+        // land and fatal AFLOAT, and both halves of "free on land" fail in water:
+        //   * ON LAND the from floor is solid, so the bot cannot get under it; vanilla keeps the box
+        //     GROUNDED on the lip until it clears by BODY_RADIUS, by which point the foot cell is
+        //     already the destination's, and the drop itself is airborne — which this envelope exempts.
+        //   * AFLOAT there is no from floor to hold it and no airborne exemption either, because
+        //     inWater() keeps the envelope LIVE every tick. drive() hands a wet tick to
+        //     uprightSwimServo, which servos depth at the TARGET cell, so the bot legitimately sinks
+        //     toward toFootY inside its own column while it paddles across — and loses that race every
+        //     time, since the sink runs to a terminal ~0.225/tick against a swim of ~0.04.
+        // WHY DiagonalAscend NEEDS NO EQUIVALENT: it refuses a non-solid takeoff outright (R1,
+        // `if (!ctx.solidFooting(x, y, z)) return;`, and solidFooting demands parkourLandable — water is
+        // not standable), so an afloat start cannot arise there and its fromFootY lower bound is correct
+        // as written; its own javadoc says as much. Descend and DiagonalDescend gate on neither, so both
+        // can be planned straight off a floating node. Nothing is loosened horizontally and nothing
+        // changes on land, where the admitted state stays unreachable under a solid floor. The corner and
+        // destination columns already carried bandLo — this only makes the from column agree with them.
         plan.failWhen(b -> (b.grounded() || b.inWater() || b.inLava())
                 && !(Math.abs(b.x() - (fx + 0.5)) < Movement.RESIDENCY_HALF_SLACK
                         && Math.abs(b.z() - (fz + 0.5)) < Movement.RESIDENCY_HALF_SLACK
-                        && b.y() >= fromFootY && b.y() <= fromFootY + Diagonal.CORNER_LIFT_MAX)
+                        && b.footY() >= bandLo && b.y() <= fromFootY + Diagonal.CORNER_LIFT_MAX)
                 && !(b.footX() == tx && b.footZ() == tz
                         && b.footY() >= bandLo && b.y() <= bandHi + Diagonal.CORNER_LIFT_MAX)
                 && !(((b.footX() == fx && b.footZ() == tz) || (b.footX() == tx && b.footZ() == fz))
