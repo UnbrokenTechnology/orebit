@@ -202,6 +202,19 @@ public final class SwimCourse {
      */
     private static final int WETSTEP_POCKET_Y = S - 7;
 
+    /**
+     * {@link Kind#POSE_SEED}: floor Y of the DEEP bay. Water fills {@code +1} and {@code +2} (so a bot standing
+     * on the floor has both body cells wet — the exact {@code MODE_AUTO} 2-deep test) with air at {@code +3},
+     * putting the surface at {@code POSESEED_Y + 3.0}. The submersion arithmetic is the card:
+     * <pre>
+     *   deep  end: feet POSESEED_Y+1, standing eye +1.62 = +2.62  &lt; surface +3.0  -> SUBMERGED, prone ENTERABLE
+     *   shelf end: feet POSESEED_Y+2, standing eye        = +3.62  &gt; surface +3.0  -> DRY EYE,   prone REFUSED
+     * </pre>
+     * That one-block step is the whole trap: the search seeds PRONE from the deep end's geometry, and the route
+     * it plans ends somewhere prone can never be entered.
+     */
+    private static final int POSESEED_Y = S - 4;
+
     private static final int WARMUP_TICKS = 120;
     private static final int SETTLE_TICKS = 40;
     /**
@@ -453,6 +466,36 @@ public final class SwimCourse {
                         //   frame with the pocket one cell lower, turning that card's Traverse into a Descend.
                         //   The bot is seated AFLOAT at plan time (armPrecondition) because the grounded
                         //   step-down is provably safe and reproduces nothing.
+        ,
+        POSE_SEED       // The START-POSE SEED bug — the 2026-09-01 flagship livelock at (1185,62,1297), a
+                        //   replan START-STATE defect rather than a planner emitting impossible nodes. The bot
+                        //   stands SUBMERGED on a drowned floor and must swim to a shelf whose surface its
+                        //   standing eye clears.
+                        //
+                        //   WHAT IT PINS. currentStartMode() used to read `prone() ? MODE_PRONE : MODE_AUTO`
+                        //   — ONE-WAY: the live pose could pin PRONE but never STANDING, so an UPRIGHT bot
+                        //   handed the decision back to geometry, and MODE_AUTO answers PRONE whenever the
+                        //   start cell is 2-deep water (BlockPathfinder: water(sy+1) && water(sy+2)). A
+                        //   standing bot on a drowned floor therefore got a PRONE-seeded search, returning a
+                        //   plan that opens on a prone-only rung (DiagonalSprintSwim/SprintSwim) and carries
+                        //   NO StartSprintSwim, because it believes it is already prone.
+                        //
+                        //   WHY IT IS TERMINAL. Vanilla's Entity.setSwimming needs isUnderWater() — the
+                        //   STANDING eye at feet+1.62. The DEEP end is submerged, so prone is enterable there;
+                        //   the SHELF is not, and prone there is only SUSTAINABLE (staying prone needs merely
+                        //   isSprinting() && isInWater()). A bot that reaches the shelf still upright can never
+                        //   satisfy a prone-keyed node's `reached` — the flagship's +/-0.06 limit cycle across
+                        //   1,959 ticks.
+                        //
+                        //   NO WORLD EDIT AND NO FALL NEEDED, despite the flagship arriving via one. That
+                        //   replan was an ordinary window seam (cursor-advance 14->15, SEAM-PAUSE,
+                        //   seam-consummate GATE OPEN), and the seed bug is not replan-specific — it is purely
+                        //   a function of the start cell's geometry versus the bot's live pose, so the FIRST
+                        //   search has it too. Standing the bot in 2-deep water reproduces it directly, with
+                        //   no timing to arrange.
+                        //
+                        //   Sealed all-source pool: no flow, bit-stable. Unlike the ExitWater cards, this
+                        //   defect has nothing to do with currents.
     }
 
     /** One water challenge: a kind + its tank dimensions, with start/goal geometry precomputed from its base. */
@@ -697,6 +740,21 @@ public final class SwimCourse {
                 return;
             }
 
+            if (kind == Kind.POSE_SEED) {
+                // START IN THE DRAIN HOLE (see buildPoseSeed). Standing on the hole floor the bot's two body
+                // cells are BOTH swimmable water — so MODE_AUTO derives PRONE — while its standing eye sits
+                // ABOVE the shallow channel surface, so vanilla will never let it ENTER prone. That
+                // disagreement is permanent here, not a sinking transient, which is what the earlier cuts
+                // could not stage.
+                this.startX = baseX + 1 + 0.5;
+                this.startY = POSESEED_Y + 1;                  // feet in the swim lane, on the P floor
+                this.startZ = zc + 0.5;
+                this.startYaw = yaw(1, 0);                     // face +X, up the channel
+                // Goal on the DRY step-up past the source: the bot must leave the hole and travel the channel.
+                this.goal = new BlockPos(baseX + 5, POSESEED_Y + 1, zc);
+                return;
+            }
+
             // Generic tank kinds.
             if (kind == Kind.RISE) {
                 // Start submerged at the bottom of the shaft; climb out to the top far platform.
@@ -742,6 +800,8 @@ public final class SwimCourse {
         boolean settling;
         int settleTicks;
         int attemptTicks;
+        /** {@link Kind#POSE_SEED}: has the one forced mid-sink replan already fired this attempt? */
+        boolean poseSeedReplanned;
         int navRetries;
         boolean overallDone;
         double closest;             // closest 3-D approach to the goal seen this trial (diagnostic)
@@ -785,6 +845,7 @@ public final class SwimCourse {
             add("exitaway",    Kind.EXIT_FLOW_AWAY,   6, 8);
             add("exitcross",   Kind.EXIT_FLOW_CROSS,  6, 8);
             add("wetstep",     Kind.WET_STEP_DOWN,   10, 8);
+            add("poseseed",    Kind.POSE_SEED,        6, 8);
         }
 
         void add(String name, Kind kind, int depth, int poolLen) {
@@ -862,8 +923,15 @@ public final class SwimCourse {
             // upright (pose=STANDING) and merely AFLOAT, and afloat is precisely what the settle destroys —
             // there is five cells of open water under the seat, so the bot sinks to the tank floor and would
             // plan the GROUNDED step-down, which is provably safe and reproduces nothing.
+            // POSE_SEED needs the seat for the same reason, and the drift is the card's whole precondition
+            // failing: the start's HEAD cell is shallow ladder water whose southern neighbour (the wade's head)
+            // is AIR — zero fluid height — so getFlow points -Z and walks the bot into the wade across the
+            // settle. At the wade the head cell is air, the column is 1-deep, and MODE_AUTO derives STANDING
+            // CORRECTLY, so the card silently disarms. Measured: the pre-fix build searched from
+            // ROOT (31,156,143) mode=0 and PASSED. Re-seating at plan time makes the first search run from the
+            // 2-deep start cell the card is built around, which is the only cell where MODE_AUTO is wrong.
             if (tr.kind == Kind.EXIT_FLOW_AWAY || tr.kind == Kind.EXIT_FLOW_CROSS
-                    || tr.kind == Kind.WET_STEP_DOWN) {
+                    || tr.kind == Kind.WET_STEP_DOWN || tr.kind == Kind.POSE_SEED) {
                 bot.setPos(tr.startX, tr.startY, tr.startZ);
                 bot.setDeltaMovement(Vec3.ZERO);
                 return;
@@ -895,6 +963,7 @@ public final class SwimCourse {
             settling = true;
             settleTicks = 0;
             attemptTicks = 0;
+            poseSeedReplanned = false;
             navRetries = 0;
             closest = Double.MAX_VALUE;
             everInWater = false;
@@ -922,7 +991,8 @@ public final class SwimCourse {
             if (settling) {
                 boolean fluidDerived = tr.kind == Kind.DIAGONAL_CASCADE
                                     || tr.kind == Kind.EXIT_FLOW_AWAY
-                                    || tr.kind == Kind.EXIT_FLOW_CROSS;
+                                    || tr.kind == Kind.EXIT_FLOW_CROSS
+                                    || tr.kind == Kind.POSE_SEED;
                 int target = fluidDerived ? CASCADE_SETTLE_TICKS
                            : index == 0 ? WARMUP_TICKS
                            : SETTLE_TICKS;
@@ -935,6 +1005,24 @@ public final class SwimCourse {
 
             attemptTicks++;
             trace(tr);
+
+            // POSE_SEED: FORCE THE REPLAN AT THE CONVICTED INSTANT (owner ruling 2026-09-01 — "it was truly a
+            // replan that broke things"). The seed defect needs a search that runs while the bot is upright
+            // and CANNOT enter prone, and that is a transient: only while sinking out of the fall is the
+            // standing eye (y+1.62) still above the P+2.889 surface. Once the bot settles onto the deep floor
+            // it is submerged, prone becomes enterable, and a prone-seeded plan is honestly executable — which
+            // is exactly why the at-rest cut of this card passed pre-fix.
+            //
+            // The window is y in (P+1.27, P+2.0): feet cell P+1 (so the start floor is P, whose two body cells
+            // are water and therefore read 2-deep -> MODE_AUTO derives PRONE), and high enough in it that the
+            // eye is still dry. Re-issuing comeTo runs a fresh search from exactly that state. Fires ONCE.
+            if (tr.kind == Kind.POSE_SEED && !poseSeedReplanned && bot.isInWater()) {
+                final double y = bot.getY();
+                if (y >= POSESEED_Y + 0.8 && y < POSESEED_Y + 2.0) {
+                    poseSeedReplanned = true;
+                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                }
+            }
 
             // DIMENSION TRIPWIRE (all trials — no card legitimately changes dimension): an end-portal wall
             // teleports on CONTACT (Portal transition time 0, javap-verified), so on the mazeportal card a
@@ -983,7 +1071,14 @@ public final class SwimCourse {
             // RideBubbleColumn until its reached() fires, which requires the bot settled back IN water (or
             // grounded). Every cruise move remains fully guarded — a drift-clip into a wall column mid-
             // SprintSwim still convicts, which is this course's whole lethality mechanism.
-            boolean plannedLaunch = "RideBubbleColumn".equals(bot.lastSteerMove);
+            // POSE_SEED is exempt for the same reason RideBubbleColumn is: leaving the water IS the plan, not
+            // a failure. Its whole post-fix route is to climb out onto the bank and walk the dry corridor
+            // around the prone-only tunnel, so a guard reading "left water mid-route" as lost-prone convicts
+            // the very behaviour the card exists to demonstrate. Measured: the fixed build planned
+            // Ascend + 5x Traverse + Swim, executed the Ascend correctly, and was failed 13 ticks in for being
+            // dry. Every genuinely swim-borne card stays fully guarded.
+            boolean plannedLaunch = "RideBubbleColumn".equals(bot.lastSteerMove)
+                                 || tr.kind == Kind.POSE_SEED;
             if (bot.isInWater()) {
                 everInWater = true;
                 ejectTicks = 0;
@@ -1136,6 +1231,7 @@ public final class SwimCourse {
             if (tr.kind == Kind.EXIT_FLOW_AWAY)   { buildExitFlowAway(tr); return; }
             if (tr.kind == Kind.EXIT_FLOW_CROSS)  { buildExitFlowCross(tr); return; }
             if (tr.kind == Kind.WET_STEP_DOWN)    { buildWetStepDown(tr); return; }
+            if (tr.kind == Kind.POSE_SEED)        { buildPoseSeed(tr); return; }
             if (tr.kind == Kind.SIDE_GAP_WET)  { buildSideGap(tr, false); return; }
             if (tr.kind == Kind.SIDE_GAP_DRY)  { buildSideGap(tr, true); return; }
             buildTank(tr);
@@ -1245,6 +1341,103 @@ public final class SwimCourse {
                 for (int dy = 1; dy <= 3; dy++) set(x, P + dy, zc, AIR);
             }
         }
+
+        /**
+         * {@link Kind#POSE_SEED}: a sealed two-level pool — a DEEP bay whose floor is drowned under two water
+         * cells, and a SHELF one block higher under a single cell, with the surface flat across both.
+         *
+         * <pre>
+         *   y            deep bay (bx+1 .. bx+5)        shelf (bx+6 .. bx+10)
+         *   P+3 .. S     air                            air
+         *   P+2          WATER                          WATER   &lt;- the shelf's body cell; surface top = P+3
+         *   P+1          WATER  &lt;- the bot's feet       stone   &lt;- the shelf floor
+         *   P            stone (deep floor)             stone
+         * </pre>
+         *
+         * <b>The card is the submersion arithmetic</b> (see {@link #POSESEED_Y}). Standing on the deep floor
+         * the eye is at {@code P+2.62}, under the {@code P+3.0} surface — submerged, so the start cell reads
+         * 2-deep and {@code MODE_AUTO} derives {@code MODE_PRONE}. Standing on the shelf the eye is at
+         * {@code P+3.62}, ABOVE the surface — so {@code Entity.setSwimming} refuses and prone can never be
+         * entered there, even though a bot that ARRIVED prone could hold it (staying prone needs only
+         * {@code isSprinting() && isInWater()}).
+         *
+         * <p>So a PRONE-seeded plan routes an upright bot onto a shelf where its prone-keyed rung is
+         * permanently unsatisfiable, while a STANDING-seeded plan either swims upright or spends an explicit
+         * {@code StartSprintSwim} while still in the deep end — the honest model.
+         *
+         * <p><b>All sources, fully sealed</b>: every interior water cell has solid or water on all four sides
+         * and air only above, so nothing flows. This defect is about the search's start state, not a
+         * disturbance — the current belongs to the ExitWater cards and would only add noise here.
+         */
+        void buildPoseSeed(Trial tr) {
+            final int zc = tr.zc;
+            final int P  = POSESEED_Y;              // lane FLOOR; the bot's feet sit at P+1
+            final int sx = tr.baseX + 1;            // start column
+            final int t0 = tr.baseX + 2, t1 = tr.baseX + 4;   // the prone-only tunnel
+            final int gx = tr.baseX + 5;            // goal column
+
+            // THE LADDER RUNS NORTH, THE DETOUR RUNS SOUTH — and that split is the point (2026-09-01).
+            // When both shared the +Z side, the start AND its only open neighbour were each 2-DEEP water
+            // columns (lane water at the feet, ladder water in the head), and the block search returned
+            // `2 nodes -> FAIL-exhausted` from a step the world dump shows wide open. Compressing the detour
+            // from zc+4 to zc+2 changed nothing, which ruled out nav-grid build radius and left "a standing
+            // Traverse will not step into a 2-deep column" as the live explanation. So the feeder keeps the
+            // +Z side (its cells may be 2-deep, nothing walks them) and the walking route takes -Z, where the
+            // head cells are AIR and every step is an ordinary 1-deep wade.
+            final int wadeZ = zc - 1;               // 1-deep wade, air overhead
+            final int bankZ = zc - 2;               // dry bank + raised corridor
+            final int srcZ  = zc + 4;               // the feeder source, far side
+
+            for (int x = tr.baseX; x <= tr.baseX + 7; x++) {
+                for (int z = zc - 3; z <= zc + 5; z++) {
+                    for (int y = P - 1; y <= P + 8; y++) set(x, y, z, STONE);
+                }
+            }
+            // THE LANE (z = zc): start -> tunnel -> goal, feet P+1 over a stone floor at P.
+            for (int x = sx; x <= gx; x++) {
+                for (int y = P + 1; y <= P + 8; y++) set(x, y, zc, AIR);
+                set(x, P + 1, zc, WATER);
+            }
+            // THE TUNNEL: capped full height, so only P+1 is passable — 1.8 standing cannot fit, 0.6 prone can.
+            // Three cells, and therefore the CHEAP route a prone-seeded search will prefer.
+            for (int x = t0; x <= t1; x++) {
+                for (int y = P + 2; y <= P + 8; y++) set(x, y, zc, STONE);
+            }
+            // THE WADE (-Z): 1-deep water over stone, AIR above — an ordinary walkable step out of the lane.
+            for (int y = P + 1; y <= P + 8; y++) set(sx, y, wadeZ, AIR);
+            set(sx, P + 1, wadeZ, WATER);
+            // THE BANK + RAISED CORRIDOR at feet P+2, running east above the tunnel roof. Climbing onto the
+            // bank from the wade is legal because the wade has SOLID FOOTING — the new ExitWater depth gate
+            // (MovementContext#canRiseOutOfFluid) permits the rise at any water depth when the floor is solid.
+            for (int x = sx; x <= gx; x++) {
+                set(x, P + 1, bankZ, STONE);
+                for (int y = P + 2; y <= P + 8; y++) set(x, y, bankZ, AIR);
+            }
+            // ... then back north on the far side, ending one up-and-over from the goal (a plain Descend).
+            set(gx, P + 1, wadeZ, STONE);
+            for (int y = P + 2; y <= P + 8; y++) set(gx, y, wadeZ, AIR);
+
+            // THE FEEDER LADDER (+Z) at P+2 — makes the start's HEAD cell shallow water: swimmable, so the
+            // start reads 2-deep and MODE_AUTO seeds PRONE, but under amount 6, so isUnderWater is false and
+            // prone can never be ENTERED. Explicit level gradient (vanilla's own fixed point; a lone source
+            // was measured spreading only one block). Its cells sit on stone so they cannot drain downward.
+            for (int dz = 1; dz <= 4; dz++) {
+                set(sx, P + 1, zc + dz, STONE);
+                for (int y = P + 2; y <= P + 8; y++) set(sx, y, zc + dz, AIR);
+            }
+            for (int y = P + 3; y <= P + 8; y++) set(sx, y, zc, AIR);
+            set(sx, P + 2, srcZ, WATER);
+            for (int dz = 3, lvl = 1; dz >= 0; dz--, lvl++) set(sx, P + 2, zc + dz, waterLevel(lvl));
+        }
+
+        /** A flowing-water blockstate at {@code level} (1..7 = flowing, fluid amount {@code 8 - level}). */
+        private BlockState waterLevel(int level) {
+            return Blocks.WATER.defaultBlockState().setValue(BlockStateProperties.LEVEL, level);
+        }
+
+        /** {@link Kind#POSE_SEED}: first / last column of the 1-tall submerged squeeze. */
+        private int SQ0(Trial tr) { return tr.baseX + 3; }
+        private int SQ1(Trial tr) { return tr.baseX + 5; }
 
         /** Replace the centre-column floor block with a bubble-column source (soul sand → up, magma → down),
          *  so vanilla forms the bubble column through the water above it. */
