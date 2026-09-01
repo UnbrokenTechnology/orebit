@@ -175,22 +175,32 @@ public final class SwimCourse {
     private static final int XFLOW_START_STEP = 3;
 
     /**
-     * {@link Kind#WET_STEP_DOWN}: depth (below the surface {@link #S}) of the submerged ledge's TOP block, so the
-     * ledge top is {@code S - WET_STEP_DEPTH}, the stand on it is one higher, and the bot's afloat seat is one
-     * higher again — which at 2 puts the seat's feet cell exactly at the SURFACE cell {@code S}.
+     * {@link Kind#WET_STEP_DOWN}: Y of the dry side-pocket's FLOOR BLOCK. The pocket is carved open at
+     * {@code +1..+3}, so the landing stand is {@code POCKET_Y+1}, the Descend's from-floor is {@code
+     * POCKET_Y+1} in the shaft, and the bot's seat feet are {@code POCKET_Y+2}.
      *
-     * <p><b>2, not 4 — the bot must be STANDING, and only the surface can keep it there</b> (measured
-     * 2026-08-31). The first cut of this card sank the seat four cells into a capped tank, and the plan that
-     * came out was {@code DiagonalSprintSwim, SprintSwim x4} with a {@code STAND->PRONE} transition on tick 1:
-     * fully submerged, the bot goes prone and the prone family cruises the whole corridor. {@code
-     * Descend.candidates} opens with {@code if (ctx.mode() != MODE_STANDING) return;}, so a Descend was never
-     * even OFFERED and the card exercised nothing. Prone needs {@code isUnderWater()} — the EYE, at feet+1.62,
-     * inside fluid. With feet in the surface cell {@code S} the eye sits at {@code S+1.62} against a waterline
-     * at {@code S+1.0}, so prone is unavailable and the node stays upright. That is precisely the flagship's
-     * own stance at (1855,45,1936): feet in a level-1 cell (own height 0.778) with the head in air, upright,
-     * afloat — it had just run {@code EndSprintSwim} and stood up.
+     * <p><b>THE DESTINATION MUST BE DRY — that is the whole card</b> (learned the hard way 2026-08-31, three
+     * failed fixtures). Two earlier cuts put the ledge UNDER water, and both passed identically with and
+     * without the fix because no Descend was ever planned:
+     * <ul>
+     *   <li>a capped submerged tank returned {@code DiagonalSprintSwim, SprintSwim x4} with {@code
+     *       STAND->PRONE} on tick 1 — {@code Descend.candidates} opens {@code if (ctx.mode() != MODE_STANDING)
+     *       return;}, so submerging the bot removes the move from the menu entirely;</li>
+     *   <li>seating it at an open SURFACE kept it upright, but the plan was {@code StartSprintSwim} then five
+     *       {@code SprintSwim} — it simply dived one cell, went prone, and cruised, because the destination was
+     *       still reachable by swimming.</li>
+     * </ul>
+     * A DRY destination settles both at once: no swim rung can enter an air cell, so the prone family has
+     * nowhere to go and the step down is the only exit, whatever pose the bot is in. Verified against the
+     * flagship save at (1855,45,1936) — feet cell L1 (own height 0.778, head in air), from-floor L8 falling
+     * water, and the destination column (1856, 44..47, 1936) DIRT under three cells of plain AIR.
+     *
+     * <p>A dry cell next to water can only exist under a FALLING column (vanilla suppresses lateral spread
+     * while a fluid can still descend), which is why this card is built on {@link Kind#SIDE_GAP_DRY}'s proven
+     * waterfall frame rather than a sealed tank. The only change is that the pocket sits one cell LOWER than
+     * the bot's float height, turning that card's lateral Traverse exit into a Descend.
      */
-    private static final int WET_STEP_DEPTH = 2;
+    private static final int WETSTEP_POCKET_Y = S - 7;
 
     private static final int WARMUP_TICKS = 120;
     private static final int SETTLE_TICKS = 40;
@@ -431,14 +441,18 @@ public final class SwimCourse {
                         //   Not a knife-edge — in water the sink runs to a terminal ~0.225/tick against a
                         //   swim of ~0.04, so the race is lost every time.
                         //
-                        //   WHY THIS SHAPE. All-sources with air only above, so there is NO flow: the two
-                        //   ExitWater cards already own the current, and this card must fail for the
-                        //   quantization alone. The bot is seated at plan time (armPrecondition) AFLOAT at the
-                        //   SURFACE, and both halves of that are load-bearing. AFLOAT because the grounded
-                        //   step-down is provably safe and reproduces nothing. At the SURFACE because
-                        //   Descend.candidates emits only into MODE_STANDING, and only a head out of the water
-                        //   keeps the node upright — the first cut of this card sank the seat into a capped
-                        //   tank and the planner returned five prone swim rungs with no Descend anywhere.
+                        //   WHY THIS SHAPE. THE DESTINATION IS DRY, and that is the whole card. Two earlier
+                        //   cuts put the ledge under water and both passed identically with and WITHOUT the
+                        //   fix, because no Descend was ever planned: submerged, the bot goes prone and
+                        //   Descend.candidates refuses every non-STANDING node; seated at an open surface it
+                        //   stayed upright but simply dived a cell and sprint-swam, because swimming still
+                        //   reached the goal. An air destination closes both doors at once — no swim rung
+                        //   enters an air cell — so the step down is the only exit whatever the pose. A dry
+                        //   cell beside water needs a FALLING column (vanilla suppresses lateral spread while
+                        //   a fluid can still descend), so this is built on SIDE_GAP_DRY's proven waterfall
+                        //   frame with the pocket one cell lower, turning that card's Traverse into a Descend.
+                        //   The bot is seated AFLOAT at plan time (armPrecondition) because the grounded
+                        //   step-down is provably safe and reproduces nothing.
     }
 
     /** One water challenge: a kind + its tank dimensions, with start/goal geometry precomputed from its base. */
@@ -661,25 +675,25 @@ public final class SwimCourse {
             }
 
             if (kind == Kind.WET_STEP_DOWN) {
-                // Drowned ledge (see buildWetStepDown). The ledge top is WET_STEP_Y and its pedestal fills the
-                // EAST half of the tank; the west half is open water. Start AFLOAT in the last west column,
-                // feet one cell ABOVE the ledge's stand — which frames the first move as exactly the flagship's
-                // Descend: from floor (ledgeX-1, WET_STEP_Y+1) -> to floor (ledgeX, WET_STEP_Y), i.e.
-                // fromFootY = WET_STEP_Y+2, toFootY = WET_STEP_Y+1.
+                // Waterfall shaft + a DRY pocket one cell down (see buildWetStepDown), on SIDE_GAP_DRY's frame.
+                // Start AFLOAT in the falling column with the feet one cell above the pocket's stand, which
+                // frames the first edge as exactly the flagship's Descend: from floor (sx, POCKET_Y+1) -> to
+                // floor (sx+1, POCKET_Y), i.e. fromFootY = POCKET_Y+2, toFootY = POCKET_Y+1.
                 //
-                // Nothing is standable below the seat for six cells (the tank floor is at yFloor), so the bot
-                // is genuinely afloat and its depth servo does the sinking. The seat is re-applied at plan time
-                // by armPrecondition, because across the settle the bot simply sinks to the tank floor and
-                // would plan a different (grounded, and provably safe) route entirely.
-                int ledgeX = (poolX0 + poolX1) / 2;
-                this.startX = ledgeX - 1 + 0.5;
-                this.startY = S - WET_STEP_DEPTH + 2;            // feet cell = WET_STEP_Y + 2
+                // Nothing is standable under the seat — the shaft is open all the way down to the drain basin —
+                // so the bot is genuinely afloat and its depth servo does the sinking. The GROUNDED step-down
+                // is provably safe (vanilla holds the box on the lip until it clears by BODY_RADIUS, by which
+                // point the foot cell is already the destination's), so afloat is the precondition, and
+                // armPrecondition re-applies the seat at plan time because the settle washes the bot down the
+                // shaft into the basin.
+                this.startX = baseX + 2 + 0.5;                   // the shaft column
+                this.startY = WETSTEP_POCKET_Y + 2;              // feet one above the pocket's stand
                 this.startZ = zc + 0.5;
-                this.startYaw = yaw(1, 0);                       // face the ledge (+X), the step direction
-                // Goal at the FAR east end of the drowned corridor, standing on the ledge (feet = ledge top +1).
-                // Three cells past the step, so the block tier's +/-1 goal tolerance cannot be satisfied from
-                // the start column and the Descend has to actually complete.
-                this.goal = new BlockPos(poolX1, S - WET_STEP_DEPTH + 1, zc);
+                this.startYaw = yaw(1, 0);                       // face the pocket (+X), the step direction
+                // Goal at the FAR end of the dry pocket, standing on its floor. Several cells past the step, so
+                // the block tier's +/-1 goal tolerance cannot be met from the shaft and the Descend must
+                // actually complete.
+                this.goal = new BlockPos(baseX + 6, WETSTEP_POCKET_Y + 1, zc);
                 return;
             }
 
@@ -770,7 +784,7 @@ public final class SwimCourse {
             add("diagcascade", Kind.DIAGONAL_CASCADE, 6, 8);
             add("exitaway",    Kind.EXIT_FLOW_AWAY,   6, 8);
             add("exitcross",   Kind.EXIT_FLOW_CROSS,  6, 8);
-            add("wetstep",     Kind.WET_STEP_DOWN,    8, 8);
+            add("wetstep",     Kind.WET_STEP_DOWN,   10, 8);
         }
 
         void add(String name, Kind kind, int depth, int poolLen) {
@@ -1173,66 +1187,62 @@ public final class SwimCourse {
          * {@link Kind#WET_STEP_DOWN}: a sealed tank whose EAST half is a stone pedestal drowned under a
          * body-height corridor, so the only route east is a one-block step DOWN taken while afloat.
          *
-         * <p><b>Layout</b> (ledge top {@code L = S - WET_STEP_DEPTH = S-2}, tank floor {@code yFloor = S-8}),
-         * OPEN-TOPPED — the surface is what keeps the bot upright:
+         * <p><b>Layout</b> — {@link #buildSideGap}'s dry frame with the pocket dropped one cell
+         * ({@code P = }{@link #WETSTEP_POCKET_Y}):
          * <pre>
-         *   y            west half (poolX0..ledgeX-1)   east half (ledgeX..poolX1)
-         *   S+1 .. S+2   air                            air
-         *   S   (= L+2)  water  &lt;- the bot's SEAT       water   \  the two cells over the ledge:
-         *   S-1 (= L+1)  water                          water   /  a stand there is feet L+1, head L+2
-         *   S-2 (= L)    water                          STONE   &lt;- the ledge top
-         *   S-3 .. yF+1  water                          STONE pedestal
+         *   y            shaft (sx = baseX+2)        pocket (baseX+3 .. baseX+7)
+         *   SHAFT_TOP_Y  WATER  (the only source)    stone
+         *   ...          falling water               stone
+         *   P+3          falling water               AIR   \  Descend's step-off head cell
+         *   P+2          falling water  &lt;- SEAT      AIR    |  the landing head
+         *   P+1          falling water               AIR   /   the landing STAND
+         *   P            falling water               STONE  &lt;- the pocket floor (dest floor)
+         *   ...          falling water               stone
+         *   SHAFT_BOTTOM falling water               stone
+         *   -1           the drain basin (one open layer, so the column never backs up)
          * </pre>
-         * The seat is the WEST column at feet {@code S}, so the plan's first edge is exactly the flagship's:
-         * from floor {@code (ledgeX-1, S-1)} to floor {@code (ledgeX, S-2)} — one over, one down, {@code
-         * fromFootY = S}, {@code toFootY = S-1}.
+         * The seat is the shaft at feet {@code P+2}, so the plan's first edge is the flagship's: from floor
+         * {@code (sx, P+1)} to floor {@code (sx+1, P)} — one over, one down, {@code fromFootY = P+2},
+         * {@code toFootY = P+1}.
          *
-         * <p><b>Upright, and afloat, and both are load-bearing.</b> UPRIGHT because the seat's eye is at
-         * {@code S+1.62} against a waterline at {@code S+1.0}: {@code isUnderWater()} is false, prone is
-         * unavailable, and the node is {@code MODE_STANDING} — the only mode {@code Descend.candidates} will
-         * emit into (see {@link #WET_STEP_DEPTH} for the submerged first cut, which planned five swim rungs and
-         * tested nothing). AFLOAT because the west column is water for six cells under the seat, so
-         * {@code standableBelow()} is false and the depth servo does the sinking; the GROUNDED step-down is
-         * provably safe (vanilla holds the box on the lip until it clears by {@code BODY_RADIUS}, by which
-         * point the foot cell is already the destination's) and would reproduce nothing.
+         * <p><b>Three open cells, not two.</b> {@link #buildSideGap}'s pocket is 2 tall because its exit is a
+         * flat Traverse. A Descend crosses at the START height, so its transit is {@code (nx, fy..fy+2)} =
+         * {@code P+1..P+3} and the pocket needs a third cell — otherwise the move folds a BREAK on its own
+         * step-off head cell and the card measures mining. This matches the flagship, where the destination
+         * column (1856, 45..47, 1936) was three cells of plain air over dirt.
          *
-         * <p><b>No walls force the step — cost does.</b> Descend's step-off transit is {@code (nx, fy..fy+2)} =
-         * {@code S-1..S+1}, i.e. it needs the cell ABOVE the surface clear, so no ceiling can forbid a lateral
-         * swim at the seat altitude without also making the Descend mine its own head cell. It does not need
-         * to: {@code (ledgeX, S-1)} is water, so no Traverse is offerable at the seat level, and Descend costs
-         * one {@code Traverse.FLAT_COST} against a surface-paddle rung of roughly twice that per block. The
-         * flagship planner chose Descend at (1855,45,1936) for exactly this reason.
-         *
-         * <p><b>All sources, no flow</b> — every interior water cell is a source with solid or water on all
-         * four sides and air only above, so nothing flows and the fixture is bit-stable. The two ExitWater
-         * cards own the current; this one must fail on the cell-boundary quantization alone.
+         * <p><b>Why a waterfall and not a tank.</b> The destination has to be DRY (see
+         * {@link #WETSTEP_POCKET_Y}), and a dry cell beside water only survives under a FALLING column —
+         * vanilla suppresses lateral spread while a fluid can still descend, which is exactly why
+         * {@code (154,-7,103)} held water while {@code (155,-7,103)} read {@code fl0.000} on the flagship. The
+         * shaft stays open to the drain basin so it never backs up and never spreads into the pocket.
          */
         void buildWetStepDown(Trial tr) {
-            final int ledgeX = (tr.poolX0 + tr.poolX1) / 2;   // first pedestal column
-            final int L = S - WET_STEP_DEPTH;                 // ledge TOP block Y
-            final int wx0 = tr.poolX0 - 1, wx1 = tr.poolX1 + 1;
-            final int wz0 = tr.zc - 2, wz1 = tr.zc + 2;
+            final int x0 = tr.baseX + 1, x1 = tr.baseX + 8;
+            final int z0 = tr.zc - 2, z1 = tr.zc + 2;
+            final int yBase = SHAFT_BOTTOM_Y - 2;    // solid floor under the basin
+            final int sx = tr.baseX + 2;             // the shaft column
+            final int zc = tr.zc;
+            final int P = WETSTEP_POCKET_Y;          // the pocket's FLOOR BLOCK
 
-            // Shell: floor slab + a solid rim high enough that there is no dry bypass over the tank.
-            for (int x = wx0; x <= wx1; x++) {
-                for (int z = wz0; z <= wz1; z++) {
-                    set(x, tr.yFloor, z, STONE);
-                    if (x == wx0 || x == wx1 || z == wz0 || z == wz1) {
-                        for (int y = tr.yFloor + 1; y <= S + 2; y++) set(x, y, z, STONE);
-                    }
+            // One solid block; the shaft, pocket and basin are carved out of it.
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) {
+                    for (int y = yBase; y <= S + 1; y++) set(x, y, z, STONE);
                 }
             }
-            // Interior: water everywhere first, then carve the pedestal + cap back in over the east half.
-            for (int x = tr.poolX0; x <= tr.poolX1; x++) {
-                for (int z = tr.zc - 1; z <= tr.zc + 1; z++) {
-                    for (int y = tr.yFloor + 1; y <= S; y++) set(x, y, z, WATER);
-                    for (int y = S + 1; y <= S + 2; y++) set(x, y, z, AIR);
-                }
+            // The vertical shaft: carved open, with a single source at the top so vanilla runs it as a FALLING
+            // column (a sealed source-filled shaft would flood the pocket).
+            for (int y = SHAFT_BOTTOM_Y; y <= SHAFT_TOP_Y; y++) set(sx, y, zc, AIR);
+            set(sx, SHAFT_TOP_Y, zc, WATER);
+            // Drain basin: one open layer under the shaft so the fall never backs up to pocket level.
+            for (int x = x0; x <= x1; x++) {
+                for (int z = z0; z <= z1; z++) set(x, SHAFT_BOTTOM_Y - 1, z, AIR);
             }
-            for (int x = ledgeX; x <= tr.poolX1; x++) {
-                for (int z = tr.zc - 1; z <= tr.zc + 1; z++) {
-                    for (int y = tr.yFloor + 1; y <= L; y++) set(x, y, z, STONE);        // pedestal (top = L)
-                }
+            // The DRY pocket: 3 open cells (stand, head, step-off head) on a stone floor at P, which is the
+            // surrounding stone left untouched.
+            for (int x = sx + 1; x <= tr.baseX + 7; x++) {
+                for (int dy = 1; dy <= 3; dy++) set(x, P + dy, zc, AIR);
             }
         }
 
