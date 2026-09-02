@@ -727,6 +727,27 @@ public final class ParkourCourse {
             markRefusal("farmfall1.walkin", "farmfall1.rest");
             markRefuseNote("farmfall1.walkin", "trample-unsafe landing (farmland) declined");
             markRefuseNote("farmfall1.rest", "trample-unsafe landing (farmland) declined");
+            // FARMLAND-TRAMPLE STEP-DOWN — the DESCEND sibling of farmfall1 (owner-approved 2026-09-01).
+            // 455eb68 NAMED Descend in its list of ballistic landings and then shipped without gating it;
+            // DiagonalDescend.java:61 has meanwhile carried a comment citing "Descend's rule verbatim"
+            // for a rule Descend did not have. This is farmfall1's tile with the vector collapsed to a
+            // single cardinal step-down (1,-1,0) — which IS Descend's vocabulary (dest floor exactly one
+            // down, one over), not a jump: no gap column, so WalkOff's floorGap nibble reads 0 and
+            // rejects, and Fall's column scan terminates on the same farm cell.
+            //
+            // WHY expectRefusal AND NOT A LANDING ASSERTION, given the mutation is probabilistic. A
+            // step-down's fall distance is ~1.06 (from stone top Y0+1 to farmland top Y0-1/16), so
+            // FarmBlock.fallOn's `random.nextFloat() < d - 0.5` tramples on a ~56% coin flip — unlike
+            // farmfall1's ~2.25-block arc, which is certain. A coin flip cannot carry a landing verdict.
+            // It does not have to: under expectRefusal EVERY offered route is red, and both faces of the
+            // coin are offered routes — trample-and-latch leaves the bot off-plan past the takeoff cell
+            // (FAIL "left the takeoff cell without a clean refusal (timeout)"), no-trample walks it to
+            // the goal (FAIL "route OFFERED, reached goal"). So the RED is deterministic even though the
+            // trample is not, and the GREEN is the one unambiguous outcome: no route at all.
+            farmFall("farmdescend1", 1, -1, 0);
+            markRefusal("farmdescend1.walkin", "farmdescend1.rest");
+            markRefuseNote("farmdescend1.walkin", "trample-unsafe landing (farmland) declined");
+            markRefuseNote("farmdescend1.rest", "trample-unsafe landing (farmland) declined");
         }
 
         /**
@@ -1183,7 +1204,9 @@ public final class ParkourCourse {
             trials.add(new Trial(name, a, 1, 1, jdx, jdy, jdz, Template.REACH, false, b[0], b[1]));
         }
 
-        /** Cardinal falling pair with {@code farmLanding} — the trample-latch card. */
+        /** Cardinal pair with {@code farmLanding} — the trample-latch cards. A (2,-1,0) vector is a
+         *  FALLING JUMP onto the farm (farmfall1); a (1,-1,0) vector is a plain STEP-DOWN, i.e. Descend
+         *  (farmdescend1). Same tile builder either way — the vector alone picks the movement class. */
         void farmFall(String name, int jdx, int jdy, int jdz) {
             addFarmTrial(name + ".walkin", Approach.WALKIN, jdx, jdy, jdz);
             addFarmTrial(name + ".rest", Approach.REST, jdx, jdy, jdz);

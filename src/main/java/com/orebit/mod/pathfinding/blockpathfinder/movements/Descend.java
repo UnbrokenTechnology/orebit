@@ -69,6 +69,25 @@ public final class Descend implements Movement {
 
             long dstDesc = ctx.descriptorOf(nx, dy, nz, packed);
             boolean dstStandable = ctx.standable(dstDesc);
+            // TRAMPLE landing gate (owner ruling 2026-08-31, ratified in 455eb68 — which NAMED this call
+            // site and then MISSED it; the omission was found 2026-09-01 by grepping ballisticLandable
+            // against that commit's own list, and DiagonalDescend.java:61 has carried a comment citing
+            // "Descend's rule verbatim" for a rule Descend did not actually have). A cardinal step-down
+            // lands with fall distance exactly 1.0, and FarmBlock.fallOn tramples at chance
+            // (fallDistance - 0.5) = 50% — a coin flip that mutates the planned stand to full dirt and
+            // lifts the lander +1/16 out of the cell-quantized acceptance, exactly the (1194,63,1256)
+            // latch. Refuse at the planner; no plan can be right for both outcomes.
+            //
+            // GATED ON dstStandable — the PLACE arm below is deliberately NOT covered (see the footing
+            // block): when the dest isn't standable the bot BUILDS its own floor, and it rests on the
+            // conjured cube, not on the occupant. `floorDesc` keeps reading the PRE-place dstDesc for
+            // COST parity only (the documented Ascend rule); a feasibility gate must ask about the
+            // surface actually landed on. This is emission-identical today in any case: the place arm
+            // needs openForPlace (replaceable/empty), and neither trample-unsafe block qualifies —
+            // farmland is standable and non-replaceable, turtle eggs non-replaceable — so no
+            // trample-unsafe cell can reach the place arm at all. Zero extra grid reads: one mask on the
+            // dstDesc long already resolved for the standability test.
+            if (dstStandable && !ctx.ballisticLandable(dstDesc)) continue;
             int flags = MovementContext.flagsOf(packed);
             EditScratch e = ctx.edits().reset();
             // §2b: fold the exit-door toggle onto this arm when leaving through a blocked (toggleable) feet door.
