@@ -1,14 +1,22 @@
-# NOTES — region tier: rulings, measured numbers, and do-not-retry list
+# NOTES — region tier: rulings, measured numbers, and do-not-retry list (CONDENSED)
 
-Survivor file. It distills eight investigation docs (FINDINGS/DIAGNOSIS/PERF-AUDIT/DESIGN, 2026-07…08)
-that were deleted once their fixes landed. Kept here is ONLY what is expensive to re-derive: owner
-**rulings**, **measured numbers**, and **refuted ideas that must not be re-proposed**. The mechanisms
-themselves live in the code Javadoc that cites this file.
+**Status: this IS the survivor file.** It distils eight investigation docs (FINDINGS / DIAGNOSIS /
+PERF-AUDIT / DESIGN, 2026-07…08) that were **deleted from `internal_docs/` once their fixes landed —
+none of them exists any more, and nothing should link to them.** Kept here is ONLY what is expensive to
+re-derive: owner **rulings**, **measured numbers**, and **refuted ideas that must not be re-proposed**.
+The mechanisms themselves live in the code Javadoc that cites this file. §8 is the still-OPEN
+defect list.
 
-Deleted sources (recoverable via `git log --diff-filter=D -- internal_docs/`): `FINDINGS-region-pillar-flood.md`,
+The deleted sources (names recorded only so an old pointer can be resolved; recoverable via
+`git log --diff-filter=D -- internal_docs/`): `FINDINGS-region-pillar-flood.md`,
 `FINDINGS-region-cost-audit.md`, `FINDINGS-window-slide-cadence.md`, `DIAGNOSIS-origin-shortpath-wander.md`,
 `DIAGNOSIS-region-pillar-to-sky.md`, `DIAGNOSIS-worldgen-nondeterminism.md`, `PERF-AUDIT-region-field.md`,
-`DESIGN-async-region-tier.md`.
+`DESIGN-async-region-tier.md` (its surviving verdicts are §9 here).
+
+**Where the code lives now:** `pathfinding/regionpathfinder/` — `RegionPathfinder`
+(`uniformTransitCost` §2, the §3a flood guard, `dyCost` §4), `RegionMineModel` (§1),
+`RegionCostField` (`costAt` §5, the field build §6), `HierarchicalRegionPlan` (escalation §3);
+tests/benches `RegionFloodGuardTest`, `RegionFieldBuildBenchmark`, `FullSearchScenarios.HONEYCOMB`.
 
 ---
 
@@ -370,11 +378,11 @@ intersection it can land in rock or mid-air. Strong root-cause candidate; check 
 
 ---
 
-## §9 Async region tier (design deleted; verdicts kept)
+## §9 Async region tier (design DELETED; verdicts kept — this section is all that survives)
 
 Only `BlockPathfinder.findPath` runs on the planner pool today. All region-tier planning — cascade build,
-`WindowTargeting`, and the cost-field build — runs on the **server tick thread**. A design to move it
-(`DESIGN-async-region-tier.md`) was written, never ratified, never implemented; its Phase 0 (make
+`WindowTargeting`, and the cost-field build — runs on the **server tick thread**. A design to move it was
+written, never ratified, never implemented, and **the doc was deleted**; its Phase 0 (make
 `RegionCostField` self-contained) landed anyway as §5's slab bake. What is worth not re-deriving:
 
 **Remaining tick-thread planning bill per replan:** ≈ **one field build (0.1–1.4 ms, at window-target-move

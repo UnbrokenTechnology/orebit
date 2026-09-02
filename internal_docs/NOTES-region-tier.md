@@ -1,14 +1,19 @@
-# NOTES — region tier: durable facts worth not re-deriving
+# NOTES — region tier: durable facts worth not re-deriving (CONDENSED)
 
-Permanent reference notes for the HPA\* region tier. Everything here is SHIPPED and verified against
-live code; the design narratives that produced it have been deleted (they were completed-work
-provenance). Sections are §-anchored because code Javadocs cite them.
+**Status: everything here is SHIPPED and verified against live code.** The design narratives that
+produced it were deleted as completed-work provenance. Kept: the exact bit layout, the sentinel id
+space, the flood-taxonomy ruling, and the on-disk version ruling — facts that are expensive to
+re-derive and that no single class Javadoc owns end-to-end. Sections are §-anchored because code
+Javadocs cite them.
 
-Companion cards (still live, each a §-map for its own subsystem): `HPA-FRAGMENTS.md` (the fragment
-model), `HPA-IMPLEMENTATION.md` (pyramid/driver/persistence), `HPA-CASCADE.md` (the nested per-level
-skeleton stack, the virtual goal fragment V, the containment anchor), `DESIGN-typed-fragments.md`
-(per-fragment S/W types + gate/cost table), `DESIGN-rolling-skeleton.md` (slide-and-extend; increments
-B/C/D still deferred).
+**Where the code lives now:** `regionpathfinder/RegionPathfinder.java`
+(`fragmentKey`/`fragmentNodeKey`/`searchKey`/`approachRowKey`, the sentinel constants,
+`relaxVirtualGoal`) · `worldmodel/hpa/RegionAddress.java` (`packLevelKey`/`unpackR*`) ·
+`worldmodel/hpa/RegionFragments.java` (`MAX_FRAGMENTS`, `FRAGMENT_COUNT_COLLAPSED`) ·
+`pathfinding/PathPlan.java` (`blameHop`/`blockedHop`/`approachRowKeyForStep` — the add side) ·
+`worldmodel/persistence/CostPyramidCodec.java` (`VERSION`, `INVAL_SIG_SCHEMA_VERSION`). Test:
+`VirtualStartFragmentKeyTest`. Companion cards: `HPA-FRAGMENTS.md`, `HPA-IMPLEMENTATION.md`,
+`HPA-CASCADE.md`, `DESIGN-typed-fragments.md`, `DESIGN-rolling-skeleton.md` (increments B/C/D deferred).
 
 ---
 
@@ -24,9 +29,6 @@ bits 55..57  entry-face(3)  0..5 face, 6 = ENTRY_START, 7 = ENTRY_INTERIOR
 bits 58..63  from-fragment (6)  the fragment the search last hopped FROM; VIRTUAL_START_FRAG at the root
 ```
 
-Code: `RegionAddress.packLevelKey/unpackRX/unpackRY/unpackRZ`,
-`RegionPathfinder.fragmentKey/fragmentNodeKey/searchKey/approachRowKey`.
-
 - **`ry` is 5 bits, not 6** (32 leaf Y-regions, a non-negative offset from `minY`). It **must** be
   unpacked with a PLAIN MASK — `signExtend` would read bit 4 as a sign bit and turn 16..31 negative,
   silently corrupting every key in the upper half of the world. `rx`/`rz` are 22-bit sign-extended.
@@ -34,12 +36,12 @@ Code: `RegionAddress.packLevelKey/unpackRX/unpackRY/unpackRZ`,
   `packLevelKey` (a uniform/single-fragment region keys exactly as the old center model did). A
   low-bit XOR would clash with `ry`.
 - **CONSUMERS stay physical.** Entry-face and from-fragment never leave the search: the blacklist /
-  crossing-memory row for a *regular* crossing is the entry-independent physical
-  `fragmentNodeKey` pair. Only the **(approach → V)** row carries the full search key.
+  crossing-memory row for a *regular* crossing is the entry-independent physical `fragmentNodeKey`
+  pair. Only the **(approach → V)** row carries the full search key.
 
 ### §1.1 Why from-fragment is in the KEY, not just on the invalidation row
 
-This is the non-obvious part and the thing a future session will be tempted to "simplify" away.
+The non-obvious part, and the thing a future session will be tempted to "simplify" away.
 
 Two hallways `H1→Room1` and `H2→Room2` flood into ONE fragment `F` (joined by a 1×1 gap a no-cap bot
 cannot cross), both entering `F` through the same face. With a row-level fix only, the search interns
@@ -56,18 +58,18 @@ over-invalidates.
 used by both the search-time check (`relaxVirtualGoal`) and the blame add-side
 (`PathPlan.blockedHop` → `approachRowKeyForStep`), so the two can never drift.
 
-### §1.2 Accepted degradations (both named, both deliberate)
+### §1.2 Accepted degradations (both deliberate)
 
 - **State-space.** From-fragment multiplies per-cell node identity from ≤8 (entry-face) to ≤8×62, so
   `CAP_SAFE_NODES` (8192) no longer strictly bounds *in-box* node count — a dense merged-fragment
   cluster can hit `MAX_REGION_EXPANSIONS` (20000) and return a PARTIAL where it previously FOUND.
   Bounded, never infinite. Owner-accepted as "legitimate proof work"; **capability-aware fragments
-  (#6) retires it** by splitting F along real traversability. This is documented on `CAP_SAFE_NODES`.
+  (#6, `NOTES-region-deferred.md`) retires it** by splitting F along real traversability.
 - **The mod-3 dig-maze.** Multi-hop *intra-region* dig chains are all stamped `ENTRY_INTERIOR`, so a
   3D maze of them can merge node identities and misprice. Degrades **efficiency, not correctness** —
-  the row layer stays exact, so invalidation still converges. Scoping argument for why it is safe:
-  the only intra-region crossings are `S→A`, `G→V` (both terminal, no onward connections) and
-  dig-out; and a dig-capable bot rarely floods, while a no-cap bot cannot dig-out at all.
+  the row layer stays exact, so invalidation still converges. Why it is safe: the only intra-region
+  crossings are `S→A`, `G→V` (both terminal, no onward connections) and dig-out; and a dig-capable bot
+  rarely floods, while a no-cap bot cannot dig-out at all.
 
 ### §1.3 Latent items carried forward (NOT bugs seen in the field — watch for them)
 
@@ -83,7 +85,7 @@ used by both the search-time check (`relaxVirtualGoal`) and the blame add-side
   search stamped — add an assert if that is ever introduced.
 - The region-tier paired A/B JMH gate for the from-fragment key change
   (`RegionPathfinderBenchmark` bounded delta, `RegionFieldBuildBenchmark` FLAT) was deferred as
-  machine-gated and never recorded as run.
+  machine-gated and **never recorded as run**.
 
 ### §1.4 The reverse-Dijkstra field must stay from-fragment-blind
 
@@ -95,13 +97,19 @@ by from-fragment would blow the field up and corrupt queries, so the dijkstra pa
 
 ## §2 The virtual fragment sentinels (id space)
 
-`RegionFragments.MAX_FRAGMENTS = 62` ⇒ real fragment ids are **0..61**. The two ids above them are
+`RegionFragments.MAX_FRAGMENTS = 61` ⇒ real fragment ids are **0..60**. The ids above them are
 search-only sentinels in `RegionPathfinder`:
 
 | id | name | meaning |
 |----|------|---------|
+| 61 | `CORNER_FRAG` | the corner-cut virtual chain node (`DESIGN-region-corner-crossing-v2.md` §4.3, R6) |
 | 62 | `VIRTUAL_START_FRAG` | the search ROOT's *from-fragment* (the bot's fragment A has no predecessor); also the from-fragment stamped on every reverse-Dijkstra node |
 | 63 | `VIRTUAL_GOAL_FRAG` (V) | the synthetic goal node the level-0 A\* terminates on (per-approach goal seeding — HPA-CASCADE.md) |
+
+**A sentinel means the SAME thing in every field and every position** — `isVirtualStart(int)` /
+`isVirtualGoal(int)` take a bare `int` with nothing to say which field it came from, and a fragment id
+*becomes* a from-fragment one hop later. That is why the corner cut could not reuse 62 or 63 (both are
+one-sided vacancies) and had to cost a `MAX_FRAGMENTS` reduction instead.
 
 **Distinct value space:** `RegionFragments.FRAGMENT_COUNT_COLLAPSED` is also 63, but it lives in the
 persisted 6-bit *count* field, not the id field. Never conflate them.
@@ -129,7 +137,7 @@ unreachable within budget **from here**". The real defects were both **scoping**
 - **Position over-scope.** A slid-window flood proves only "unreachable from *this launch position*".
   The cure is to walk the last non-flooded plan forward and re-attempt from successively closer
   committed positions; only the flood from the **closest reachable launch** is terminal and
-  persistable. (Owned by the anti-flap arc.)
+  persistable. (Owned by the anti-flap arc — `NOTES-region-deferred.md` #1, still DEFERRED.)
 - **Approach over-scope.** A proof condemns only the **FROM fragment / approach**, never the crossing
   globally. This is the §1.1 from-fragment keying: `(A → V | from S)` dies while
   `(A → V | from staircase)` survives. An *unconditioned* condemnation is the A==G collapse bug — one
@@ -153,11 +161,10 @@ A==G, blaming the direct approach must leave the staircase approach alive).
 
 `CostPyramidCodec.VERSION` and `INVAL_SIG_SCHEMA_VERSION` are **1** — reset here on the repack, and
 since 2026-08-09 PINNED at 1 pre-release by owner ruling (zero wild installs; semantic changes append
-to the codec Javadoc history — mayFall/trapdoors/gates/ladder-climb are entries there — instead of
-bumping; the point of this section is that the OLD v2..v7 history must never be "restored" either).
-The long v2..v7 history is
-described in `CostPyramidCodec`'s class doc for semantics only; the constant itself was reset on the
-2026-07 `packLevelKey` repack (`ry` 6→5 bits shifted every field down one bit). Disk is a **cache** —
-a version mismatch simply cache-misses and rebuilds from live, which is why collapsing the history was
-safe. When people say "the v7 record layout" they mean the *shape* (2 type bits per MIXED fragment),
-not the number on disk.
+to the codec Javadoc history — mayFall / trapdoors / gates / ladder-climb are entries there — instead
+of bumping). **The point of this section is that the OLD v2..v7 history must never be "restored"
+either.** The long v2..v7 history is described in `CostPyramidCodec`'s class doc for *semantics only*;
+the constant itself was reset on the 2026-07 `packLevelKey` repack (`ry` 6→5 bits shifted every field
+down one bit). Disk is a **cache** — a version mismatch simply cache-misses and rebuilds from live,
+which is why collapsing the history was safe. When people say "the v7 record layout" they mean the
+*shape* (2 type bits per MIXED fragment), not the number on disk.

@@ -90,43 +90,49 @@ sentinel (v6 rule). MAX_FRAGMENTS unchanged by THIS design — cap safety gated 
 
 ## §5 Implementation map
 
-1. **FragmentLeafComputer**: emit a third thread-local mask `water[]` (same pattern as
-   passable/standable), filled from the descriptor's fluid field; keep the existing tallies.
-2. **FragmentBuilder**: occupiability filter → type computation. Per component during the flood
-   (the loop already visits every cell with the right neighbors): W |= water[c];
-   S |= (floorBelow(standable) OR water[c]) && airOnlyHeadroom (= passable[above] && !water[above];
-   grid-top stays optimistic-open). KEEP every component (no discard); labels/footprints as today.
-3. **RegionFragments**: +2 bits per fragment (storage: alongside faceMask — check packing; a
-   per-fragment byte already exists for mask6 → widen or parallel array). Accessors typeS/typeW.
-   KIND becomes a derived summary for uniform records (unchanged encoding); floorless
-   single-component full-coverage leaves STILL emit uniform records (storage preserved for
-   oceans) — derivation rule: uniform iff one component covering all passable cells AND uniform
-   medium; else MIXED with typed fragments.
-4. **CostCodec/CostPyramidCodec**: +2 bits per fragment on the wire, VERSION 6→7 (cache-miss
-   rebuild, free while unpushed).
-5. **PyramidMerger**: union-merge ORs the type bits (parent component S/W = OR of merged
-   children's bits — matches the owner's merge dynamics; internal-face-only components pruned as
-   today). The v5→v6-era `waterCount==0` uniform-leaf classification REVERTS to majority vote for
-   the KIND label (cost fidelity restored) — gating no longer reads KIND, it reads types; uniform
-   AMENDED (owner challenge, 2026-07-23 — this SUPERSEDES the earlier majority+hasWater scheme):
-   the uniform fast-path is narrowed to TRULY-UNIFORM floorless leaves only — `standCount == 0 &&
-   solidCount == 0 && (waterCount == 0 || waterCount == passCount)` → uniform KIND_AIR / KIND_WATER,
-   6-bit record, NO vote (kind is exact by construction and IMPLIES W; S=false is genuinely correct
-   for an all-water cube — its surface lives in the leaf above). Every OTHER floorless leaf (mixed
-   media, or solid content like pillars/walls over void) takes the fragment path and gets EXACT
-   per-fragment types: the ocean-surface leaf becomes one fragment {S=1,W=1} (water cells with
-   air-only headroom = surfaceable — the breath signal is exact where it matters), and the
-   pillar/wall-in-air case gets honest disjoint footprints (previously blind uniform-AIR). The
-   majority vote is DELETED from the codebase; no uniform hasWater bit (header stays 6 bits).
-   Storage delta: the sea-SURFACE slab + floorless-with-solid leaves fragment (typically 1-2
-   components each — bounded; deep ocean and sky stay uniform). Cap impact ≈ nil (uniform children
-   already contribute synthetic single items to coarse merges).
-6. **RegionPathfinder**: relaxFrag/uniformTransitCost gates read fragment types instead of region
-   KIND for MIXED records (per-type gate table §3); the no-place air gate becomes per-fragment
-   (¬S·¬W); uniform records keep the kind-based gate. HOT PATH — type reads must be one mask test;
-   bench-gated (§9). Approach enumeration/virtual goal: approaches gain type-awareness only via
-   the same gates (no new special cases). describeStartEdges post-mortem prints types.
-7. **InvalidationRollup**: constituents unchanged (footprint overlap); no type interaction in v1.
+**§5.1 FragmentLeafComputer**: emit a third thread-local mask `water[]` (same pattern as
+passable/standable), filled from the descriptor's fluid field; keep the existing tallies.
+
+**§5.2 FragmentBuilder**: occupiability filter → type computation. Per component during the flood
+(the loop already visits every cell with the right neighbors): W |= water[c];
+S |= (floorBelow(standable) OR water[c]) && airOnlyHeadroom (= passable[above] && !water[above];
+grid-top stays optimistic-open). KEEP every component (no discard); labels/footprints as today.
+
+**§5.3 RegionFragments**: +2 bits per fragment (storage: alongside faceMask — check packing; a
+per-fragment byte already exists for mask6 → widen or parallel array). Accessors typeS/typeW.
+KIND becomes a derived summary for uniform records (unchanged encoding); floorless
+single-component full-coverage leaves STILL emit uniform records (storage preserved for
+oceans) — derivation rule: uniform iff one component covering all passable cells AND uniform
+medium; else MIXED with typed fragments.
+
+**§5.4 CostCodec/CostPyramidCodec**: +2 bits per fragment on the wire, VERSION 6→7 (cache-miss
+rebuild, free while unpushed).
+
+**§5.5 PyramidMerger**: union-merge ORs the type bits (parent component S/W = OR of merged
+children's bits — matches the owner's merge dynamics; internal-face-only components pruned as
+today). The v5→v6-era `waterCount==0` uniform-leaf classification REVERTS to majority vote for
+the KIND label (cost fidelity restored) — gating no longer reads KIND, it reads types; uniform
+AMENDED (owner challenge, 2026-07-23 — this SUPERSEDES the earlier majority+hasWater scheme):
+the uniform fast-path is narrowed to TRULY-UNIFORM floorless leaves only — `standCount == 0 &&
+solidCount == 0 && (waterCount == 0 || waterCount == passCount)` → uniform KIND_AIR / KIND_WATER,
+6-bit record, NO vote (kind is exact by construction and IMPLIES W; S=false is genuinely correct
+for an all-water cube — its surface lives in the leaf above). Every OTHER floorless leaf (mixed
+media, or solid content like pillars/walls over void) takes the fragment path and gets EXACT
+per-fragment types: the ocean-surface leaf becomes one fragment {S=1,W=1} (water cells with
+air-only headroom = surfaceable — the breath signal is exact where it matters), and the
+pillar/wall-in-air case gets honest disjoint footprints (previously blind uniform-AIR). The
+majority vote is DELETED from the codebase; no uniform hasWater bit (header stays 6 bits).
+Storage delta: the sea-SURFACE slab + floorless-with-solid leaves fragment (typically 1-2
+components each — bounded; deep ocean and sky stay uniform). Cap impact ≈ nil (uniform children
+already contribute synthetic single items to coarse merges).
+
+**§5.6 RegionPathfinder**: relaxFrag/uniformTransitCost gates read fragment types instead of region
+KIND for MIXED records (per-type gate table §3); the no-place air gate becomes per-fragment
+(¬S·¬W); uniform records keep the kind-based gate. HOT PATH — type reads must be one mask test;
+bench-gated (§9). Approach enumeration/virtual goal: approaches gain type-awareness only via
+the same gates (no new special cases). describeStartEdges post-mortem prints types.
+
+**§5.7 InvalidationRollup**: constituents unchanged (footprint overlap); no type interaction in v1.
 
 ## §6 Interactions
 

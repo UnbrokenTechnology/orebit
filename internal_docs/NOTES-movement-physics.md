@@ -7,8 +7,10 @@ cheap to *use* but painful to *re-derive*. The arcs that produced it have all sh
 design docs were deleted. Code Javadocs cite this file by §-anchor.
 
 **Scope note.** Ground/jump/climb physics live here. FLUID physics (upright-swim rungs, prone
-sprint-swim, pose fit) live in `DESIGN-submerged-upright-swim.md` + the `mc-swim-physics-model`
-memory — that arc is newer and still has open items, so it keeps its own doc.
+sprint-swim, pose fit) live in `NOTES-vanilla-fluid-physics.md` — the per-tick in-fluid integrator,
+lava's separate integrator, the two hard pose gates, and the damage cadence — plus the
+`mc-swim-physics-model` memory. (`DESIGN-submerged-upright-swim.md` was that arc's design doc; it was
+deleted once the arc shipped, and its surviving vanilla facts are in the NOTES file.)
 
 **Version stability.** Every constant in §1 and §3 has been stable since well before 1.17; the
 1.20.5 attribute migration (`JUMP_STRENGTH`/`GRAVITY` becoming attributes) preserved the default

@@ -26,8 +26,9 @@ window the bot exited is re-planned; the top level slides/collapses — effectiv
 > tail when the window clamps there (§3.2/§4 — head-drop + tail-append, prefix identical, INV-1; a
 > three-way `onBotMoved` verdict UNCHANGED/EXTENDED/SWAPPED, §4.3). This fixes the measured
 > **segment-tail pinning** pathology (the window target pins to the L1 hand-down portal cell and only
-> physical occupancy can move it — the "staircase-then-descend" cobble waste; full forensic trigger
-> inventory in `FINDINGS-window-slide-cadence.md`, summarized in DESIGN-rolling-skeleton.md §1).
+> physical occupancy can move it — the "staircase-then-descend" cobble waste. The forensic trigger
+> inventory was in `FINDINGS-window-slide-cadence.md`, since deleted; the surviving summary is
+> DESIGN-rolling-skeleton.md §1).
 > Statements below about window/commit machinery describe the pre-rolling baseline where they conflict.
 
 **§ map (sections cited by code Javadocs):**

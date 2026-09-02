@@ -19,8 +19,10 @@ ratified decisions live on in code.
   has none, because it SUBCLASSES `SprintSwim` and inherits its execution whole.
 - Grid encoding: `worldmodel/pathing/TraversalGrid.java` + `NavFlags.java`
 
-**The water family (owner ruling 2026-08-07 — "fluid is a MEDIUM, not a pose"; full design in
-`DESIGN-submerged-upright-swim.md`, status in the `waterfall-arc` memory):**
+**The water family (owner ruling 2026-08-07 — "fluid is a MEDIUM, not a pose". The design doc that
+once held this, `DESIGN-submerged-upright-swim.md`, was deleted once it shipped: the vocabulary is
+below, the vanilla constants it was derived from are in `NOTES-vanilla-fluid-physics.md`, and the
+arc status is the `waterfall-arc` memory):**
 - **`Swim`** is the upright fluid-medium move and the structural analogue of `Climb` — ONE movement,
   **six rungs** (4 cardinals + a straight rise + a straight sink), all in `MODE_STANDING`, each priced
   from its own vanilla rate. It is the move that un-walls fluid, and its entry head-test is

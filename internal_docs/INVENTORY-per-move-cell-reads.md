@@ -1,12 +1,28 @@
 # Per-move cell-read inventory (block A* expansion path)
 
-**Status:** DATA GATHERING, 2026-08-11. This is a *map*, not a measurement. Every count below is a
-static read of the source (file:line traceable); nothing here has been profiled. Any perf claim derived
-from it is a hypothesis that must go through the paired-interleaved-A/B protocol before it is believed.
+**Status: OPEN — this is a live input to the read-reduction / perf arc, not history.** Census taken
+2026-08-11; **line numbers are as-of that date and will have drifted — re-locate by method name, and
+treat any count you are about to act on as needing a re-read.** This is a *map*, not a measurement:
+every count is a static read of the source; nothing here has been profiled. Any perf claim derived from
+it is a hypothesis that must go through the paired-interleaved-A/B protocol before it is believed.
 
 **Scope:** the `candidates()` path only — what runs per popped A* node. `plan()` / `steer()` / `failWhen`
 run once per *executed* step and are excluded (verified: no movement performs a grid read in `plan()`;
 the follower-side reads go through `BotSteering`, not `MovementContext`).
+
+**Where the code lives now:**
+- `src/main/java/com/orebit/mod/pathfinding/blockpathfinder/` — the 18 `Movement` classes, `MovementContext`
+  (the predicate vocabulary + the `packedAt`/`descriptorOf` read-once seam), `MovementRegistry.TIER1`,
+  `BlockPathfinder` (the per-pop dispatch loop)
+- `src/main/java/com/orebit/mod/worldmodel/pathing/NavGridView.java` — the read seam being counted
+- `src/main/java/com/orebit/mod/worldmodel/pathing/NavFlags.java` — the 6 flag bits scored in §6
+- `src/main/java/com/orebit/mod/pathfinding/blockpathfinder/ReadCensus.java` +
+  `src/main/java/com/orebit/mod/commands/CensusCommand.java` — the runtime counterpart (§10.1)
+
+**One fact below has been overtaken by the code and is corrected in place:** `PLACEABLE_NEIGHBOR` was
+**retired 2026-08-17** and bit 4 is now `HAS_FLUID_NEIGHBOR`. The §6.5 "one free bit, two claimants"
+contention is therefore **resolved against both claimants** — there are now **zero** free flag bits.
+See §6, §6.1, §6.5, §9.
 
 ---
 
@@ -369,17 +385,21 @@ Two independent causes:
 | **CLEARABLE_HAZARD** | Zero-read fast path for `bodyTransitCost` on ordinary cells — which is most cells. | Earning its keep |
 | **SLOW_TRANSIT** | Same, plus it prefilters `noJumpFromBody`/`bodyTransitLight` down to one flag read. | Earning its keep |
 | **RISKS_GRAVITY** | **Net NEGATIVE cost since 2026-08-21.** It is a policy gate ("does editing THIS cell drop gravel"), so it avoids no reads of its own — it costs exactly one `flagsAt` per folded break/place, on the fold path only. But moving it there DELETED the per-cell / per-level macro `flagsAt` pre-checks in `Traverse` (per run cell), `Pillar` and `MineDown` (per level), which ran on every macro pop whether or not anything was edited. | Cheaper than it was, and now read at the right cell |
-| **PLACEABLE_NEIGHBOR** | **Zero — nothing reads it.** Only consumer in `src/main` is `/bot probe`. | Inert |
+| ~~**PLACEABLE_NEIGHBOR**~~ | Was **zero — nothing read it**; only consumer in `src/main` was `/bot probe`. | **RETIRED 2026-08-17** — bit 4 is now `HAS_FLUID_NEIGHBOR` |
+| **HAS_FLUID_NEIGHBOR** (bit 4, since 2026-08-17) | Not a read-reducer for movements — it is the cell-centred "breaking this cell may admit fluid" prefilter, read at the cell being BROKEN on the fold path (`DESIGN-fluid-flow-prediction.md` §4/§5). Scatter-owned; `NavFlags.compute` never writes it. | Not scored here; it took the last bit |
 
-### 6.1 The `PLACEABLE_NEIGHBOR` mismatch
+### 6.1 The `PLACEABLE_NEIGHBOR` mismatch — and how it was resolved
 
-`NavFlags.hasPlaceableNeighbor` tests `!isPassable(n) && fluid(n)==0`.
-`MovementContext.supportsPlacement` tests `!isReplaceable(n)`.
+**Resolution (2026-08-17): the bit was DELETED, not redefined.** The candidate-A redefinition below was
+never taken; the slot went to `HAS_FLUID_NEIGHBOR`. The analysis is kept because the underlying
+*fan-out* is still live and unprefiltered, so `SUPPORT_NEIGHBOR` remains a real claim on any future bit.
 
-They disagree in both directions (a torch is passable but not replaceable; a snow layer has collision
-but is replaceable), so the bit **cannot be swapped in as-is** — that would be a behaviour change.
+The mismatch that made the old bit unusable as-is: `NavFlags.hasPlaceableNeighbor` tested
+`!isPassable(n) && fluid(n)==0`, while `MovementContext.supportsPlacement` tests `!isReplaceable(n)`.
+They disagree in **both** directions (a torch is passable but not replaceable; a snow layer has
+collision but is replaceable), so swapping the bit in would have been a behaviour change.
 
-But the fan-out it was named after is live and unprefiltered at four sites, each of which **already holds
+The fan-out it was named after is live and unprefiltered at four sites, each of which **already holds
 the relevant flags word in a register**:
 
 | Site | Fan-out | Flags already in hand |
@@ -389,12 +409,8 @@ the relevant flags word in a register**:
 | `Descend.requireFloor` :84 | ≤6 | `flags` from `packedAt` :64 |
 | `Pillar.requireFloor` :126/:164 | ≤6 | flags from `packedAt` :99 |
 
-**Redefining the bit to `!isReplaceable` over the six neighbours makes it exact for this fan-out**, and
-it needs no new bits.
-
-**But it is no longer the only claimant.** The owner's `CLIMBABLE_IN_BODY` proposal (§6.2 caveat 2) wants
-the same bit and, on this inventory's numbers, has the stronger case. **See §6.5 — do not treat this
-redefinition as decided.**
+**Defining a bit as `!isReplaceable` over the six neighbours makes it exact for this fan-out.** It
+needed no *new* bits when bit 4 was inert; it does now. See §6.5.
 
 ### 6.2 HEADROOM is exactly the parkour prism — and the answer is being thrown away
 
@@ -415,9 +431,9 @@ Pricing does not block it: `cellTransitCost` is nonzero only for hazard/slow cel
 **Two caveats — both now have owner rulings (2026-08-11):**
 
 1. **The section-seam refusal must be FIXED, not worked around** (owner ruling — read headroom across
-   the seam so the bit is accurate everywhere, the same move the lava `RISKY_EDIT` term made when
-   `scatterLavaRisky` started writing through the real below/above grids instead of the upward-only
-   scratch — and the same move `RISKS_GRAVITY`'s half B made in turn, 2026-08-21).
+   the seam so the bit is accurate everywhere: the same move the fluid term made when its scatter
+   started writing through the real below/above grids instead of the upward-only scratch, and the same
+   move `RISKS_GRAVITY`'s half B made in turn, 2026-08-21 — see `PERF-DESIGN-navgrid-build.md` §C1).
 
    **The producer side is already done for LIVE grids** — this is the key finding, and it makes the fix
    much smaller than it looks. `NavFlags.compute` accepts `OVERSCAN_ROWS = 3` rows above the section, and
@@ -469,10 +485,15 @@ there are none free.
 - **`Climb`'s standability guard** (:527 + :530) asks `floorStandable || belowStandable` — that is
   `fg == 0 || fg == 1` on `floorGapAt(nx, y+1, nz)`: **two reads → one**.
 
-### 6.5 ONE free bit, TWO good uses — the contention to resolve
+### 6.5 The bit contention — RESOLVED AGAINST BOTH CLAIMANTS (2026-08-17)
 
-Bit 4 is currently `PLACEABLE_NEIGHBOR`, inert (§6). There is exactly one such bit, and the inventory
-turned up two distinct high-value claims on it. They are mutually exclusive at 16 bits.
+**As written 2026-08-11 this section posed a two-way contention over the one inert bit (bit 4,
+`PLACEABLE_NEIGHBOR`). A third claimant won it:** the fluid-flow-prediction arc took bit 4 for
+`HAS_FLUID_NEIGHBOR` on 2026-08-17. **There are now ZERO free flag bits at 16.** Both candidates below
+are therefore **unbuilt and unfunded at the current cell width** — they are exactly the payload of the
+32-bit widening question (§9), and B additionally remains the *only* honest way to unlock §6.2.
+
+The original comparison, preserved because it is the ranking a future bit allocation needs:
 
 | Candidate | Definition | Serves | Reads removed |
 |---|---|---|---|
@@ -485,10 +506,11 @@ pop over open terrain, whereas A's sites only fire when a place is actually bein
 without B the §6.2 saving does not exist at any price), while A is a pure efficiency gain whose absence
 costs nothing but time. On that reading **B is the stronger claim on a single bit**.
 
-But note what the contention itself argues: **two independently justified facts competing for one bit is
-the clearest evidence in this inventory for the 32-bit widening.** At 22 bits both land, plus the
-fluid-aware clearance field §6.3 needs. That is the honest way to pose the widening question — not
-"is a wider cell faster" but "how many facts do we have that pay for themselves, and do they fit."
+But note what the contention itself argues: **independently justified facts competing for one bit is
+the clearest evidence in this inventory for the 32-bit widening** — and the argument got *stronger*, not
+weaker, when a third fact took the bit outright. At 22 bits A and B both land, plus the fluid-aware
+clearance field §6.3 needs. That is the honest way to pose the widening question — not "is a wider cell
+faster" but "how many facts do we have that pay for themselves, and do they fit."
 
 Both A and B are **behaviour-neutral to compute** (pure functions of the six/three neighbour descriptors,
 computed at build/patch like every other flag) and both need the same seam treatment as §6.2 caveat 1.
@@ -522,34 +544,27 @@ computed at build/patch like every other flag) and both need the same seam treat
 
 ---
 
-## 8. Divergences found between doc and code — **Javadoc CORRECTED 2026-08-11**
+## 8. Doc-vs-code divergences (Javadoc corrected 2026-08-11; two OPEN code items survive)
 
-Owner ruling: trust the code, make the docs match, so a later perf/correctness change is not designed
-against a stale understanding. The code was NOT changed; only the claims about it.
+Owner ruling: trust the code, make the docs match. The Javadocs were fixed; **the code was
+deliberately not touched**, so the two items below are still live.
 
-1. **`Parkour` prism-blocked does not end the direction.** [Javadoc FIXED] Class Javadoc :55 stated "Once
-   one demanded prism fails, the direction returns outright." In the flat branches a `PRISM_BLOCKED` only
-   skips the emit (:610, :631) while `overfly` was already latched true (:604, :623), so :660 does not
-   return. Only `tryFalling` returns (:748). The cursor `verified`/`verifiedTransit` is written back
-   **only on the falling path** (:749-750) — the flat and rising call sites discard it — so every later
-   landing re-walks the prism prefix from column 1 and fails on the same column.
-   **Correctness is intact** — the re-verify fails identically, so no bad candidate escapes. It is
-   wasted reads, O(landings × blocked-column-index) instead of O(1). The companion claim "each prism
-   cell is read at most once per direction" was false for the same reason and was also corrected.
-   *The CODE was left alone: persisting the cursor at the flat/rising sites (or returning on
-   `PRISM_BLOCKED` there) is a real fix, but it is a behaviour-adjacent change for the A/B protocol,
-   not a doc edit.*
-2. **`RideBubbleColumn` class doc :65** [FIXED] claimed it adds no cost beyond one `bubbleUp` probe; it
-   costs **8 grid reads on every STANDING pop** (4 cardinals × `built` + `bubbleUp`, :125-128).
-   Separately, the code resolves `built(cx,topY+1,cz)` twice at :137/:138 — a plain CSE, left unfixed
-   as it is a code change.
-3. **`TraversalGrid` :18** [FIXED] carried a hardcoded "measured ~590 navtypes, ~1.7× headroom" that
-   directly contradicted the "Never hardcode a navtype count" paragraph lower in the same file. Removed;
-   the durable statement (10 bits addresses 1024) kept.
-4. **`MineDown` macro** never reads the true landing cell `(0,−J,0)` for J>1 (§3.6). **This is NOT a doc
-   divergence** — the class doc :52-53 correctly states that skipping intermediate cells is sound
-   *because* the cuboid certifies cross-section uniformity over the run. Recorded as a standing question
-   about whether the certificate covers the landing cell itself, not as a defect.
+1. **OPEN — `Parkour` prism-blocked does not end the direction, and the cursor is discarded.** In the
+   flat branches a `PRISM_BLOCKED` only skips the emit while `overfly` was already latched true, so the
+   direction does not return; only `tryFalling` returns. The `verified`/`verifiedTransit` cursor is
+   written back **only on the falling path** — the flat and rising call sites discard it — so every
+   later landing re-walks the prism prefix from column 1 and fails on the same column.
+   **Correctness is intact** (the re-verify fails identically, so no bad candidate escapes); the cost is
+   wasted reads, **O(landings × blocked-column-index) instead of O(1)**. Persisting the cursor at the
+   flat/rising sites, or returning on `PRISM_BLOCKED` there, is a real fix — but behaviour-adjacent, so
+   it goes through the A/B protocol.
+2. **OPEN — `MineDown` macro never reads the true landing cell `(0,−J,0)` for J>1** (§3.6). Not a doc
+   divergence: the class doc correctly states that skipping intermediate cells is sound *because* the
+   cuboid certifies cross-section uniformity over the run. Recorded as a standing question — **does the
+   certificate cover the landing cell itself?** — not as a known defect.
+3. Fixed and closed: `RideBubbleColumn`'s class doc claimed it adds no cost beyond one `bubbleUp` probe
+   (it costs 8 reads on every STANDING pop — §3.15); `TraversalGrid`'s doc carried a hardcoded
+   "~590 navtypes" that contradicted the no-hardcoded-navtype-count rule in the same file.
 
 ---
 
@@ -571,8 +586,9 @@ verifies a ≥3-row sub-box with **one** bottom-row navtype read plus `columnRun
 still riding the `short[]` is therefore much smaller than when the anti-widening ruling was made** — the
 historical argument is weaker than it was, though not void.
 
-**What widening would buy, from this inventory.** 22 flag bits instead of 6. The facts that have actually
-earned a bit here:
+**What widening would buy, from this inventory.** 22 flag bits instead of 6 — and as of 2026-08-17 all
+6 are spent (§6.5), so every fact below is blocked outright rather than merely contended. The facts that
+have actually earned a bit here:
 - **`CLIMBABLE_IN_BODY`** (§6.2 caveat 2, owner-proposed) — the only honest way to unlock the parkour
   prism/corner saving, since the climb-blind relaxation is refused outright
 - **`SUPPORT_NEIGHBOR`** (`!isReplaceable` over the 6 neighbours, §6.1) — retires the `placeable()` fan-out
@@ -580,10 +596,11 @@ earned a bit here:
 - a "standable within N below" field — **already exists**, as the depth nibble in the parallel `byte[]`
   that costs nothing to widen. Not an argument for widening; an argument for *using* it (§6.4).
 
-**The sharpest argument for widening is §6.5:** the first two are independently justified, behaviour-neutral
-to compute, and there is exactly ONE bit. A 16-bit cell forces a choice that costs whichever loses; a
-32-bit cell takes all three. That framing — "how many facts pay for themselves, and do they fit" — is the
-one to measure, rather than "is a wider cell faster" in the abstract.
+**The sharpest argument for widening is §6.5:** the first two are independently justified,
+behaviour-neutral to compute, and there is now NO bit for either. A 16-bit cell forced a choice and then
+a third fact took the slot outright; a 32-bit cell takes all three. That framing — "how many facts pay
+for themselves, and do they fit" — is the one to measure, rather than "is a wider cell faster" in the
+abstract.
 
 **What the inventory says about sequencing.** Most of the fan-out measured here is recoverable *without*
 new bits: §7's redundancy list (mechanical), §6.1's redefinition (one predicate), §6.2/§6.4's use of bits

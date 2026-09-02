@@ -1,12 +1,16 @@
-# NOTES — region-tier deferred work (#1 anti-flap, #6 capability-aware region graphs)
+# NOTES — region-tier deferred work: the OPEN register (#1 anti-flap, #6 capability-aware region graphs)
 
-Condensed 2026-08-07 from `DESIGN-anti-flap.md`, `DESIGN-capability-aware-region-graphs.md`,
-`ROADMAP-region-nextwork.md`, `FINDINGS-reverse-reachability.md` and
-`PROPOSAL-region-air-bridging-cost.md` (all deleted — deliberation, superseded, or shipped). This file
-keeps ONLY what future work needs. Everything shipped from that set is documented where it lives:
-`DESIGN-boxed-in-reachability.md` (#4/#5), `NOTES-region-tier.md` §1–§3 (the #2/#3 from-fragment node
-key, the `VIRTUAL_START_FRAG` sentinel, the flood taxonomy), `DESIGN-persisted-invalidation-memory.md`
-(the evidence model), `NOTES-region-findings.md` (rulings, measured numbers, do-not-retry list).
+**Status: this is a TO-DO list, not a record of shipped work.** Both items below are **DEFERRED and
+unbuilt**; §-numbering under each is local to that item. This file is the sole surviving home of five
+docs that were **deleted from `internal_docs/` and no longer exist** — `DESIGN-anti-flap.md`,
+`DESIGN-capability-aware-region-graphs.md`, `ROADMAP-region-nextwork.md`,
+`FINDINGS-reverse-reachability.md`, `PROPOSAL-region-air-bridging-cost.md`. Do not link to any of them;
+what future work needs from them is reproduced here.
+
+Everything SHIPPED from that set is documented where it lives: `DESIGN-boxed-in-reachability.md`
+(#4/#5), `NOTES-region-tier.md` §1–§3 (the #2/#3 from-fragment node key, the `VIRTUAL_START_FRAG`
+sentinel, the flood taxonomy), `DESIGN-persisted-invalidation-memory.md` (the evidence model),
+`NOTES-region-findings.md` (rulings, measured numbers, do-not-retry list).
 
 **All `file:line` cites below are from the July-2026 `orebit-mc121-wt` worktree and are STALE. Treat them
 as "look near here", never as fact — re-verify before acting on any of them.**
@@ -287,7 +291,9 @@ per-pair work *grows*. **Net is unknown and must be measured — assert no numbe
 
 - **MAX_FRAGMENTS pressure.** Movement-verified membership is **finer** than passable-adjacency (bare
   columns split off, fall-pockets become their own fragments) → more fragments per leaf → more chance of
-  tripping `MAX_FRAGMENTS = 62` (`RegionFragments.java:105`) and collapsing to a uniform mass. Collapse
+  tripping `RegionFragments.MAX_FRAGMENTS` (**61** since the corner-crossing arc took id 61 for the
+  corner-cut sentinel — `DESIGN-region-corner-crossing-v2.md` §4.3/R6; this note previously said 62) and
+  collapsing to a uniform mass. Collapse
   is a cap-blind fallback that degrades to *today's* over-connected behavior — **safe** (over-connection,
   invalidation-absorbed), so a raised collapse rate is a measured tuning input, not a correctness risk.
   Measure the fragment-count delta on the typed-fragments census terrain.

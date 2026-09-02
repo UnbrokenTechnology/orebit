@@ -1,9 +1,11 @@
 # NOTES — Vanilla fluid physics, pose rules, and damage cadence
 
-**Permanent reference, not a design doc.** These are vanilla facts that were expensive to establish
-(each one adjudicated from disassembled bytecode, not from a wiki and not inferred), and that future
-cost-model / follower / hazard work will need again. Nothing here is a plan; nothing here expires when
-an arc ships.
+**Permanent reference, not a design doc — deliberately NOT condensed.** These are vanilla facts that
+were expensive to establish (each one adjudicated from disassembled bytecode, not from a wiki and not
+inferred), and that future cost-model / follower / hazard work will need again. Nothing here is a
+plan; nothing here expires when an arc ships. Two items are live work rather than settled fact:
+**§1.4** (OPEN — the stored-delta vs travelled-distance ambiguity) and **§5** (the owner-flagged
+budgets/dwell-scaling arc, unowned).
 
 **Provenance.** Disassembled from the Loom-cached merged jar, **MC 1.21.11, official (Mojang) mappings**:
 
@@ -97,8 +99,8 @@ observed **7–9 ticks per cell**, which matches the code's 7.41, not 5.71.
 certain; the right *interpretation* is not, and the observed cadence contradicts the naive reading
 (plausible causes: the follower does not hold jump on literally every tick, the arrival test costs a
 tick or two per cell, or the bot never reaches terminal velocity within one cell). This is the
-softest number in the swim cost model and the only honest resolution is an instrumented in-game
-measurement of Y-displacement per tick under a held jump.
+softest number in the swim cost model. **The only honest resolution is an instrumented in-game
+measurement of Y-displacement per tick under a held jump — still not done.**
 
 ---
 

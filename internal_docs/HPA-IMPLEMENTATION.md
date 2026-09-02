@@ -35,7 +35,8 @@ DELETED in s36 in favor of the fragment model (`HPA-FRAGMENTS.md`) + cascade (`H
   (the on-disk `VERSION` constant was later RESET to 1 — NOTES-region-tier.md §4). Stage-2
   bounded RAM is also live: `hpa.lazyLoad` coarse-only startup + `RegionShardLoader` budgeted atomic
   page-in, plus the opt-in `RegionEvictor` (`hpa.residentLeafCap`, 0 = off). The old `hpa.bin`/`res.bin`
-  blobs are ignored on disk. See `DESIGN-worldmodel-persistence.md`.
+  blobs are ignored on disk. (`DESIGN-worldmodel-persistence.md` was deleted; its surviving verified
+  core is `NOTES-perf-and-persistence.md` §3–§4.)
 - §12 incremental maintenance (dirty regions on block change → `HpaMaintenance`).
 - §13 milestone test / benchmark (`HpaMilestoneTest`).
 - §14 house-style constraints — no hot-path alloc, SoA, primitive keys (still binding law).

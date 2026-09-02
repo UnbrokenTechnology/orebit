@@ -1,105 +1,119 @@
-# DESIGN — async step-transition safety (the "mid-air adoption" ruling, resolved)
+# DESIGN — async step-transition safety (the "mid-air adoption" ruling) — CONDENSED
 
-Status: IMPLEMENTED 2026-07-31 (owner-delegated: "brainstorm and implement the best solution…
-really think hard about how async could break it", plus the mid-design refinement that routine
-window slides / P4 pre-plans deserve caution too). Grounded in a 5-reader recon incl. a dedicated
-adversarial pass (8 breakage scenarios, §4). Supersedes the pending-rulings item "mid-air adoption".
+**Status: SHIPPED 2026-07-31**, then **partly superseded 2026-08-20**. §2's `Ascend.reached`
+grounded-gate is live and load-bearing. §3's follower CAUTION GATE is **DELETED** — subsumed by
+`DESIGN-replan-handoff.md` §11's uniform seam truncation + SEAM-PAUSE hold, which prevents the cursor
+entering seam+1 under a pending search at all, so a per-transition risk gate has nothing left to
+guard. The suspect-flag plumbing, the independent `impacted` evaluation and the budget-scaled seam box
+all survive. Supersedes the old pending-rulings item "mid-air adoption".
+
+**Why this doc still exists after shipping.** §4 is a register of **rejected** designs from an
+adversarial pass — three of them (E1, E2, E8) are traps a future agent will otherwise re-propose — and
+§5 carries what is still open.
+
+## Where the code lives now
+
+- `.../blockpathfinder/movements/Ascend.java` `reached` — the §2 fix (its Javadoc carries the full
+  argument and the log conviction)
+- `src/main/java/com/orebit/mod/pathfinding/AsyncWindowSearch.java` — `pendingSuspect` /
+  `lastDrainSuspect` (retry inheritance), `drainPending`'s budget-scaled adoption box
+- `src/main/java/com/orebit/mod/BotNavigator.java` — `stepCommitsRisk` (now the §3 horizon walk's stop
+  predicate; it once also fed this doc's CAUTION gate), and the `refreshWindow` site that evaluates
+  `impacted` INDEPENDENTLY of `consumed`
+- `PathPlan.searchPending()` survives as a public accessor with **no live consumer** since §11 — do
+  not assume a gate reads it.
 
 ## §1 The problem
 
-`grounded` at search-SUBMIT time says nothing about the world at ADOPTION or at STEP COMMITMENT.
-With `pathing.asyncSearchBudgetMs` raised to 500–1000ms and long windows, the gap between "search
-launched" and "result lands" is 10–20+ ticks of the bot executing the OLD plan — including
-launching committed jumps. Three distinct danger windows: (i) step transitions while ballistic,
-(ii) adoption while ballistic, (iii) committing to danger while a search is outstanding.
+`grounded` at search-SUBMIT time says nothing about the world at ADOPTION or at STEP COMMITMENT. With
+`pathing.asyncSearchBudgetMs` raised to 500–1000 ms and long windows, the gap between "search
+launched" and "result lands" is 10–20+ ticks of the bot executing the OLD plan — including launching
+committed jumps. Three danger windows: (i) step transitions while ballistic, (ii) adoption while
+ballistic, (iii) committing to danger while a search is outstanding.
 
-## §2 The convicted step-transition bug (deterministic repro on the owner's world)
+## §2 The convicted step-transition bug and its fix (LIVE)
 
-Log conviction (owner world "Autotest Master - Copy" + owner config, `-Start 29,143,198
--Goal 34,144,194`): the vine-topout Ascend steers by HELD JUMP; the tick its feet touched the
-takeoff cell, the follower's reached-scan fired (uncommitted moves' default `reached` is an
-UNGATED feet-block match — Movement.java) and the transition block abandoned the Ascend mid-phase
-("ABANDONED Ascend … reached fired before done") while the held jump had just launched a fresh
-0.42 vertical hop. The next step's Parkour plan was built AIRBORNE ("PLAN Parkour …
-grounded=false"); its grounded runup never ran; the "gap-4 jump" executed as a standing vertical
-hop with air drift; the envelope correctly failed it → fail→HOLD on the forest floor.
+**Conviction** (deterministic repro, owner world + owner config, `-Start 29,143,198 -Goal 34,144,194`):
+the vine-topout `Ascend` steers by HELD JUMP; the tick its feet touched the takeoff cell the
+follower's reached-scan fired (an uncommitted move's default `reached` is an UNGATED feet-block match)
+and abandoned the Ascend mid-phase — *"ABANDONED Ascend … reached fired before done"* — while the held
+jump had just launched a fresh 0.42 vertical hop. The next step's Parkour plan was built AIRBORNE
+(*"PLAN Parkour … grounded=false"*), its grounded run-up never ran, the gap-4 jump executed as a
+standing vertical hop with air drift, and the envelope correctly failed it → fail→HOLD.
 
-**Fix (the existing seam, per the adversarial guidance): `Ascend.reached` adopts the
-grounded-gated committed-move idiom.** Completing a jump-up is inherently a grounded event; the
-transition then fires on the first grounded steer tick BEFORE that tick's drive can re-press jump.
-Cost: the ballistic ticks only (the scan runs pre-drive, so no bunny-hop). Deliberately NOT a
-global anchor gate on transitions: §4-E1 (a Traverse→Fall handoff NEEDS the airborne transition —
-Fall's drop-control is what reaches the anchor) and §4-E2 (a mid-hop bot transiently reading
-`onClimbable` in canopy defeats any planAnchor-based gate) both break the general form.
+**THE RULE: `Ascend.reached` adopts the grounded-gated committed-move idiom.** Completing a jump-up is
+inherently a grounded event; the transition then fires on the first grounded steer tick BEFORE that
+tick's drive can re-press jump (the scan runs pre-drive, so no bunny-hop). Cost: the ballistic ticks
+only.
 
-## §3 Pending-search caution (the owner's "play it safe-ish", generalized per the slide refinement)
+**Deliberately NOT a global anchor gate on transitions** — see §4-E1 and §4-E2.
 
-**Mechanism** (all follower-side, tick-rate, state-based — no timers):
-- `AsyncWindowSearch` records per outstanding search: `pendingSuspect` — true when the launch site
-  implies the CURRENT plan may be invalid: terrain-impacted refresh, repair resubmit, blocked-null,
-  and RETRY resubmits INHERIT the drained search's flag (`lastDrainSuspect`) so a retried suspect
-  search stays suspect (resolves §4's two-horned "what is in-flight": the flag lives with the
-  handle until the drain classifies it, which covers finished-but-undrained results through the
-  touchdown window). Routine: fresh plan, forward-slide, cascade re-derive, P4 pre-plan.
-  `BotNavigator`'s refresh site now evaluates `planImpacted()` INDEPENDENTLY of `consumed` (the
-  old short-circuit laundered consumed+impacted as routine — §4-E6) and passes it to
-  `refreshWindow(boolean suspect)`.
-- Public accessors: `PathPlan.searchPending()` (ANY outstanding search — in flight or
-  finished-but-undrained; a PARKED pre-plan does not count) and `suspectSearchPending()`.
-- **The caution gate** sits at the ONE step-transition site (BotNavigator's
-  `waypointIndex != activePlanStep` block): when `searchPending()` AND the next step
-  `stepCommitsRisk` (a `commitsAcrossArrival` move — the parkour family — OR a Fall deeper than
-  `caps.safeFallDistance()`, computed from waypoint frames; Fall deliberately carries no
-  commitsAcrossArrival, its reached must stay ungated for buoyant landings) AND the bot is in a
-  stable medium AND NOT on a damaging floor → the transition defers: zero forward, stand at the
-  just-settled anchor, log once per step (VERBOSE, labeled SUSPECT/routine).
-  Safe steps are never deferred — the async pipeline keeps walking through routine searches.
-- **Why keyed on ANY search, not just suspect** (owner refinement): even a routine window slide
-  can change the route's direction; a committed jump launched into that unresolved future can land
-  the bot mid-air off whatever plan gets adopted. The deferral is bounded by the search budget:
-  the drain runs at this very anchor on the next boundary tick, and a STANDING bot always
-  seam-accepts — which is also what breaks §4-E4's retry storm.
-- **Safe-step drift reconciliation** (the "4-5 blocks off-path at adoption" half): the adoption
-  seam's OUTER box now scales with the configured budget — `max(3, ceil(budgetSec × 6.0))`
-  (sprint 5.6 b/s + margin) in `AsyncWindowSearch.drainPending` — so a bot that legitimately
-  walked the shared corridor during a long search is still CONSIDERED; adoption still requires
-  the exact on-plan membership (`onStartOrPlan`), so the widened box only lets the existing
-  mid-plan-entry mechanism do its job, else the honest RETRY-from-actual-floor.
+## §3 Pending-search caution — what survived and what was deleted
 
-## §4 Adversarial findings and their dispositions
+**DELETED (2026-08-20).** The caution gate itself: *at the one step-transition site, when a search was
+pending AND the next step `stepCommitsRisk` AND the bot was in a stable medium AND not on a damaging
+floor, defer the transition and stand at the just-settled anchor.* `DESIGN-replan-handoff.md` §11
+truncates the walked plan at the seam whenever a seeded search is pending, so the cursor can never
+reach the transition the gate guarded; the SEAM-PAUSE `restHold` is a strictly better stop (an
+anchored station-keep rather than a bare input drop) and applies to ANY pending seeded search, not
+just committing next steps. Do not reinstate the gate beside it.
 
-- **E1 anchor-deferral starves Traverse→Fall** → global transition gate REJECTED; fix scoped to
-  Ascend's reached (§2). The general airborne-transition class (uncommitted reached firing
-  mid-ballistic into a next-step build) remains OPEN — each member needs its own physics argument.
-- **E2 onClimbable one-tick false anchor mid-hop** → no planAnchor-based transition gate; grounded
-  only, per-move.
-- **E3 caution-hold on magma/lava kills the bot** → the gate carries `!onDamagingFloor()` (the
-  arrival gate's own keep-moving rule) and a stable-medium requirement; on hazard it proceeds.
-- **E4 walk-outruns-the-seam retry storm at big budgets** → the standing caution breaks it for
-  dangerous steps; the budget-scaled seam box reconciles safe-step drift (§3).
-- **E5 done-but-undrained suspect escapes at touchdown** → the flag lives until the drain
-  classifies (pending stays non-null), so caution covers that window.
-- **E6 consumed||impacted short-circuit launders suspect** → impacted evaluated independently.
-- **E7 fail→HOLD × caution deadlock/log-masking** → caution sits in the transition block; a held
-  runner returns from the fail branch BEFORE reaching it — no interaction; caution has its own
-  log line. The pre-existing HOLD-never-drains latch is unchanged (deliberate owner policy).
-- **E8 adoption-gating recreates the parked-veto wedge / loses paid boundary results** → adoption
-  is NOT gated at all; caution gates only step transitions.
+**SURVIVING RULES (all follower-side, tick-rate, state-based — no timers):**
 
-## §5 Non-goals / open (each deliberate)
+- **Suspicion is a property of the launch site and is INHERITED by retries.** A search is *suspect*
+  when its launch site implies the CURRENT plan may be invalid: terrain-impacted refresh, repair
+  resubmit, blocked-null. Routine: fresh plan, forward-slide, cascade re-derive, P4 pre-plan. A RETRY
+  resubmit inherits the drained search's flag via `lastDrainSuspect`, so a retried suspect search
+  stays suspect. The flag lives with the handle until the drain classifies it — which is what covers
+  the finished-but-undrained window (§4-E5).
+- **`impacted` is evaluated INDEPENDENTLY of `consumed`, never short-circuited behind it** (§4-E6).
+  The old `consumed || impacted` form laundered a window that was BOTH as a routine consumed-plan
+  refresh. This is still the shape at the `refreshWindow` site and must stay.
+- **Safe-step drift reconciliation — the adoption seam's OUTER box scales with the configured
+  budget:** `max(3, ceil(budgetSec × 6.0))` (sprint 5.6 b/s + margin) in `drainPending`. A bot that
+  legitimately walked the shared corridor during a long search is still CONSIDERED; adoption still
+  requires exact on-plan membership, so the widened box only lets the existing mid-plan-entry
+  mechanism do its job, else the honest RETRY-from-actual-floor. This is what breaks §4-E4's storm.
 
-1. The general uncommitted-airborne-transition class (E1's flip side) — per-move physics work.
-2. Suspect vs routine currently differ only in logging/telemetry; a stronger suspect response
-   (e.g. also deferring edits) is future headroom the plumbing now supports.
-3. The E4 storm for LONG safe-step stretches at 1000ms+ budgets is mitigated (seam scaling), not
-   eliminated; the true fix if it ever bites is the planless-WAIT terminus behavior that already
-   bounds it.
-4. Fail→HOLD's ambient-refresh leak (documented, owner-deprioritized) is unchanged.
-5. Sync mode: `searchPending()` is always false — searches resolve within their tick; no doubt
-   window exists, byte-identical behavior.
+## §4 Adversarial findings and their dispositions (the rejection register)
+
+- **E1 — a global anchor-deferral on transitions starves Traverse→Fall.** A `Traverse`→`Fall` handoff
+  NEEDS the airborne transition — Fall's drop-control is what reaches the anchor. **Global transition
+  gate REJECTED; the fix is scoped per-move (§2).** The general class — an uncommitted `reached`
+  firing mid-ballistic into a next-step build — **remains OPEN**; each member needs its own physics
+  argument (§5.1).
+- **E2 — `onClimbable` reads true for one tick mid-hop in canopy**, defeating any `planAnchor`-based
+  gate. **No planAnchor-based transition gate; grounded only, per-move.**
+- **E3 — a caution hold on magma/lava kills the bot.** The gate carried `!onDamagingFloor()` and a
+  stable-medium requirement. Moot with the gate deleted, but the rule generalizes: **any new hold must
+  refuse a damaging floor.**
+- **E4 — walk-outruns-the-seam retry storm at big budgets.** Mitigated by the budget-scaled seam box
+  (§3); see §5.3.
+- **E5 — a done-but-undrained suspect escapes at touchdown.** Closed by the flag living until the
+  drain classifies (pending stays non-null).
+- **E6 — the `consumed || impacted` short-circuit launders suspect.** Closed; §3.
+- **E7 — fail→HOLD × caution deadlock / log-masking.** No interaction: a held runner returned from the
+  fail branch before reaching the transition block. The pre-existing HOLD-never-drains latch is
+  unchanged (deliberate owner policy).
+- **E8 — gating ADOPTION recreates the parked-veto wedge and loses paid boundary results.**
+  **Adoption is NOT gated.** (Under §11 adoption is *deferred to a move boundary*, which is a
+  different mechanism — it never discards a paid result.)
+
+## §5 Open / non-goals (each deliberate)
+
+1. **OPEN:** the general uncommitted-airborne-transition class (E1's flip side) — per-move physics
+   work, still unstarted.
+2. **Open headroom:** suspect vs routine now differ only in retry inheritance; a stronger suspect
+   response (e.g. also deferring edits) is headroom the plumbing supports and nothing uses.
+3. **Partially mitigated:** the E4 storm for LONG safe-step stretches at 1000 ms+ budgets is reduced
+   by seam scaling, not eliminated; the true fix if it ever bites is the planless-WAIT terminus
+   behaviour that already bounds it.
+4. **Known, owner-deprioritized:** fail→HOLD's ambient-refresh leak.
+5. **Sync mode:** `searchPending()` is always false — searches resolve within their tick, so no doubt
+   window exists and behaviour is byte-identical.
 
 ## §6 Verification
 
-Suite green. Oracles: the deterministic owner-world repro (vine approach → gap-4, was FAIL with
-the bot holding on the forest floor) must PASS; the `/tp`-equivalent control (start on the takeoff
-cell) must stay PASS. Follower-side only — no search-emission changes, no JMH exposure.
+Oracles: the deterministic owner-world repro (vine approach → gap-4; was FAIL with the bot holding on
+the forest floor) must PASS, and the control (start on the takeoff cell) must stay PASS. Follower-side
+only — no search-emission changes, no JMH exposure.

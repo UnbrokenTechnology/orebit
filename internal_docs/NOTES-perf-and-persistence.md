@@ -309,5 +309,7 @@ This file covers persistence only. The other live measurement records:
   (BATCH_PISTON −56.5%, BATCH_BLAST −67.5%, TOGGLE_PAIR −99.8%, gates flat) and the two shipped
   deviations that must not be "fixed" (the §4.3 ordered-P3 depth phase is UNSOUND; the §6 REDSTONE bench
   shape is not buildable headless).
-- `internal_docs/PERF-AUDIT-region-field.md` — the region cost-field audit and its refuted P2.
+- The region cost-field audit and its refuted P2 lived in `PERF-AUDIT-region-field.md`, deleted in the
+  2026-08-07 consolidation; only the verdict survives, in `bench-ledger.md` (the paired A/B table did
+  not — re-measure if a number is ever needed).
 - `docs/Optimizations/` — the public, per-chapter measurement series.

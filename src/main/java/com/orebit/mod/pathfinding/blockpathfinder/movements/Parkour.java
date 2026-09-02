@@ -474,7 +474,8 @@ public final class Parkour implements Movement {
      * How far past the takeoff cell's centre (blocks, along the jump axis) the bot runs before jumping —
      * leaves ~0.15 block behind the 0.3-half-width hitbox trailing edge, i.e. jump as late as possible
      * without stepping off. Tune 0.30–0.40 in-game. (The Phase-4 sweep proved a UNIFORM earlier takeoff can't
-     * replace this + Fix 3 without breaking the max-reach + rest-start tiers — see takeoff-timing-sweep.md.)
+     * replace this + Fix 3 without breaking the max-reach + rest-start tiers. The sweep's own writeup,
+     * takeoff-timing-sweep.md, is long deleted — that verdict is all that survived of it.)
      */
     public static final double TAKEOFF_EDGE = 0.35;
 

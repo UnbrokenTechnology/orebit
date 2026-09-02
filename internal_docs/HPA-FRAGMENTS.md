@@ -58,7 +58,12 @@ per-fragment no-place air gate — `RegionPathfinder.relaxFrag`/`walkCost`, per-
   projection) and the partial-vs-partial bounce limit cycle; §6.5 mutations & propagation (dynamic
   updates via `HpaMaintenance`).
 - §7 integration, per file.
-- §8 implementation slices: S1 fragment leaf computation, S2 store + codec, S3 region A\* over fragments,
-  S4 `PathPlan` driver (portal-cell window targets + (region,fragment) commit), S5 coarse merge
-  (`PyramidMerger`), S6 validation/A-B (the flag mechanism — since deleted).
+- §8 implementation slices. Code cites these by slice number as **§S1–§S6** (not §8.1–§8.6):
+  - **§S1** fragment leaf computation (`FragmentLeafComputer`).
+  - **§S2** store + codec (`CostPyramid` fragment records, `CostCodec`).
+  - **§S3** region A\* over fragments (`RegionPathfinder` — nodes are (region,fragment), not regions).
+  - **§S4** the `PathPlan` driver: portal-cell window targets + (region,fragment) commit.
+  - **§S5** coarse merge (`PyramidMerger` — the union-find roll-up that ORs the S/W type bits).
+  - **§S6** validation / A-B — the `HPA_FRAGMENTS` flag mechanism, **since deleted** (s36 made the
+    fragment model unconditional). Do not look for the flag.
 - §9 decisions/defaults. §10 validation matrix.
