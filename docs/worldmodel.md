@@ -94,15 +94,92 @@ recomputed from the region when the region changes.
 
 What each region stores:
 
-- **Fragments** — the region's occupiable space, as its 6-connected components
-  (usually one; a handful in cave systems), each recording which of the region's
-  faces it reaches. Two cells in the same fragment are cheaply walkable; different
-  fragments mean an expensive dig between them. Regions with no occupiable space at
-  all collapse to one of three uniform kinds — **solid** (mine through, cost from
-  average hardness), **air** (a one-way chute: falling in is cheap, pillaring out
-  is dear), or **water** (a symmetric swim).
+- **Fragments** — the region's passable space, as its 6-connected components (usually
+  one; a handful in cave systems), each recording which of the region's faces it
+  reaches and the 2D footprint of that opening on the face. Two cells in the same
+  fragment are cheaply traversable; different fragments mean an expensive dig between
+  them. **Every** component is kept, however small. An earlier version discarded any
+  component with nowhere to stand, which quietly erased real structure: a region
+  bisected by a wall read as a single uniform box with both halves "connected", and
+  isolated water pockets were invisible to the region layer entirely. Keeping all the
+  components and *annotating* each one with what it is (below) recovers that truth at
+  no extra cost, because the flood computes the components either way — the change was
+  from a filter to a label.
+
+  A region that is **truly** uniform still stores no fragments at all, just its kind:
+  **solid** (nothing passable — mine through, cost from average hardness), **air**
+  (every cell passable, no floor anywhere, and provably dry — a one-way chute, where
+  falling in is cheap and pillaring out is dear), or **water** (every cell passable,
+  no floor, all water — a symmetric swim). Anything less uniform than that takes the
+  fragment path and gets exact per-fragment types: an ocean *surface* slab, or a
+  pillar standing in open air, used to be flattened into a blind uniform kind and now
+  keeps honest, disjoint footprints.
+- **Two type bits per fragment — S and W.** They are independent existence claims,
+  not a partition, so a component that mixes media stays one fragment:
+    - **W (*has water*)** — the component contains at least one water cell.
+    - **S (*surfaceable*)** — some cell of the component is a place the bot can *be*,
+      with air above it. Footing is a standable floor directly below, or water at the
+      cell to tread, or a climbable to grip; headroom must be air, not more water.
+
+  Four rows fall out: dry land is S, an ocean surface is S·W, a submerged floor or a
+  sealed underwater pocket is ¬S·W, and open air with no footing anywhere is ¬S·¬W.
+  The two bits then earn their place twice over.
+
+  They **price** transit. A fragment carrying water swims its horizontal leg at 0.77
+  of the walk rate — sprint-swimming genuinely beats walking — and a fully submerged
+  ¬S·W fragment, where the vertical leg is *provably* swum rather than walked, swims
+  in all three axes at that one rate. A merely wet fragment gets only the horizontal
+  discount: W is an *existence* bit, and a fragment that happens to contain water is
+  no proof its vertical extent is water, so discounting the climb through a wet cave
+  with a dry floor once manufactured phantom ascents the bot could not perform.
+
+  And they **gate**. A ¬S·¬W fragment is pure air with nothing to stand on and
+  nothing to swim in, so a bot that cannot place blocks may only *fall* into it —
+  entering it sideways or from below is physically impossible for that bot, and those
+  edges are never offered. (A bot that can place blocks keeps them, priced as the
+  pillaring it would actually have to do.) This is the old whole-region air gate,
+  relocated to the individual fragment where it is exact.
+- **What counts as open space to the flood.** The region-level flood is deliberately
+  more generous than the block layer. Doors, trapdoors and fence gates — iron ones
+  included — flood *as air*, and so do climbables: ladders, scaffolding, and the vine
+  family. A ladder is passable on five of its six faces and the sixth adjoins a wall
+  by definition, which makes it arguably more open than air; a closed door is just a
+  wall the bot opens as it walks through. The optimism is bounded rather than
+  unchecked — the region layer only proposes a corridor, and the block layer refuses
+  any crossing it cannot actually realize, with the refusal recorded so the region
+  search stops proposing it.
+
+  A climbable also counts as **footing** for the S bit, for exactly the reason water
+  does: vanilla holds the bot on a rung indefinitely, so it is somewhere you can
+  arrive, not merely somewhere you fall through. Without that term a bare vine shaft
+  is ¬S from top to bottom, which types it as pure air — a one-way chute the region
+  layer will not route *up*. Measured on a 200-rung shaft: the region search reported
+  the goal at the top as unreached and aimed its window at the ground some 320 blocks
+  *below*, after which the block layer exhausted itself trying to path down through
+  open void.
+- **A hard cap of 61 fragments, and an honest sentinel when it trips.** Adversarial
+  terrain — a checkerboard of blocks, a cloud of speckle — can shatter one region into
+  hundreds of components, inflating both the stored record and the number of nodes the
+  region search has to expand. So the count is capped: past 61 components the region
+  **collapses**, discarding its fragment structure and becoming a single homogeneous
+  mass whose crossing cost is derived from its passable-cell fraction (more air,
+  cheaper to cross). That is safe precisely because the block layer is always the
+  source of truth. The cap is 61 rather than a round 64 because the search's 6-bit
+  fragment-id field reserves its top three values as sentinels: the virtual goal node,
+  the search root's non-existent predecessor, and the virtual fragment an optimistic
+  corner-cut routes through.
+
+  A collapsed region and a region that honestly has nothing passable both end up
+  holding zero fragment records, but they are not the same region, and the on-disk
+  format keeps them apart: the 6-bit fragment-*count* field spends its top value, 63,
+  as a "collapsed" sentinel, which frees 0 to mean an honest zero. Before that, every
+  zero-count region was re-flagged as collapsed when it loaded, so a region's content
+  signature drifted across a save-and-reload. It is the same trick the depth nibbles
+  above use: most of a small field counts exactly, and its top values are spent
+  saying the things a count cannot.
 - **Costs derived, not stored — and tool-aware.** A region stores only geometry
-  (fragment footprints) and a 4-bit average-hardness nibble; the actual crossing
+  (fragment footprints), the two type bits above, and a pair of 4-bit nibbles —
+  average solid hardness and passable-cell fraction; the actual crossing
   costs are computed from those on demand, so a single block edit never invalidates a
   stored cost table. Crucially, the dig cost is priced in the **same currency the bot
   uses**: the hardness nibble is turned into real mining ticks against the bot's
@@ -116,7 +193,9 @@ What each region stores:
   supplies final exactness on approach.
 - **A pyramid of coarser levels** — parent regions merge their children's fragments,
   so the same machinery plans at 16, 32, 64… blocks per cell, and a route across
-  tens of thousands of blocks is a short search at a high level.
+  tens of thousands of blocks is a short search at a high level. A merged fragment's
+  type bits are the OR of the pieces fused into it: a coarse fragment claims a surface
+  or water if any part of it had one.
 
 Regions whose chunks aren't loaded yet default to **optimistically cheap** — the
 planner assumes unexplored terrain is crossable and lets the fine layer correct it

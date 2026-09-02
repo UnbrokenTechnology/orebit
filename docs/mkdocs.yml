@@ -8,11 +8,14 @@ nav:
   - Getting Started:
       - Installation: getting_started/installation.md
       - Supported Versions: getting_started/supported_versions.md
+  - The Bot: the_bot.md
   - World Model: worldmodel.md
   - Pathfinding: pathfinding.md
   - Movements: movements.md
+  - Servos: servos.md
   - World Edits: world_edits.md
   - Gathering: gathering.md
+  - Abilities: abilities.md
   - Commands: commands.md
   - Configuration: configuration.md
   - Saved Data: persistence.md
@@ -33,6 +36,7 @@ nav:
       - Persisting the Map: Optimizations/13_persisting_the_map.md
       - Catching the Spike: Optimizations/14_catching_the_spike.md
       - Batching the Repairs: Optimizations/15_batching_the_repairs.md
+      - Scattering the Fluid: Optimizations/16_scattering_the_fluid.md
 theme:
   name: material
   icon:

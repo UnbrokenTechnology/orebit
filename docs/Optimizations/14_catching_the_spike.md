@@ -75,8 +75,24 @@ if the budget's already spent.
 
 That's safe precisely *because* this is the crash-insurance save and not the authoritative one — the complete
 save still happens atomically on a clean shutdown, so a periodic save that takes a few extra ticks to finish
-costs nothing but a little latency on the backup. The ~2-second spike became a sub-millisecond trickle no one
-can feel.
+costs nothing but a little latency on the backup.
+
+### What the fix actually bought — and what it didn't
+
+The ~2-second spike became roughly **13–17 ms on a draining tick**: about a hundredfold cut, and spread across
+ticks instead of landing in one. That is the honest number, and it is not the sub-millisecond trickle the
+budget's *name* suggests.
+
+The reason is the progress floor described two paragraphs up, and it is worth being explicit about, because it
+is easy to read a budget as a bound. The elapsed check happens **after** each shard, and the ≥1-shard-per-tick
+backstop runs first — so a shard that overruns the budget is written anyway. With `hpa.persistFlushBudgetMs`
+defaulting to 2.0 ms and a measured shard costing 13–17 ms, **the budget is essentially never the thing that
+stops a draining tick**; the backstop is. The budget only decides whether a *second* shard goes in the same
+tick.
+
+That is a deliberate trade — a queue that never drains is worse than a queue that drains in visible steps — but
+it means the chapter's fix bounded the spike rather than removing it. Making the flush honour its budget (by
+splitting a shard's write, or by moving it off the tick thread) is open work, not a solved problem.
 
 ## The lesson
 

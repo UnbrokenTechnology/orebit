@@ -72,10 +72,17 @@ The tick thread's job shrinks to a clean handoff. It packages an **immutable req
 start, target, the bot's capability gate, a *snapshot copy* of the inventory (never the
 live one), the search budget — and submits it to the pool. It gets back a small mailbox it
 polls. When a result lands, it's adopted at the exact same moment the follower already
-swaps plans: a settled window boundary. One search in flight per bot, newest-wins: a fresh
-request supersedes an older one that hasn't started. A worker that throws is caught
-per-request and the bot falls back to its normal "blocked, repair" path — a thread never
-dies with a search in its hands.
+swaps plans: a settled window boundary. One search in flight per bot, newest-wins:
+superseding is advisory, so a fresh request skips an older one still queued, while one
+already running finishes and simply has its answer ignored.
+
+A worker that throws is caught per-request — a thread never dies with a search in its hands
+— but *how* that failure is reported turned out to matter more than catching it. A search
+that ran and found nothing means BLOCKED, and BLOCKED makes the region tier blacklist a
+skeleton crossing: a real, sticky conclusion about the world. A worker that threw, or a
+request the queue refused, proves nothing of the kind. So the two are kept as distinct
+outcomes, and an executor hiccup is simply **retried at the next boundary** rather than
+poisoning a perfectly good crossing for the rest of the journey.
 
 The pool is sized for the real target, not the demo. The default is two threads, clamped to
 *cores − 2*, because the deployment that matters is a public server with twenty players and
@@ -120,24 +127,33 @@ never "the search plans through phantom terrain." When you can't be exact off-th
 
 ## Once it's off-tick, the honest budget is time
 
-The node cap — "stop after ten thousand positions" — was always a *proxy*. What we
-actually meant was "stop before you've spent too much tick." On a background thread there's
-no tick to spend, so we can say the real thing: **stop after this many milliseconds**.
+The node cap — "stop after ten thousand positions" (`pathing.syncSearchBudgetNodes`,
+default 10,000) — was always a *proxy*. What we actually meant was "stop before you've spent
+too much tick." On a background thread there's no tick to spend, so we can say the real
+thing: **stop after this many milliseconds**.
 
 The search loop checks a deadline every 256 pops — one predictable branch, a clock read a
 fraction of a percent of the time — and returns its best partial when the clock runs out.
-The node cap doesn't disappear; it changes jobs. It becomes a pure *memory* backstop so a
-fast machine can't grow the node table without bound, and — importantly — a **determinism
-switch**: a deadline of zero means node-cap-only, byte-for-byte the old behaviour, which is
-what keeps the benchmarks and unit tests timing-independent. A search that *completes* under
-its deadline is identical to one that never had a deadline; the clock only decides where a
-*partial* truncates, and partials get replanned at the next boundary anyway. The
-nondeterminism is confined to the budget-exhaustion case that was already nondeterministic.
+The node cap doesn't disappear; it changes jobs. In time mode it stops being an ambition
+limit and becomes a pure *memory* ceiling — 262,144 rows, which is what bounds a planner
+thread's node table at roughly ten megabytes — so a fast machine can't grow the table
+without bound. And it becomes a **determinism switch**: a deadline of zero means
+node-cap-only, byte-for-byte the old behaviour, which is what keeps the benchmarks and unit
+tests timing-independent. A search that *completes* under its deadline is identical to one
+that never had a deadline; the clock only decides where a *partial* truncates, and partials
+get replanned at the next boundary anyway. The nondeterminism is confined to the
+budget-exhaustion case that was already nondeterministic.
 
-The budget buys room the tick never could. At ~1500 ns a node, the default 250 ms budget
-is on the order of a hundred and fifty thousand positions — fifteen times the old cap —
-*without touching a single tick*. The floods that used to be unsolvable-between-frames now finish;
-in testing, a search that needed **13,600 positions found its path**, well past the old
+The budget buys room the tick never could — though how much depends entirely on the terrain,
+because a node is not a fixed price. On warm, geometrically ordinary shapes the benchmark
+suite puts a node at roughly 600–900 ns (SHORT 687, BRIDGE 773, SPIRAL 820, SWIMPOOL 893);
+on edit-heavy or awkward ones it more than doubles (FLOOD 2,156, the deep-ocean SHORELINE
+guard 2,066). So the default 250 ms budget is worth something like **eighty to a hundred and
+twenty thousand positions on the hard shapes** — and on the easy ones the clock never binds
+at all, because 250 ms of 600–900 ns nodes would run past the 262,144-row memory ceiling
+first. Either way it is **eight to twenty-six times** the old ten-thousand cap, *without
+touching a single tick*. The floods that used to be unsolvable-between-frames now finish; in
+testing, a search that needed **13,600 positions found its path**, well past the old
 ten-thousand wall it would previously have died at.
 
 ## No pause at the seam
@@ -149,14 +165,31 @@ window's search — a stutter every few dozen blocks.
 So we plan ahead. Once the bot is more than halfway through the current window, the tick
 thread submits the *next* window's search early, starting from the boundary cell it can
 already predict, with the current plan's not-yet-applied edits folded in as a baseline so
-the new search prices the world as it will *be* when the bot gets there. When the bot
-actually reaches the boundary, if its real position agrees with the prediction (within a
-small tolerance), the pre-computed plan is adopted with **no pause at all** — the bot flows
-through the seam. A prediction that turns out wrong is simply parked and retested at each
-boundary; it never churns mid-window. This is Baritone's no-boundary-pause splicing, sitting
-on the window-and-boundary machinery the [region tier](11_region_heuristic.md) already gave us
-— and the same splice primitive is what a future cross-dimension portal router will reuse
-unchanged.
+the new search prices the world as it will *be* when the bot gets there. The result doesn't
+install when it lands — the bot hasn't arrived yet — it **parks**, and every settled boundary
+re-tests it.
+
+Adoption asks two questions, not one. Is the bot near the predicted cell (Chebyshev, three
+blocks)? And is it standing either exactly where the search started or somewhere *on the
+plan that came back*? The second question was added because the first isn't sufficient: a bot
+that walked on while the search ran can be well inside tolerance and yet not on the route,
+and the follower needs a step of the new plan to enter at. Pass both and the plan is adopted
+with **no search pause at all** — the bot flows through the seam. Fail either and the
+precompute simply stays parked for the next boundary; it never churns mid-window.
+
+Two things do end a park, and they're both staleness rather than near-misses: the window
+target moving on while we walked, and the walked plan itself being refreshed or discarded
+under a terrain change. Both drop the precompute outright. That asymmetry is the contract:
+a *pre-plan* is a guess about the future and gets retested until the future stops matching,
+while a *boundary* replan whose seam rejects is discarded wholesale and re-searched from
+where the bot actually is — a rejected plan is never repaired into a usable one. And nothing
+here can swap a plan out from under a bot mid-movement; adoption only ever happens at a
+settled boundary. The [pathfinding page](../pathfinding.md#planning-off-the-tick) walks
+through the whole seed → accept → adopt contract.
+
+This is Baritone's no-boundary-pause splicing, sitting on the window-and-boundary machinery
+the [region tier](11_region_heuristic.md) already gave us — and the same splice primitive is
+what a future cross-dimension portal router will reuse unchanged.
 
 ## What it cost, and what it bought
 
@@ -172,7 +205,8 @@ you want from an architectural change: it moves the work, it doesn't tax the wor
 It shipped **off by default** while it soaked, and now ships **on** (`pathing.async`) —
 the synchronous path is still there (`pathing.async = false`) and still byte-identical,
 which is exactly what made flipping the default low-risk. `pathing.maxThreads` sizes the
-pool; `pathing.asyncSearchBudgetMs` sets the wall-clock budget. See
+pool; `pathing.asyncSearchBudgetMs` sets the wall-clock budget; `pathing.syncSearchBudgetNodes`
+is the node cap the synchronous path still runs under. See
 [Configuring Orebit](../configuration.md).
 
 The lesson is the inversion. Every prior chapter asked "how do we make this fit in the

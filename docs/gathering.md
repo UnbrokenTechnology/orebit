@@ -53,6 +53,14 @@ and its order of preference is *look first, remember second*:
    into reach, and dig it out with [real mining time](world_edits.md). If the bot has no
    tool that would yield the item you asked for, it says so and stops rather than
    destroying the block for nothing.
+
+    A quiet piece of cleverness sits in this step: what you *ask for* decides which tool the
+    bot uses. `/bot gather cobblestone` and `/bot gather stone` mine the same block — but
+    cobblestone needs a plain pickaxe, and the stone item needs **Silk Touch**. So the bot
+    equips accordingly, and refuses honestly when it can't: *"I need a Silk Touch pickaxe to
+    gather stone"*, or *"I can't make cobblestone with only a Silk Touch pickaxe (I need a
+    plain pickaxe)"*. The same table decides which drops tick the quota — `gather iron`
+    counts raw iron, not the ore block a Silk Touch pick would have given you.
 4. **Collect** the drop by following the real item on the ground. The bot tracks that
    specific dropped entity through its whole life — waits while it's still falling, walks
    to wherever it has rolled to, and moves on the moment it's picked up (or has burned,

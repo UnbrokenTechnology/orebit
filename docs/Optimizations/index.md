@@ -49,3 +49,8 @@ They read best in order — each chapter builds on the ones before it:
     compare that un-polluted the "did the world change?" signal, a defer-and-dedup queue
     that collapses piston and TNT bursts, and the identity test that caught the reviewed
     design being subtly wrong.
+16. [Scattering the Fluid](16_scattering_the_fluid.md) — two thirds of the nav-grid build
+    went on one predicate asking every cell about its neighbours. Turning the question
+    around — every fluid source tells its neighbours, folded into a pass already running —
+    took a third off cave terrain and over 40% off the surface, fixed a cross-chunk
+    correctness bug on the way, and kept the slow version alive on purpose as its oracle.

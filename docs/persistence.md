@@ -65,10 +65,17 @@ the old files are simply ignored as a cache miss and rewritten in the new format
   changed since the last save.
 - **Periodically, as crash insurance** — every `hpa.persistIntervalTicks` (default ≈ 5 minutes) the bot
   re-saves any dimension that changed since its last save, so a hard crash loses at most a few minutes of
-  exploration. This background save is spread out over several ticks under a small time budget
-  (`hpa.persistFlushBudgetMs`) rather than written all at once, so it never causes a visible server
-  stall. Set `hpa.persistIntervalTicks = 0` to turn the periodic save off entirely (the clean-shutdown
-  save still runs).
+  exploration. This background save is spread over several ticks under a time budget
+  (`hpa.persistFlushBudgetMs`) rather than written all at once. Set `hpa.persistIntervalTicks = 0` to turn
+  the periodic save off entirely (the clean-shutdown save still runs).
+
+**The budget is a target, not a guarantee.** `hpa.persistFlushBudgetMs` is checked *after* each shard, and a
+**≥1-shard-per-tick backstop runs first** so the queue always drains — a single shard that overruns the
+budget is still written. A shard measures 13–17 ms in practice, against a 50 ms tick, so a draining tick
+costs about that much rather than the sub-millisecond figure the budget implies. That is still roughly a
+hundredfold improvement on the monolithic write it replaced (measured at ~2 seconds), and it is spread
+across ticks instead of landing in one — but it is not invisible, and on a busy server you may see it.
+Making the flush honour its budget is open work.
 
 Both are covered under [World memory in the configuration reference](configuration.md#world-memory--surviving-a-restart).
 

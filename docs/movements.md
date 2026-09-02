@@ -36,9 +36,11 @@ which is what lets hazards be *costs* instead of walls.
 | MineDown | 4.633 + mining time | one-block drop + the real dig |
 | Climb (up) | 8.51 / block | 20 ÷ 2.35 (ladder ascent speed) |
 | Climb (down) | 6.67 / block | 20 ÷ 3.0 (ladder descent clamp) |
+| Climb (lateral grab) | 15.44 | 4.633 ÷ 0.3 — a sneak-speed step |
 | Climb (jump-grab) | 8 | 3 rise ticks to +1.0 + 2 arrest + 3 jump commit |
-| Climb (exit-top) | 10.51 | one climbed cell + 2 to settle on the deck |
+| Climb (exit-top) | 10.51 | one climbed cell + 2 to settle at the top |
 | Climb (sink-in) | 8.67 | one descended cell + 2 to enter/arrest |
+| Climb (top-entry) | 13.30 | a walk step sideways into the mouth + a sink-in |
 | Fall (hang) | 4.633 + 2.5 / block + 2 | walk-off + drop to the vine + arrest settle — **no damage term** |
 | Parkour | 15.6 / 18.6 / 21.6 | run-up + airtime + commit penalty |
 | DiagonalParkour | ≈ 20.1 / 24.1 | the Parkour table at diagonal reach (base cap 2) |
@@ -51,7 +53,12 @@ which is what lets hazards be *costs* instead of walls.
 | Sprint-swim | 3.564 / block | 20 ÷ 5.612 (sprint-swim speed) |
 | Diagonal sprint-swim | 5.04 / 6.17 | 3.564 × √2 (two axes) / × √3 (all three) |
 | Start / end sprint-swim, Surface | 2 each | pose transitions |
+| ExitWater | 15.02 | 0.8 blocks of swim-rise (7.41/block) + one surface stroke (9.09) |
 | Ride bubble column | 4 + 1.43 / block | step in and out + the column's ~0.7 blocks/tick push |
+
+The table is by *rung* — several movements (Climb, Swim, Fall) price more than one shape — but
+the roster behind it is closed and small: **twenty-one movement classes**, and nothing else
+ever expands a node.
 
 Some sanity checks fall out for free: an existing ladder (8.51/block up) beats
 building a pillar (~10.6/block) but loses to a natural staircase (4.633/block) —
@@ -66,8 +73,21 @@ folded variants: it may **break** the block in the way (charged the real vanilla
 mining time for the block against the bot's best tool, plus the `mining.breakBaseCost`
 surcharge), or **bridge** — place a floor block under the far cell to cross a one-block
 gap (charged the placement cost, below). Slow floors are priced honestly: soul sand
-walks at ~0.4× speed, so crossing it costs 4.633 ÷ 0.4 ≈ 11.6 ticks — a
-**+7.0-tick surcharge** the search weighs against detouring.
+walks at ~0.4× speed, so a move onto it costs **2.5× the move's own base time** —
+4.633 × 2.5 ≈ 11.6 ticks for the cardinal walk, which the search weighs against
+detouring. It is a multiplier rather than a flat surcharge on purpose: a diagonal
+covers 1.41× the ground, so its slow penalty has to scale with the step, and the old
+flat surcharge undercharged every longer move.
+
+**The mining time in a folded break is a *stance* price, not just a block price.** Vanilla
+divides mining speed by 5 when the digger's eyes are submerged (without Aqua Affinity) and by
+5 again, independently, when it isn't standing on the ground — so a floating, submerged dig
+really takes **25×** as long. The planner charges exactly that, scaling the mining-time term
+(never the flat `mining.breakBaseCost` surcharge) by the stance the node is in. The submerged
+half tests the **head** cell only, because vanilla tests the eye, which sits ~1.62 blocks up:
+feet-dry, head-wet still mines at 5×. Before this the planner priced every break at the
+dry-grounded rate while the executor paid the real one, which is how routes came to include
+digs that took twenty times their quoted price.
 
 **Diagonal** — the corner-cutting variant at √2 distance (6.552 ticks), with corner
 clearance checks so the bot's 0.6-wide hitbox never clips a fence post mid-cut. Folds
@@ -87,12 +107,28 @@ rise in (9, 20] sixteenths (the ascend window; the diagonal *small*-rise one-up 
 nobody — a documented hole) and sweeps both corner columns three rows high for the jump arc;
 DiagonalDescend keeps the flat corner sweep and adds the one-block drop.
 
+DiagonalAscend's sweep is also **arc-gated, not merely clearance-gated**: because this is a
+jump, no swept cell — nor the landing feet cell — may hold a climbable. Vanilla arrests
+airborne feet the instant they enter one, and the drive's held jump then converts that arrest
+into a *climb*: a vine in the landing cell rode the bot up to the top of the curtain and left
+it hovering there, never grounded, so the move's own envelope never got a chance to judge it.
+A vined diagonal is composed instead from vetted pieces — walk in, climb up, walk out — which
+is what the planner emits anyway wherever the cells offer it.
+
 **Ascend / Descend** — the cardinal ±1-level steps, each priced as one walk step. Ascend may
 place a step block to climb where none exists; Descend may dig one out. Ascend also
 carries the **same-level jump arm**: a lip between two floors at the *same* block
 level that is too tall for the auto-step but within one jump's 1.25-block gain
 (10..20 sixteenths — climbing out of a flush-sunk hatch pocket, or a carpet-lip
 pocket) is emitted as a jump, priced like the +1 step.
+
+Ascend — like every other jump-based move — refuses to launch at all unless the bot has
+**solid footing**: a full-faced standable floor whose own feet cell is not climbable. Vanilla
+truncates a jump started with the feet inside a climbable to the slow 0.2 climb rather than the
+real 0.42 impulse, so an Ascend emitted from a hang is an edge its own executor cannot perform.
+This one gate is doing a lot of load-bearing work later on: it is why nothing jumps off a
+ladder plate, and (as the [Swimming](#swimming) section explains) it is also why leaving the
+water upright needed a move of its own.
 
 **Trapdoors** ride the door machinery: a hand-toggleable trapdoor blocking a crossing
 folds a cheap **open/close SET** (6 ticks, same as a door toggle, gated by
@@ -119,9 +155,13 @@ the same column. Costs 4.633 plus the placement charge — at the default
 `placement.placeBaseCost = 6.0`, about **10.6 ticks per block of height**. Long climbs
 are collapsed by the [macro-movement layer](Optimizations/07_cuboid_macro_movements.md)
 into a single multi-block candidate. At execution time Pillar runs as a **phase plan**
-(jump → place under yourself → land), with every phase's requirements re-checked
+(settle → jump → place under yourself → land), with every phase's requirements re-checked
 against the live world each tick — if the footing never took and the bot fell back
-down, the phase cursor resets and it re-attempts.
+down, the phase cursor resets and it re-attempts. The leading *settle* phase centres the
+bot on its own column and gates the jump on where it will come to **rest**, not on where
+it currently is; in water that gate used to be vacuous — a floating bot reads as "at rest"
+unconditionally — so a flooded pillar took off with no precondition checked at all, and it
+now rides the same disturbance-aware column hold as everywhere else.
 
 **MineDown** — dig the block underfoot and drop one. One break per level of descent,
 versus the ~3 breaks per level a dug diagonal staircase needs — which is why the bot
@@ -209,6 +249,25 @@ every dimension.
 Clutches are planned, not reflexive: the bot clutches a drop *it chose to take*. Being
 shoved off a ledge by a creeper is not yet something it saves itself from.
 
+**Farmland is never a landing.** Some floors *change* when something lands on them: farmland
+tramples back to plain dirt (at a probability of `fallDistance − 0.5`), and a turtle egg breaks.
+That is a genuinely hard problem for a planner, because the mutation is **probabilistic** — no
+single plan can be right for both outcomes. It was convicted on a village farm, where a
+diagonal jump landed dead-centre on farmland, the block turned to dirt under the planned stand
+and pushed the bot up a sixteenth of a block, and that one-sixteenth flipped the foot cell out
+of both the landing check and the move's own envelope: a permanent stall on a perfect jump.
+
+So the rule is to refuse it at the planner rather than tolerate it at the acceptance. Every
+movement whose landing arrives carrying fall distance — Fall, WalkOff, MineDown, Parkour,
+DiagonalParkour and DiagonalDescend — declines to *target* a trample-unsafe floor. A refused
+floor still ends the fall column (you can't drop through farmland); it just isn't offered as
+somewhere to stand. Walking, standing, farm work and jump take-offs are all untouched, and
+rising parkour landings are exempt by vanilla's own arithmetic — a rising jump arrives with
+about 0.25 of fall distance, well under the 0.5 threshold, which is the same math that exempts
+Ascend and DiagonalAscend entirely. This is also the *only* farm protection there is:
+protected-block lists can express "don't mine this", but they cannot express "don't trample
+this". The lever is `pathing.allowTrampleLandings`, **off** by default.
+
 **Fall can be switched off entirely**, and one order does: [`/bot roam`](commands.md). An
 exploring bot that wanders off a cliff or the rim of a floating island is a bot you have to
 go dig out of a hole, so while roaming the planner emits no Fall candidate at all. This is a
@@ -230,9 +289,11 @@ jump can legally cross, and WalkOff quietly covers the rest.
 ## Climbing
 
 **Climb** — move up or down an existing ladder, vine, or scaffolding column, plus a
-sideways "grab" step into an open-air column — priced as a *sneak-speed* step
+sideways **lateral grab** into an open-air column — priced as a *sneak-speed* step
 (4.633 ÷ 0.3 ≈ **15.4 ticks**, since edging out to grab a ladder over a drop is done
-carefully), and only offered where plain walking can't already reach the spot. Ascent is
+carefully), and only offered where plain walking can't already reach the spot. (Don't
+confuse that lateral grab with the **jump-grab** below, a different rung at a different
+price.) Ascent is
 20 ÷ 2.35 ≈ **8.51 ticks/block** (vanilla's +0.2/tick climb velocity); descent is
 20 ÷ 3.0 ≈ **6.67** (the −0.15/tick fall clamp — you just hold on). Edit-free by
 design: Climb never places ladders, and mining one *out of the way* belongs to the
@@ -255,15 +316,34 @@ Three more edges connect what a player does around climbables without thinking:
   bot sneaks — sneaking removes the deck's stand-on shape and it descends inside; on a
   ladder it walks off the 3/16 plate toward the cell centre and the climbable arrest
   catches it.
-- **Exit-top** — from inside a scaffold column, climb out the top and stand on the
-  deck (the climb-out pop clears the top face by ~0.15 and the deck catches the
-  landing). Ladder plates are deliberately excluded — a 3/16 strip is not a landing
-  the planner can promise.
+- **Exit-top** — rise out of the column's top cell, so the node you land on has the
+  climbable itself as its floor. All three top kinds are admitted, and only the
+  follower's stance-hold differs between them: a **scaffold deck** catches the
+  climb-out pop (~0.15 above the top face) and the bot genuinely stands; a **vine
+  curtain** has nothing to stand on, so the stance is held by jump, and an ordinary
+  Traverse steps off it onto any adjacent full-topped block at the same height; a
+  **ladder plate** is a real, if awkward, 3/16 stance. The plate used to be excluded,
+  and that was aimed at the wrong hazard — what must never be planned is a *jump* off
+  a ladder plate, which is already refused twice over by the takeoff gate. Narrow tops
+  keep their real jobs (refusing takeoffs and precision landings); they were never a
+  reason you can't *be* somewhere.
 
 One scaffolding footnote: the *sideways* grab into a scaffold column is refused. The
 lateral hold is a sneak, and scaffolding is the one climbable vanilla exempts from the
 sneak-hold — a sneaking bot sinks while crossing. Scaffold columns are entered from
 above (sink-in) or below (climb up inside), which is how they're built to be used.
+
+**A trapdoor over a ladder is a ladder.** Vanilla holds an entity on a rung whenever its feet
+sit in an **open trapdoor** whose facing matches a **ladder in the cell directly below** — the
+`trapdoorUsableAsLadder` rule, the thing that makes a flush hatch over a mineshaft work at all.
+Orebit models it exactly, and the payoff is three connections a hatch-capped shaft otherwise
+doesn't have. A climb *continues* straight through an open mouth as if it were another rung. A
+**closed** mouth that the bot may toggle is opened mid-climb by folding the same 6-tick SET the
+walking moves use, so the column plans through a shut hatch instead of stopping under it. And
+**top-entry** — the only way in from the rim of a flush shaft — steps sideways off real footing
+into an adjacent mouth and sinks one cell onto the ladder, priced at a walk step plus a sink-in
+(4.633 + 8.67 ≈ **13.3 ticks**). Iron mouths are never hand-toggled, so a shaft capped with one
+is simply not entered this way.
 
 ## Gap jumps
 
@@ -281,7 +361,7 @@ The **base envelope** — a full-block takeoff, normal floor, no slow block in t
 |:---|:---|
 | flat (same level) | 1–3 |
 | rising (+1) | 1–**2** |
-| falling (−1 / −2 / −3) | to 4 / 4 / 4 |
+| falling (−1 / −2 / −3) | to **3** / 4 / 4 |
 | diagonal (same level) | 1–**2** |
 
 The edges are physics, not taste. **Rising caps at 2** and there is **no flat 4-gap** and
@@ -290,16 +370,32 @@ simply don't cover them. (These three were the bug in the old hardcoded envelope
 offered rising-3, flat-4 and diagonal-3, jumps the bot then *attempted and fell short
 of*.) Drops deeper than −3 aren't parkour at all — [Fall](#falling) owns deep descents.
 
+**The table bakes in the run-up the follower can actually guarantee — half a block.** It used
+to assume *terminal* sprint speed, which is to say a run-up long enough to reach it, and nothing
+ever delivered that: the planner's contract is centre-to-centre, so a jump chained after a Fall,
+a Descend or a Traverse starts its run-up from the middle of its own cell. A bottom stair gives
+the same bound from the other direction — the bot may sit as far back as 0.30 (any further and
+its 0.6-wide box overhangs a neighbour that might be lava) and must launch by 0.80, which is
+again 0.50 of run-up. Baking the honest number costs almost nothing, because Minecraft's ground
+acceleration is steep and the jump tick is dominated by the sprint boost: half a block from a
+standstill reaches only 83.7% of terminal ground speed but **94.8%** of terminal jump-tick
+speed. Exactly one base admission changes — the **falling 1-gap drops from 4 to 3** — and what
+it buys is an envelope the follower can realise from a standing start rather than one that
+assumed a straightaway the geometry never provides.
+
 **The envelope tightens with the takeoff conditions.** A lower takeoff surface folds into
 an effective Δy that shrinks every reach; a slow floor or a slow body cell only ever
 *reduces* reach, never fabricates it:
 
 | Takeoff condition | flat | rising | falling −1/−2/−3 | diagonal |
 |:---|:--:|:--:|:--:|:--:|
-| full block, normal floor (base) | 3 | 2 | 4 / 4 / 4 | 2 |
-| bottom slab (surface +0.5) | 2 | 0 | 3 / 4 / 4 | 2 |
+| full block, normal floor (base) | 3 | 2 | 3 / 4 / 4 | 2 |
+| bottom slab (surface +0.5) | 2 | 0 | 3 / 4 / 4 | 1 |
 | soul sand (speed factor 0.4) | 2 | 1 | 2 / 2 / 3 | 1 |
-| sweet-berry body cell | 2 | 0 | 2 / 3 / 3 | 1 |
+| sweet-berry body cell | 2 | 0 | 2 / 2 / 3 | 1 |
+
+(These four rows are pinned by test, so a physics-constant edit that shifts what the planner
+offers fails loudly instead of quietly changing the bot's repertoire.)
 
 Honey floors (reduced jump) and cobweb body cells (killed take-off velocity) never reach
 the table — they are refused before the scan. So is anything climbable, on both ends of
@@ -312,15 +408,26 @@ Cost = one run-up step (4.633) + airtime (8 / 11 / 14 / 16 ticks for gaps 1/2/3/
 3-tick commit penalty — flat totals **15.6 / 18.6 / 21.6** — always at least the
 4.633-per-block ruler, so a jump never beats safe walking unless it actually saves
 distance. A rising landing is 2 ticks *cheaper* (the higher floor intercepts the arc
-early); a falling one adds 2/3/5 ticks by drop depth, plus fall damage pricing past the
-safe window. When no straight landing exists, an **offset tier** probes flat landings
+early); a falling one adds 2/3/5 ticks by drop depth, plus fall damage.
+
+That damage term is priced **from the apex, not from the takeoff floor** — vanilla accumulates
+fall distance from the highest point the feet reached, so a jump that drops *d* cells really
+falls $d + 1.2522$ blocks (the sprint-jump apex). Charging the bare drop instead made the term
+unreachable, since a parkour drop never exceeds 3 and the safe distance *is* 3 — every falling
+jump priced as free. With the apex included, a 3-cell falling jump is a 4.25-block fall and
+costs what it actually costs.
+
+When no straight landing exists, an **offset tier** probes flat landings
 one cell off the cardinal line — a (2, ±1) landing is √5 ≈ 2.24 blocks of reach and a
 (3, ±1) is √10 ≈ 3.16, both inside the 4-block flat reach. Parkour is **edit-free by
 rule** (you can't mine or place mid-flight — a gap that would need it simply isn't a
-candidate) and executes as a four-phase plan: run-up → take-off (triggered ~0.35 blocks
-past the takeoff cell's centre — jumping as late as the block still supports) →
+candidate) and executes as a five-phase plan: **align** → run-up → take-off (triggered ~0.35
+blocks past the takeoff cell's centre — jumping as late as the block still supports) →
 airborne → land, with a balk guard that resets the attempt if the jump never left the
-ground.
+ground. The align phase straightens the launch *before* any along-axis speed is built: a jump
+committed with cross-axis momentum pays for it in the air, where there is nothing left to
+steer with. It is self-gating — a bot already square with its axis passes on the first check
+and pays nothing — so the common jump is unchanged.
 
 **DiagonalParkour** — the same idea along a diagonal, mirroring how Diagonal
 accompanies Traverse. A diagonal gap of *g* cells spans g·√2 blocks of air. Its cap is
@@ -330,14 +437,18 @@ sprint-jump reach, while the 3-gap's 4.24-block span exceeds it and is **no long
 offered** (the old hardcoded cap of 3 was the corner-cut the bot fell on when routing a
 90° turn). Airtime interpolates the cardinal table at the diagonal displacement — ≈ 10.5
 / 14.5 ticks — on top of a diagonal run-up step (6.552) and the shared commit penalty:
-**≈ 20.1 / 24.1 total**. Every cell-to-cell transition additionally sweeps both corner
-columns, one row taller than walking Diagonal checks, because the jump arc carries the
-hitbox higher.
+**≈ 20.1 / 24.1 total**. It runs the same five-phase plan, align included. Every cell-to-cell
+transition additionally sweeps both corner columns over the full jump body — **two rows taller
+than walking Diagonal checks** — because the sweep happens mid-arc, with the feet as high as
++1.25 and the head poking five hundredths into the fourth row at the apex.
 
 ## Swimming
 
-Fluid is a **medium**, not a pose. Everything a bot does in fluid *upright* lives on one
-move (**Swim**); the prone sprint-swim family is fast lateral travel and nothing else.
+Fluid is a **medium**, not a pose. Travelling in fluid *upright* lives on one move
+(**Swim**), which owns all six directions; the prone sprint-swim family is fast lateral
+travel and nothing else. Only the two bank exits — prone **Surface** and upright
+**ExitWater** — sit outside that split, because leaving the medium is a different act
+from moving inside it.
 
 **Swim** — the upright paddle, and the move that un-walls fluid: without it every river
 is a wall to be bridged. It is **six-directional** — the four cardinals plus a straight
@@ -384,15 +495,68 @@ the surface). **End** stands back up **in place**, and needs only two non-solid 
 to grow into — it does *not* need open air overhead, which is what lets a submerged bot
 stand up mid-water and take the upright rise. **Surface** is the remaining exit for a bot
 that *can't* stand where it is — prone in a 1-tall submerged tunnel — and crawls one cell
-sideways onto a standable bank, coming upright as it emerges. Together they close the
+sideways onto a standable bank, coming upright as it emerges. (Surface is prone and flat;
+the *upright* bank exit is **ExitWater**, below.) Together they close the
 cycle the whole model turns on: sprint-swim across → stand up underwater → rise or sink
 upright → go prone again → resume sprint-swimming.
+
+**ExitWater** — climbing out of the water onto a bank one block up, *upright*. This is the
+counterpart to Surface's prone crawl-out, and the two divide the exits cleanly: Surface is
+prone and flat (it crawls sideways onto a bank at the same level), so an upright swimmer had
+no Surface edge at all. For a while nothing owned the shape — a gate added to Ascend in
+August 2026 correctly refused any jump launched from a *climbable* stance (a hanging entity
+cannot jump), but "no solid footing" is broader than "hanging": it also excludes **afloat**,
+and water was collateral damage. From that point a bot could swim into a pool and never leave
+it. Restoring the Ascend edge would have been the wrong fix for the same reason the gate
+exists — water damps a jump exactly as a climbable does, and Ascend's executor drives a *tap*
+jump — so this is its own class with a **hold**-jump executor.
+
+Cost is **15.02 ticks**, and both halves are the swim rulers rather than new numbers: the bot
+rides 0.2 blocks inside its feet cell, so it must gain the remaining **0.8 blocks at the
+7.41-ticks/block rise rate** (≈ 5.93) and then pay **one surface stroke (9.09)** for the step
+across, because it is still in the fluid as it crosses the lip.
+
+**The shallow-and-afloat corner is refused**, and the reason is a nice illustration of why a
+"is this cell water?" test is not the same question as "can the bot do anything here?".
+Vanilla routes a held jump on a fluid-height threshold of 0.4, and a flowing fluid's own height
+is $\text{amount}/9$:
+
+$$ \text{height} > 0.4 \;\rightarrow\; \text{swim rise } (+0.04/\text{tick, no footing needed}) $$
+$$ \text{height} \le 0.4 \;\wedge\; \text{on ground} \;\rightarrow\; \text{the ordinary } 0.42 \text{ jump} $$
+
+Since $4/9 = 0.444$ clears the threshold and $3/9 = 0.333$ does not, **amount 4** is the first
+depth that floats a jump. So the move asks for *either* four-ninths of water at the feet *or*
+solid footing — a disjunction, because either half rescues it. Only the corner where **both**
+fail is refused, and that corner is genuinely inescapable: too shallow for the swim rise, and
+not grounded, so the ground jump cannot fire either. Owner-measured in a one-deep stream with
+the floor dug out from under it, the bot was trapped permanently; at amount 3 it escaped only
+intermittently, on lucky timing, which is exactly the coin flip the planner refuses to plan.
+A real fluid column is amount 8 (or has water above it, which forces its height to a full 1.0),
+so nothing this move ever legitimately handled has changed.
+
+Execution is two phases. **Rise** faces the bank, holds jump — holding, not tapping, since a
+single impulse is damped away in fluid — and station-keeps on the *destination* column while
+the hold does the climbing. Driving forward is not a stall here but the opposite: pressing into
+the bank is vanilla's own launch mechanism (a horizontal collision while swimming upward
+converts to a 0.3 vertical kick, 7.5× the 0.04 trickle), and anchoring rather than merely
+pressing is what answers a *cross* current instead of ignoring it. **Cross** then releases and
+drives onto the bank normally.
 
 **Ride bubble column** — an upward bubble column is a free elevator, and the planner
 treats it as one: step in, let the column push (~0.7 blocks *per tick* — several times
 faster than any climb), step out at the top. Priced at a flat 4 ticks for the step-in
 and step-out plus ≈ **1.43 ticks per block of lift**, it handily beats ladders and
 pillaring wherever one exists.
+
+One thing a column costs that a ladder doesn't: if it reaches the **surface**, it doesn't
+deposit you at the top, it *launches* you. Measured on open-sky columns, the feet apex is about
+3.5 blocks above the top bubble and the bot's 1.8-tall box sweeps up into the cell five above
+it, so **six** cells above the column (one of margin for exit-speed variance) are scanned and
+priced as hazards the rider will be thrown through —
+which is what stops the planner riding a column straight up into a lava blanket. It is
+deliberately an *empirical* bound rather than a closed form: modelling the launch parabola
+inside the planner is exactly the thing [Fall](#falling) is forbidden from doing, so the
+follower makes reality match a documented envelope instead.
 
 **Lava is the same vocabulary, at a different price.** There is no lava-only movement:
 every upright Swim rung works in lava exactly as it does in water, and the *cost* does
@@ -409,6 +573,53 @@ rather than ours: Minecraft's swimming pose can only be entered or held in *wate
 sprint-swim and its diagonal set gate on water — in lava the upright rungs are the whole
 vocabulary.
 
+## Knowing when a movement has failed
+
+Most of the movements above also carry a **validity envelope** — a predicate over the bot's live
+pose and the cells the plan already knows about, answering one question: *is the bot still
+somewhere this plan has an answer for?* When it trips, the runner reports the move FAILED
+instead of driving it another tick, and the follower drops the plan and replans from wherever
+the bot actually is. Eleven of the twenty-one declare one today — the ground steps, the
+diagonals, Pillar, both parkours, Climb and ExitWater; a move that declares none behaves
+exactly as it always did, so the envelope is something a movement opts into as its failure
+modes are understood.
+
+The envelope exists because the alternative is a silent, permanent stall. A move's completion
+test fires on a specific state — grounded on *that* cell, settled at *that* height. If the bot
+ends up somewhere the plan never modelled, that test can never fire, and neither can the
+"re-attempt from the start" guard, so the move drives forever at a target it will never reach.
+The envelope is what turns that into a diagnosable failure. Note what it is *not*: it is not a
+timer, and it is not a motion signature. Nothing counts ticks and nothing watches for "the bot
+looks stuck". The envelope is derived entirely from state, which is why it can say *why* it
+tripped.
+
+Getting the bounds right is subtler than it sounds, and the recurring mistake has a name here:
+**cell-quantised length bugs** — writing a bound in whole cells when the physics is continuous.
+Two flavours have each been caught more than once:
+
+- **A bound that is too tight above.** Two dirt-path cells (top face at 15/16) with full grass
+  blocks at the corners: mid-step the bot's box straddles the corner and rests on it, one
+  sixteenth of a block higher — and a whole-cell test reads that one sixteenth as "lifted off
+  the step". Village paths make the shape common. The fix is a continuous bound, and it needs
+  no world read: a corner clear enough for the crossing can carry a floor at most a full block
+  tall, so the highest legitimate rest is exactly one block above the step's band.
+- **A bound that is too tight below — but only in water.** Descend used to pin the *start*
+  column to the exact standing height while giving only the destination a band. On land that is
+  free: the floor is solid so the bot cannot get underneath it, and the drop itself is airborne,
+  which the envelope exempts. Afloat, both halves fail. There is no floor to hold the bot, and
+  no airborne exemption either, because being in water keeps the envelope live every tick —
+  while the wet drive is servoing depth toward the *destination* cell, so the bot legitimately
+  sinks inside its own column as it paddles across. It loses that race every time: sinking runs
+  to about 0.225 blocks/tick against a swim of 0.04. Measured on a long run, the feet crossed
+  the cell plane in four ticks while the bot was still half a block short of the column
+  boundary. The fix is the two-sided band, applied to Descend and then to DiagonalDescend, which
+  had inherited the defect by copy.
+
+DiagonalAscend deliberately needs no equivalent, and the reason is worth stating because it is
+the general principle: it refuses a non-solid take-off outright, so an afloat start cannot arise
+there in the first place. An envelope only has to be as wide as the states the move's own gates
+can actually produce.
+
 ## What the config changes
 
 | Key | Movements affected |
@@ -419,6 +630,8 @@ vocabulary.
 | `mining.canMine` | MineDown and every folded break |
 | `mining.maxHardness` | which blocks the folded breaks may touch |
 | `mining.breakBaseCost` | reluctance surcharge on every folded break |
+| `doors.toggle` | whether doors, trapdoors and fence gates are opened (6 ticks) rather than mined or routed around |
+| `pathing.allowTrampleLandings` | whether a ballistic landing may target farmland or a turtle egg (off by default) |
 | `survival.takesDamage` + `pathing.costPerHitpoint` | Fall/Parkour damage pricing, hazard pass-through |
 
 See [Configuring Orebit](configuration.md) for the full reference, and
