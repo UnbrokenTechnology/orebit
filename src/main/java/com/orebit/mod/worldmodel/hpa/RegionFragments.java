@@ -133,7 +133,9 @@ public final class RegionFragments {
      * {@code 0} to honestly mean "zero kept fragments" (occupiability-stripped / coarse no-passable-item
      * mass, {@code collapsed == false}). In RAM a collapsed record still carries {@code fragmentCount == 0};
      * only {@code CostCodec.packRegion}/{@code unpackRegion} speak the sentinel. Modeled on the depth-nibble
-     * precedent (0..14 exact, 15 = "more than 14").
+     * precedent — which this comment used to state wrongly as "0..14 exact, 15 = more than 14". The real
+     * nibble ({@code TraversalGrid}) is <b>0..13 exact, 14 = saturated/proven-none, 15 = UNKNOWN/no-claim</b>;
+     * the borrowed idea is only "reserve a top codepoint so 0 keeps its honest meaning".
      */
     public static final int FRAGMENT_COUNT_COLLAPSED = 63;
 

@@ -34,9 +34,23 @@ import com.orebit.mod.worldmodel.navblock.NavBlock;
  *       launches from climbable stances), a grounded jump lifts the feet across ONE air cell into a
  *       climbable overhead ("jump to reach the bottom of a vine or ladder"). Feet+2 is never reachable
  *       (jump apex 1.25).
- *   <li><b>Exit-top (§3.4)</b> — from a hang whose own feet cell is a FULL-faced standable climbable (the
- *       scaffold deck; a ladder's NARROW_TOP plate is excluded — the 3/16 stance is unplannable), climb
- *       out of the column's top and stand on it.
+ *   <li><b>Exit-top (§3.4)</b> — from a hang, climb out of the column's top and stand on it. All three top
+ *       kinds are admitted: a FULL standable top (scaffold deck), a NON-standable top (a vine curtain, held
+ *       by the jump-stance hold), and a <b>NARROW standable top — a ladder's 3/16 plate, which IS
+ *       plannable.</b> (This bullet claimed the opposite until 2026-09-01; the emission at
+ *       {@code accept(x, y+1, z, EXIT_TOP_COST)} has no such gate, and the inline comment there cites the
+ *       owner ruling of 2026-08-01 admitting it. The stale header had already propagated into the public
+ *       {@code docs/movements.md}.)
+ *
+ *       <p><b>NARROW_TOP has nothing to do with exit-top.</b> It restricts LEAVING a stance and LANDING on
+ *       one, never STANDING in one. Its real jobs are the jump-TAKEOFF refusal inside
+ *       {@link MovementContext#solidFooting}, the precision-LANDING refusal in {@link Parkour} /
+ *       {@link DiagonalParkour}, {@link Traverse}'s step-assist gate — and, the one most easily mistaken
+ *       for this bullet, <b>the FALL-target refusal</b>: a climbable can genuinely arrest a fall (players
+ *       ride a ladder down a long shaft routinely), but only if the body ends up IN the column. Landing on
+ *       the 3-pixel plate at its top is an ordinary hard landing and takes full fall damage — lethal from
+ *       height — so a ladder plate is never emitted as a safe fall edge. <b>Vines are, and deliberately:</b>
+ *       they are empty-shape, so there is no narrow top to miss and the whole column arrests.
  *   <li><b>Sink-in (§3.5)</b> — from standing ATOP a solid climbable (ladder plate / scaffold deck),
  *       enter the column below. The reverse of exit-top; kills the atop-ladder-plate dead end.
  *   <li><b>Dismount (§3.7)</b> — the mirror of grab: from a HANG, ease sideways OUT of the column onto

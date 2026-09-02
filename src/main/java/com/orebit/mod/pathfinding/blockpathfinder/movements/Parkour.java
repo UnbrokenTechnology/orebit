@@ -90,18 +90,26 @@ import com.orebit.mod.worldmodel.navblock.NavBlock;
  * cells never reach the table — the {@code reducesJump}/{@code noJumpFromBody} gates above refuse them.
  *
  * <p><b>The BASE row</b> (full block, normal floor, no slow body — {@code MAX_GAP[16][0][0]}): flat 1–3,
- * rising 1–2, falling drops −1..−3 gaps to 4, diagonal (in {@link DiagonalParkour}) 1–2. This is the fix
+ * rising 1–2, falling drops −1/−2/−3 to 3/4/4, diagonal (in {@link DiagonalParkour}) 1–2. This is the fix
  * for the old hardcoded envelope, which OVER-offered rising-3, flat-4 and diagonal-3 — jumps the physics
  * cannot make (the bot attempted and fell). The derived cap of 2 for rising / diagonal, and the absence
  * of any flat-4 row, come straight from the reach budget vs the {@link ParkourEnvelope#MAX_CLEARED_AIR}
  * policy cap.
  *
+ * <p><b>THIS TABLE IS GENERATED, NOT AUTHORED — {@link ParkourEnvelope} computes it at class-load and
+ * {@code ParkourEnvelopeTest} pins it. Re-read the test before trusting anything below.</b> The rows here
+ * went stale once already: they were written under the terminal-speed fiction and never re-baked when
+ * {@link ParkourEnvelope#RUNUP_BLOCKS} became {@code 0.5} (2026-08-14), so they over-stated three cells
+ * for a year — and the public {@code docs/movements.md} had copied the stale numbers straight out of this
+ * comment. The half-block run-up costs exactly three admissions, all owner-accepted: base fall−1 4→3,
+ * slab diag 2→1, berry fall−2 3→2. Values below are the post-re-bake truth (corrected 2026-09-01).
+ *
  * <pre>
  *   condition (startTopY / gsf / occ)   flat  rise  fall−1/−2/−3  diag   why tighter
- *   full 16 / normal / none  (BASE)      3     2     4 /4 /4       2      the reference envelope
- *   slab  8 / normal / none              2     0     3 /4 /4       2      +0.5 effΔy eats the flat/rise reach
+ *   full 16 / normal / none  (BASE)      3     2     3 /4 /4       2      the reference envelope
+ *   slab  8 / normal / none              2     0     3 /4 /4       1      +0.5 effΔy eats the flat/rise reach
  *   full 16 / soul   / none              2     1     2 /2 /3       1      0.4 speed factor cuts the H budget
- *   full 16 / normal / berry             2     0     2 /3 /3       1      berry stuck-mult scales the whole arc
+ *   full 16 / normal / berry             2     0     2 /2 /3       1      berry stuck-mult scales the whole arc
  * </pre>
  *
  * <p>Physics recap (full derivation in {@link ParkourEnvelope}): vanilla jump {@code vy₀ = 0.42}, per-tick

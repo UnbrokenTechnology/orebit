@@ -37,12 +37,12 @@ import net.minecraft.server.level.ServerLevel;
  * The two-tier <b>sliding-window driver</b> (PRD §6.3–6.5, §7.1, §10 Phase 3; HPA-IMPLEMENTATION.md §9,
  * "3h"). Unifies the coarse region {@link RegionPathPlan skeleton} with the per-window block plans the
  * follower actually walks, so a multi-thousand-block goal that flat block-A* would flood/refuse becomes a
- * sequence of short (~3-region, ~48-block) block searches.
+ * sequence of short ({@link #WINDOW}-region, ~64-block) block searches.
  *
  * <h2>Ratified design — sliding window over a region skeleton (NOT portals, NOT staged region transitions)</h2>
  * On construction we plan the coarse skeleton once via {@link RegionPathfinder#plan}. We then keep a
  * <b>window</b> of {@link #WINDOW} consecutive skeleton regions and run the block tier toward a target only
- * ~3 regions ahead — far enough that each block search is short, near enough that it stays inside loaded
+ * {@link #WINDOW} regions ahead — far enough that each block search is short, near enough that it stays inside loaded
  * terrain. There are <b>no entrances and no portals</b> (PRD §6.5): the block target is either the real
  * {@code goalFloor} (when the goal's region is already in the window) or the window's far region center
  * projected down to a standable floor column — any traversable arrival is acceptable. The existing
@@ -69,7 +69,7 @@ import net.minecraft.server.level.ServerLevel;
  * current block plan before reaching the window target (handled by the same commit/advance logic on the next
  * move). {@link #replanBlock} runs {@link BlockPathfinder#findPath} over a <b>fresh full</b>
  * {@code new NavGridView(level)} — not a bounded view, because the window already bounds the search by
- * keeping the target only ~3 regions away.
+ * keeping the target only {@link #WINDOW} regions away.
  *
  * <h2>Fragment model (HPA-FRAGMENTS.md §6, §S4)</h2>
  * The region tier is the connectivity-aware <b>fragment</b> model: the skeleton's steps are
@@ -88,7 +88,7 @@ import net.minecraft.server.level.ServerLevel;
  *
  * <h2>House style (HPA-IMPLEMENTATION.md §14)</h2>
  * Allocation-light: the wiggle scan reads the live {@link BlockPathPlan}'s waypoints in place (≤ a window of
- * ~48 cells, no copy, no boxing), region mapping is pure {@link RegionAddress} integer math, and the per-tick
+ * ~64 cells, no copy, no boxing), region mapping is pure {@link RegionAddress} integer math, and the per-tick
  * fast path (no commit) does only a region-coord compare. A new {@link NavGridView} + a {@link BlockPathPlan}
  * are allocated per <i>replan</i> (an infrequent, already-heavy event — the block search itself is the
  * allocation-free hot path), not per tick.
@@ -370,8 +370,13 @@ public final class PathPlan {
     /**
      * The current window's block target + corridor (set by {@link #replanBlock}), exposed via
      * {@link #currentWindowTarget()} / {@link #currentCorridor()} so {@code /bot trace} can re-run the SAME
-     * windowed block search the driver runs — with the real HPA*-derived corridor, and thus cuboids,
-     * macro-ops, and the goal premium, all active (a raw cornerless trace disables that whole layer).
+     * windowed block search the driver runs — and thus with cuboids, macro-ops, and the goal premium all
+     * active (a raw whole-path trace disables that whole layer).
+     *
+     * <p><b>"Corridor" is a legacy name.</b> This bound no longer CONFINES the search: {@link #replanBlock}
+     * sets it to {@link #cuboidCapBox}, the box that caps macro-cuboid GROWTH, and the block-A* itself
+     * searches the full grid toward the window target. Read it as "the cuboid cap this window ran with",
+     * not as a wall the search could not cross.
      */
     private BlockPos windowTargetPos;
     /** The skeleton step {@link #windowTargetPos} corresponds to — used to COMMIT the window the moment the bot
@@ -1447,7 +1452,7 @@ public final class PathPlan {
         final BlockPos target = choice.pos;
         this.windowTargetStep = choice.step;
         this.windowTargetKind = choice.kind;
-        // No corridor envelope: the block-A* searches the full grid toward the near (~3-region) window target,
+        // No corridor envelope: the block-A* searches the full grid toward the near (WINDOW-region) window target,
         // so it can take the REAL route even when that wanders a few regions off the coarse skeleton (the
         // skeleton is a hint, not a cage — the old corridor's job, capping the pillar flood, is now done by the
         // cuboid/forced-cost/macro layer). A cuboid GROWTH cap (not a confinement) keeps a flat world from
@@ -1582,8 +1587,12 @@ public final class PathPlan {
      *   <li>{@code null} with ≤1 expansion → BLOCKED + {@link #startDead} — the search died AT the start
      *       (the bot's own feet/head cells emit no candidates: a buried bot). That proves nothing about
      *       any skeleton hop, so it must NEVER feed the repair blacklist (doing so was an unbounded
-     *       repair→resubmit→fail churn at planner speed — the s52b log-flood); the follower self-rescues
-     *       instead (dig out, {@code BotNavigator.selfRescue}).</li>
+     *       repair→resubmit→fail churn at planner speed — the s52b log-flood). <b>No escape is attempted.</b>
+     *       {@link com.orebit.mod.BotNavigator} calls {@code reportStartDead()} once and HOLDS — the bot
+     *       reports exactly what its own cells contain and stops, so each entombment class is designed from
+     *       that data rather than guessed at (owner ruling, s52b lava incident: assumption-driven rescue
+     *       subroutines are the bandaid class this codebase removes — see the CLAUDE.md CRITICAL
+     *       INSTRUCTIONS banner and the no-recovery rule).</li>
      * </ul>
      */
     private PathStatus resultStatus(BlockPathPlan plan, int expansions, boolean partial, boolean budgetHit,

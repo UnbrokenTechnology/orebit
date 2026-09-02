@@ -6,8 +6,10 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * The <b>clutch</b> vocabulary: the five blocks a bot can PLACE INTO ITS OWN LANDING CELL, mid-drop, to
  * survive a fall {@link com.orebit.mod.pathfinding.blockpathfinder.movements.Fall} would otherwise refuse
- * (MOVEMENT-DESIGN.md §2, the deep-drop branch) — of which <b>four are currently offered</b>; {@link #BED}
- * is modelled in full but withheld from {@link #PREFERENCE}, see below. This class is the single authority
+ * (MOVEMENT-DESIGN.md §2, the deep-drop branch) — of which <b>three are currently offered</b>
+ * ({@link #PREFERENCE} = {@link #HAY}, {@link #POWDER_SNOW}, {@link #WATER}). {@link #BED} and
+ * {@link #SLIME} are both modelled in full but withheld from {@link #PREFERENCE} for different reasons,
+ * each documented at that field. This class is the single authority
  * on <i>which</i> kinds exist, <i>where the bot ends up</i> after landing on each ({@link #landsOnTop}),
  * <i>how much</i> damage each leaves, and <i>what</i> each costs the follower to execute — pure
  * integer/float math and static tables over an {@code int kind}, with <b>no world access and no

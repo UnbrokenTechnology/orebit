@@ -791,7 +791,16 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
 
         // Forge the per-tick move report a real client's move packet would drive: feeds getKnownMovement() for
         // movement-based block damage (sweet berry / cactus / magma / powder snow) and applies player fall
-        // damage (doCheckFallDamage). Uses the bot's ACTUAL movement this tick. No-op pre-26.
+        // damage (doCheckFallDamage). Uses the bot's ACTUAL movement this tick.
+        //
+        // THIS SPANS THE WHOLE VERSION RANGE — it is NOT a 26+ shim (the old "No-op pre-26" note here was
+        // wrong and cost a debugging session; see the CLAUDE.md MoveReport gotcha). A player's fall damage
+        // comes from the MOVE PACKET, never from the entity path, and a clientless bot never sends one, so
+        // WITHOUT this forge the bot takes no fall damage at all on ANY version — owner-measured broken on
+        // 1.17.1 / 1.18.1 / 1.19.1. There are three overlay flavours (1.17 = the 2-arg doCheckFallDamage,
+        // 1.20 = the 4-arg form, 1.21.1 = 4-arg + setKnownMovement, inherited by 26.x), and every one of
+        // them forges. Forging is idempotent: Entity.checkFallDamage zeroes fallDistance whenever grounded
+        // and the damage is gated on > 0.
         // SKIPPED on the teleport tick: posBefore is a pre-teleport position in the OLD level, so the delta
         // would be a nonsense cross-dimension "move" and could forge lethal fall damage out of thin air.
         if (!levelChanged) {
