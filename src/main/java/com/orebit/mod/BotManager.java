@@ -253,15 +253,6 @@ public class BotManager {
         }
     }
 
-    public static void removeAllBots() {
-        for (AllyBotEntity bot : botsByOwner.values()) {
-            if (bot != null) {
-                removeBot(bot);
-            }
-        }
-        botsByOwner.clear();
-    }
-
     // The bot is a real PlayerList member (placeNewPlayer), so remove it the vanilla way —
     // this drops it from the list, broadcasts its removal, and despawns the entity. kill() +
     // discard() would despawn the entity but leave a ghost player in the list.
