@@ -116,20 +116,8 @@ public class SteerControlTest {
         @Override public double nz() { return nz; }
     }
 
-    @Test
-    void crossTrack_isPerpendicularDistanceToTheSegment() {
-        View seg = new View(0, 1, 0, 10, 1, 0); // straight along +x at y=1
-        assertEquals(0.0, SteerControl.crossTrack(new FakeBot(5, 1, 0), seg), 1e-9);
-        assertEquals(2.0, SteerControl.crossTrack(new FakeBot(5, 1, 2), seg), 1e-9);
-        // Past the segment end clamps to the endpoint, not the infinite line.
-        assertEquals(3.0, SteerControl.crossTrack(new FakeBot(13, 1, 0), seg), 1e-9);
-    }
-
-    @Test
-    void crossTrack_degenerateVerticalSegment_measuresOffsetFromTheColumn() {
-        View column = new View(3, 1, 3, 3, 5, 3);
-        assertEquals(0.5, SteerControl.crossTrack(new FakeBot(3.5, 2, 3), column), 1e-9);
-    }
+    // The two crossTrack_* tests were deleted with SteerControl.crossTrack (2026-09-01): they were its only
+    // callers, so they pinned a method no follower used rather than any shipped behaviour.
 
     @Test
     void steerTowards_onLineStraightRun_facesAheadAtFullForward() {
@@ -236,11 +224,12 @@ public class SteerControlTest {
         // never leave saturation and the servo's facing collapsed onto the raw pursuit direction.
         assertEquals(0.18, SteerControl.swimTerminal(true), 1e-9, "sprint-swim terminal");
         assertEquals(0.08, SteerControl.swimTerminal(false), 1e-9, "upright-swim terminal");
-        // gain = (1-q)/q = 1/coast. Sprint coast 9.0 (identical to blue ice), upright 4.0.
-        assertEquals(1.0 / 9.0, SteerControl.swimArriveGain(true), 1e-9, "sprint arrive gain = 1/coast");
-        assertEquals(1.0 / 4.0, SteerControl.swimArriveGain(false), 1e-9, "upright arrive gain = 1/coast");
+        // gain = (1-q) = 1/coast, coast = 1/(1-q). Sprint coast 10.0 (identical to blue ice), upright 5.0.
+        // CORRECTED 2026-09-01 from (1-q)/q over a q/(1-q) coast — see SteerControl.AIR_COAST.
+        assertEquals(1.0 / 10.0, SteerControl.swimArriveGain(true), 1e-9, "sprint arrive gain = 1/coast");
+        assertEquals(1.0 / 5.0, SteerControl.swimArriveGain(false), 1e-9, "upright arrive gain = 1/coast");
         // The ease begins exactly where a full-speed coast would just reach the anchor.
-        assertEquals(SteerControl.swimTerminal(true) * 9.0,
+        assertEquals(SteerControl.swimTerminal(true) * 10.0,
                 SteerControl.swimTerminal(true) / SteerControl.swimArriveGain(true), 1e-9,
                 "cap/gain IS the full-speed coast distance");
     }
@@ -655,13 +644,17 @@ public class SteerControlTest {
     void groundArriveGain_isDerivedFromTheSurfaceDrag() {
         View seg = new View(10.5, 69.0, 10.5, 11.5, 69.0, 10.5);
         FakeBot stone = new FakeBot(11.0, 69.0, 10.5);          // f = 0.6 (the FakeBot default)
-        assertEquals(0.8315, SteerControl.groundArriveGain(stone, seg), 1e-3,
-                "stone: q = 0.546, coast 1.20 b -> gain 0.831 (the value the retired constant hard-coded)");
+        // CORRECTED 2026-09-01: the coast is 1/(1-q), not q/(1-q), so the gain is (1-q), not (1-q)/q.
+        // These expectations were 0.8315 / 0.1213 and pinned a coast law that was short by exactly one term
+        // -- the displacement of the tick the servo is currently commanding. Measured against 658 zero-input
+        // grounded streaks in the real exec logs; see SteerControl.AIR_COAST for the derivation.
+        assertEquals(0.4540, SteerControl.groundArriveGain(stone, seg), 1e-3,
+                "stone: q = 0.546, coast 2.20 b -> gain 0.454");
 
         FakeBot ice = new FakeBot(11.0, 69.0, 10.5);
         ice.slip = 0.98;
-        assertEquals(0.1213, SteerControl.groundArriveGain(ice, seg), 1e-3,
-                "ice: q = 0.892, coast 8.24 b -> gain 0.121, a 6.9x longer ease than stone");
+        assertEquals(0.1082, SteerControl.groundArriveGain(ice, seg), 1e-3,
+                "ice: q = 0.892, coast 9.26 b -> gain 0.108, a 4.2x longer ease than stone");
 
         FakeBot blue = new FakeBot(11.0, 69.0, 10.5);
         blue.slip = 0.989;
@@ -681,13 +674,13 @@ public class SteerControlTest {
 
         FakeBot ontoIce = new FakeBot(10.5, 69.0, 10.5);        // standing on stone...
         ontoIce.withSlip(11, 68, 10, 0.98);                     // ...about to step onto ice
-        assertEquals(0.1213, SteerControl.groundArriveGain(ontoIce, seg), 1e-3,
+        assertEquals(0.1082, SteerControl.groundArriveGain(ontoIce, seg), 1e-3,
                 "the ice ahead governs while still on stone — brake EARLY, the whole point of the rule");
 
         FakeBot offIce = new FakeBot(10.5, 69.0, 10.5);         // standing ON ice...
         offIce.slip = 0.98;
         offIce.withSlip(11, 68, 10, 0.6);                       // ...stepping off onto stone
-        assertEquals(0.1213, SteerControl.groundArriveGain(offIce, seg), 1e-3,
+        assertEquals(0.1082, SteerControl.groundArriveGain(offIce, seg), 1e-3,
                 "still on ice — the surface actually under the feet still governs this tick's physics");
     }
 
@@ -699,7 +692,7 @@ public class SteerControlTest {
     void groundArriveGain_missingFloorIsOrdinaryNotHazardous() {
         View seg = new View(10.5, 69.0, 10.5, 11.5, 69.0, 10.5);
         FakeBot overVoid = new FakeBot(11.0, 69.0, 10.5);       // withSolid() never called: nothing anywhere
-        assertEquals(0.8315, SteerControl.groundArriveGain(overVoid, seg), 1e-3,
+        assertEquals(0.4540, SteerControl.groundArriveGain(overVoid, seg), 1e-3,
                 "an empty world reads ordinary friction — the gain never inspects whether a block is there");
     }
 

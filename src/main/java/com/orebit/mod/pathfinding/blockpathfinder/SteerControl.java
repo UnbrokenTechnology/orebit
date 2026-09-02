@@ -470,21 +470,38 @@ public final class SteerControl {
         final double vx = b.velX(), vz = b.velZ();
         final double speed = Math.sqrt(vx * vx + vz * vz);
         final double q = mediumDragQ(b);
-        return offset + speed * (q / (1.0 - q)) <= COLUMN_DEADBAND;
+        // Coast is 1/(1-q), NOT q/(1-q) — corrected 2026-09-01, see AIR_COAST/GROUND_COAST for the
+        // measurement. The old form under-predicted the remaining travel by 45% on stone.
+        return offset + speed * (1.0 / (1.0 - q)) <= COLUMN_DEADBAND;
     }
 
     /**
      * <b>Coast distance</b> (blocks per block/tick of speed) an un-thrusted body still travels before drag
-     * stops it, {@code q/(1−q)} for the medium's horizontal drag {@code q} — the closed form that makes
-     * {@link #arriveOnTarget} velocity-aware without a tuned gain.
+     * stops it: <b>{@code 1/(1−q)}</b> for the medium's horizontal drag {@code q} — the closed form that
+     * makes {@link #arriveOnTarget} velocity-aware without a tuned gain.
      *
-     * <p><b>Airborne</b> ({@code q = 0.91}): {@code 10.11 × v}. <b>Grounded</b> ({@code q = 0.6 × 0.91 =
-     * 0.546}): {@code 1.20 × v}. That ~8× step at the lip is the whole reason a walk-off overshoots: a
-     * {@code 0.105} b/t exit speed is a harmless {@code 0.13}-block coast while the feet are still supported
-     * and becomes a {@code 1.06}-block coast the instant they are not.
+     * <p><b>CORRECTED 2026-09-01 (owner-ruled, measured).</b> This was {@code q/(1−q)} and was short by
+     * exactly one term — the displacement of the tick the servo is currently commanding. Vanilla's order is
+     * {@code moveRelative} (add input) → {@code move} (advance position by that velocity) → multiply by
+     * friction, so position advances by the PRE-drag velocity ({@code Entity.move} runs before
+     * {@code LivingEntity}'s {@code multiply(g, …)}). A servo reads {@code velX()} BEFORE any of that — it
+     * is {@code v_t}, the very velocity about to produce this tick's move — so the remaining coast is
+     * {@code v + qv + q²v + … = v/(1−q)}, not {@code qv/(1−q)}.
+     *
+     * <p>Measured, not argued: across 658 zero-input grounded streaks the displacement matched the sum of
+     * PRE-physics velocities to a median residual of {@code −0.00000} (rms 0.002 = print rounding), while
+     * the post-physics sum was off by {@code +0.047}. 213 full stone coasts measured {@code 2.14–2.18 × v₀}
+     * against this form's 2.203 (the 1.5% shortfall is vanilla's 0.003 movement clamp truncating the tail);
+     * ice coasts likewise, 0.6800 measured vs 0.6801. Independent check: this form puts the steady-state
+     * stone walk at 4.317 m/s, vanilla's canonical figure to four digits.
+     *
+     * <p><b>Airborne</b> ({@code q = 0.91}): {@code 11.11 × v}. <b>Grounded</b> ({@code q = 0.6 × 0.91 =
+     * 0.546}): {@code 2.20 × v}. That ~5× step at the lip is the whole reason a walk-off overshoots: a
+     * {@code 0.105} b/t exit speed is a modest {@code 0.23}-block coast while the feet are still supported
+     * and becomes a {@code 1.17}-block coast the instant they are not.
      */
-    private static final double AIR_COAST = 0.91 / (1.0 - 0.91);
-    private static final double GROUND_COAST = 0.546 / (1.0 - 0.546);
+    private static final double AIR_COAST = 1.0 / (1.0 - 0.91);
+    private static final double GROUND_COAST = 1.0 / (1.0 - 0.546);
 
     /**
      * <b>Arrive</b> on the target column: aim the bot's <i>predicted stopping point</i> at the target rather
@@ -536,7 +553,7 @@ public final class SteerControl {
     /**
      * <b>REJECTED: pre-braking the walk-off</b> (built and reverted 2026-08-06 — do not reintroduce). A
      * {@code steppingOff} flag forced {@link #AIR_COAST} while the bot was still grounded, reasoning that a bot
-     * striding off a lip is about to inherit the {@code 10.11 × v} coast and should brake while it still has
+     * striding off a lip is about to inherit the {@code 11.11 × v} coast and should brake while it still has
      * ground authority ({@code 0.127} b/t², ~5× the airborne {@code 0.0255}).
      *
      * <p>It centred the landing and was still wrong. Measured on a 2-block Fall: <b>20 of 26 ticks</b> went to
@@ -546,7 +563,7 @@ public final class SteerControl {
      * air-brake it existed to assist never ran once.
      *
      * <p>The reasoning was wrong in one specific place: while grounded the bot CAN still stop within
-     * {@code 1.20 × v}, so there is no overshoot to prevent yet. The overshoot becomes real only at the lip —
+     * {@code 2.20 × v}, so there is no overshoot to prevent yet. The overshoot becomes real only at the lip —
      * and at the lip the bot goes airborne and this method switches to {@link #AIR_COAST} by itself, on that
      * same tick. Braking after the transition is both sufficient and free (owner ruling: "it can absolutely
      * air-brake a fall — we don't need to crawl over the edge").
@@ -567,7 +584,7 @@ public final class SteerControl {
      * <p>Why Climb must not short-circuit: a lateral grab takes off carrying the previous move's arrival
      * velocity (~0.1 b/t measured) and flies the approach AIRBORNE, where control authority is ~0.02/t.
      * The position-only {@code recenterOn} goes dead 0.04 short of the column while the bot still carries
-     * 0.105 b/t — a coast of {@code 0.105 × 10.11 ≈ 1.06} blocks — then flips 180° and loses; the bot
+     * 0.105 b/t — a coast of {@code 0.105 × 11.11 ≈ 1.17} blocks — then flips 180° and loses; the bot
      * lands one column past the vine, outside its envelope. The projected law starts braking mid-arc,
      * the only time air authority is enough.
      *
@@ -1021,17 +1038,11 @@ public final class SteerControl {
 
     // ---- the unified servo core (DESIGN-servo-normalization.md §2, ratified 2026-08-19) --------------
 
-    /**
-     * Face-the-error escape-hatch threshold (b/t of velocity error) for the unified core's SEMANTIC yaw
-     * (DESIGN-servo-normalization.md §2.2): below it the head keeps facing the step's target and the hands
-     * (signed forward + strafe) express the correction; at/above it the servo yaws onto the error vector.
-     * DERIVED, not tuned (§7 Q1, owner 2026-08-19): {@code 1/}{@link #SERVO_GAIN} is the saturation point —
-     * the error at which the proportional key first maxes out — so the yaw escape engages exactly where a
-     * correction needs sprint-class thrust, which vanilla only grants FORWARD (sprint requires forward
-     * input); below it the strafe/backpedal channels can deliver the whole correction without spinning the
-     * head. No new literal by ruling; promote to a hysteresis pair only on observed chatter AT the threshold.
-     */
-    static final double FACE_ERR_THRESHOLD = 1.0 / SERVO_GAIN;
+    // FACE_ERR_THRESHOLD (= 1/SERVO_GAIN) lived here and is DELETED (2026-09-01, owner ruling). It was the
+    // hand-derived stand-in for "the proportional key has saturated". Since 8ca08a8 actuate solves its input
+    // exactly, so it tests the real condition instead: |u| > 1 means "more than full input is required",
+    // which is precisely when the keys cannot deliver the correction and the servo should yaw onto it. The
+    // constant had been dead since that commit (declaration only; every other mention was prose).
 
     /**
      * Vanilla's per-tick horizontal velocity-retention multiplier applied ALONGSIDE the block's friction:
@@ -1043,15 +1054,28 @@ public final class SteerControl {
     static final double VANILLA_HORIZONTAL_DRAG = 0.91;
 
     /**
-     * The STONE ARRIVE gain, {@code 1/}{@link #GROUND_COAST} = 0.831 — kept as a PINNED constant for
+     * The STONE ARRIVE gain, {@code 1/}{@link #GROUND_COAST} = <b>0.454</b> — kept as a PINNED constant for
      * {@link #parkourRunupAlign} ALONE after the 2026-08-25 ruling made the arrive gain per-tick and
      * friction-derived ({@link #groundArriveGain}).
+     *
+     * <p><b>Tracks {@code 1/}{@link #GROUND_COAST}, and the saturation invariant below is MEASURED, not just
+     * argued (2026-09-01).</b> When the coast was corrected from {@code q/(1−q)} to {@code 1/(1−q)} this
+     * constant fell 0.8315 → 0.4540 and the easing crossover moved 0.42 → 0.771 blocks, which looked like a
+     * live risk to the launch. It is not. A paired parkour A/B — same tree, this constant pinned at 0.8315
+     * in one arm and tracking at 0.4540 in the other — produced <b>bit-identical takeoff speeds on every
+     * trial</b> ({@code perpdiag.fall2g2} 0.4363 in both). The cap really does saturate on every live tick,
+     * so the gain is inert here exactly as claimed below, and 0.771 is still far enough inside the
+     * ~1.4-block minimum landing distance to keep it that way.
+     *
+     * <p>Do not "fix" a launch regression by pinning this constant — that experiment has been run and it
+     * changes nothing. (A real −5% takeoff-speed regression DID accompany the coast correction; it is not
+     * from here. See {@link #parkourCrossSettled}.)
      *
      * <p>Why the launch composition does NOT take the derived gain. {@code parkourRunupAlign}'s along axis
      * is not braking to a stop — it is a full-cruise advance toward a landing centre that always sits at
      * least a whole jump (~1.4 blocks) ahead, and its documented invariant is that the cap SATURATES on
-     * every live tick, so the gain is inert by construction (crossover {@code 0.35/0.831 = 0.42} blocks).
-     * The derived gain would break exactly that: on ice it is 0.121, moving the crossover out to 2.89
+     * every live tick, so the gain is inert by construction (crossover {@code 0.35/0.8315 = 0.42} blocks).
+     * The derived gain would break exactly that: on ice it is 0.108, moving the crossover out to 3.23
      * blocks — which puts a 1.4-block landing INSIDE the easing region and roughly HALVES the commanded
      * launch speed. That is the takeoff-velocity failure the 2026-08-25 parkour launch-speed arc closed;
      * an ice launch is a ballistic problem the envelope already prices, not an arrival to be eased.
@@ -1087,8 +1111,8 @@ public final class SteerControl {
      * REVERSE input"; "cross-axis error is corrected by STRAFE, not by yawing"). The error is expressed in
      * the facing frame: {@code setForward = err·heading}, SIGNED — backpedal is legal, the moon-walk brake —
      * and {@code setStrafe} the cross component, saturated as a VECTOR (the pair scaled so its magnitude is
-     * the thrust), never per-component. One escape hatch: at {@code |err| ≥ }{@link #FACE_ERR_THRESHOLD}
-     * the proportional key is saturated — the correction needs sprint-class thrust, which exists only
+     * the thrust), never per-component. One escape hatch: at {@code |u| > 1} — more than full input is
+     * required — the key is saturated; the correction needs sprint-class thrust, which exists only
      * forward — so the servo yaws onto the error, where the decomposition reduces exactly to the legacy
      * face-the-error actuation ({@code along = |err|}, {@code cross = 0}, full key). The coexistence
      * carve-outs that ride on specific FAMILIES (the climbable zero-horizontal-input ruling, the prone
@@ -1124,7 +1148,7 @@ public final class SteerControl {
      * from a single anchor) can share it verbatim: one copy of the actuation math, ever. Takes the caller's
      * already-formed velocity ERROR ({@code desired − actual}, horizontal, blocks/tick) and expresses it
      * as inputs — the §4 tag stamp (unconditional, before any input write or early-out), SEMANTIC yaw at
-     * {@code (faceX,faceZ)} with the yaw-onto-the-error escape at {@link #FACE_ERR_THRESHOLD}, the signed
+     * {@code (faceX,faceZ)} with the yaw-onto-the-error escape at {@code |u| > 1}, the signed
      * forward + strafe decomposition in the facing frame, and vector saturation. See {@link #anchoredServo}
      * for the rationale of each piece; behavior through the anchored path is byte-identical to the
      * pre-factoring inline tail.
@@ -1540,14 +1564,26 @@ public final class SteerControl {
      * ({@code LivingEntity.travel}), so the law was right and the number was right for exactly one surface:
      *
      * <pre>
-     *   stone/dirt  f=0.600  q=0.546  coast=1.20 b   gainP=0.831   &lt;- what every arrive used
-     *   slime       f=0.800  q=0.728  coast=2.68 b   gainP=0.374
-     *   ice/packed  f=0.980  q=0.892  coast=8.24 b   gainP=0.121
-     *   blue ice    f=0.989  q=0.900  coast=9.00 b   gainP=0.111
+     *   surface     f      q      coast    gainP    slide from a SPRINT
+     *                                     (=1/coast)  (coast x that medium's terminal v)
+     *   stone/dirt  0.600  0.546  2.20 t   0.454     0.34 b
+     *   slime       0.800  0.728  3.68 t   0.272     ~0.6 b
+     *   ice/packed  0.980  0.892  9.26 t   0.108     ~1.5 b
+     *   blue ice    0.989  0.900  10.00 t  0.100     ~1.6 b
      * </pre>
      *
-     * On ice the servo believed it could stop in 1.20 blocks when it needed 8.24 - it commanded a desired
-     * speed 6.9x too high at every distance. THAT is the ice-corner overshoot the hazard family was bolted
+     * <p><b>Read the coast column as TICKS, not blocks.</b> It is a coefficient: {@code coast x velocity}
+     * is the distance. The old column head said "b" and invited exactly the wrong reading — "the bot slides
+     * 2.2 blocks on stone", which is false and obviously so in game. Stone's post-drag sprint terminal is
+     * {@code A*q/(1-q) = 0.1274 * 1.2026 = 0.1532} b/t, so the actual slide is
+     * {@code 0.1532 * 2.2026 = 0.34} blocks — about a third of a block, which is what stopping from a
+     * sprint on stone really looks like. (Vanilla's 0.003 movement clamp truncates the last hundredth.)
+     *
+     * (Coast column re-derived 2026-09-01 under the corrected {@code 1/(1-q)} law; it read
+     * 1.20/2.68/8.24/9.00 under the old {@code q/(1-q)}. The ARGUMENT is unchanged - only the magnitudes.)
+     *
+     * On ice the servo believed it could stop in 2.20 blocks when it needed 9.26 - it commanded a desired
+     * speed 4.2x too high at every distance. THAT is the ice-corner overshoot the hazard family was bolted
      * on to paper over, and 0.19 blocks of anchor offset against a 2.88-block stopping distance at cruise
      * never had a chance of covering it. Derive the gain and the patch has nothing left to do.
      *
@@ -1579,7 +1615,13 @@ public final class SteerControl {
                                          (int) Math.floor(p.tz()));
         double q = Math.max(fHere, fThere) * VANILLA_HORIZONTAL_DRAG;
         q = Math.max(EPS, Math.min(q, 1.0 - EPS));
-        return (1.0 - q) / q;
+        // (1-q), NOT (1-q)/q — corrected 2026-09-01. The gain is 1/coast and coast is 1/(1-q), so the old
+        // form was too STRONG by exactly 1/q: stone 0.8315 -> 0.4540 (x1.83), ice 0.1213 -> 0.1082 (x1.12).
+        // It hid because the media this derivation was built for (ice, blue ice) have q ~ 0.9, where the two
+        // forms differ by 1-2%; and because actuate's deliberate sprint assumption under-delivers by
+        // 1/1.3 = 0.769, which very nearly cancelled the stone over-gain. That cancellation is FRAGILE — a
+        // sprint seam sets it to 1 and un-masks the error. See AIR_COAST for the measurement.
+        return 1.0 - q;
     }
 
     // =================================================================================================
@@ -1639,11 +1681,11 @@ public final class SteerControl {
      *  .travelInWater}: {@code float f = this.isSprinting() ? 0.9F : this.getWaterSlowDown();}.
      *
      *  <p>Note this is numerically IDENTICAL to blue ice ({@code 0.989 * 0.91 = 0.900}). A sprint-swimming
-     *  bot is driving on the slipperiest surface in the game — 9.00 blocks of coast per b/t of velocity,
-     *  against stone's 1.20 — which is the whole reason a hand-set arrival constant was never going to hold
+     *  bot is driving on the slipperiest surface in the game — 10.00 blocks of coast per b/t of velocity,
+     *  against stone's 2.20 — which is the whole reason a hand-set arrival constant was never going to hold
      *  here, and the reason the ground family's derived-gain argument transfers rather than being re-tuned. */
     static final double WATER_DRAG_SPRINT = 0.9;
-    /** ...and while NOT sprinting — {@code LivingEntity.getWaterSlowDown()} returns {@code 0.8F} (coast 4.0). */
+    /** ...and while NOT sprinting — {@code LivingEntity.getWaterSlowDown()} returns {@code 0.8F} (coast 5.0). */
     static final double WATER_DRAG_UPRIGHT = 0.8;
     /** Vanilla VERTICAL velocity retention in water — the {@code 0.8F} in {@code vec32.multiply(f, 0.8F, f)}.
      *  Pose-INDEPENDENT, unlike the horizontal pair above. */
@@ -1699,8 +1741,10 @@ public final class SteerControl {
     }
 
     /**
-     * The swim ARRIVE gain: b/t of desired closing speed per block of position error, {@code (1-q)/q} — the
-     * reciprocal of the coast distance {@code q/(1-q)}. Sprint 0.1111 (coast 9.0), upright 0.2500 (coast 4.0).
+     * The swim ARRIVE gain: b/t of desired closing speed per block of position error, {@code (1-q)} — the
+     * reciprocal of the coast distance {@code 1/(1-q)}. Sprint 0.1000 (coast 10.0), upright 0.2000 (coast
+     * 5.0). <b>Corrected 2026-09-01</b> from {@code (1-q)/q} over a {@code q/(1-q)} coast; see
+     * {@link #AIR_COAST} for the derivation and the measurement.
      * Identical in form to {@link #groundArriveGain}, which reads {@code blockFriction * 0.91} for its
      * {@code q}; water's {@code q} is simply not a property of any block.
      *
@@ -1709,7 +1753,7 @@ public final class SteerControl {
      */
     static double swimArriveGain(boolean sprinting) {
         double q = swimDrag(sprinting);
-        return (1.0 - q) / q;
+        return 1.0 - q;   // corrected 2026-09-01 from (1-q)/q; coast is 1/(1-q), see AIR_COAST
     }
 
     /** Steady-state vertical speed per unit of {@code lookAngle.y} at steering rate {@code e}: the fixed point
@@ -1966,7 +2010,8 @@ public final class SteerControl {
             // steepened past what the plan asked and the bot flew up through the surface, breached, and lost
             // the prone pose. Slaving the feed-forward to `sp` makes it decay in lockstep, so the bot levels
             // off exactly as it arrives instead of climbing through the waypoint.
-            double vgain = (1.0 - WATER_DRAG_VERTICAL) / WATER_DRAG_VERTICAL;
+            // (1-q), not (1-q)/q — corrected 2026-09-01; the vertical coast is 1/(1-q). See AIR_COAST.
+            double vgain = 1.0 - WATER_DRAG_VERTICAL;
             double runXZ = Math.hypot(p.tx() - p.sx(), p.tz() - p.sz());
             double slope = runXZ > EPS ? (p.ty() - p.sy()) / runXZ : 0.0;
             // ...and specifically the ARRIVE component of it, never the carry-through. The colinearity test
@@ -2389,7 +2434,7 @@ public final class SteerControl {
      *   <li><b>Along axis</b> ({@code (ux,uz)}): ARRIVE at the LANDING CENTRE's along-coordinate —
      *       {@code desired_along = signum(dAlong) · min(SERVO_GROUND_CRUISE, ARRIVE_GAIN_GROUND·|dAlong|)}.
      *       The landing centre sits a full jump ahead of any takeoff stand (≥ 1.4 blocks even on the
-     *       shortest offered jump), far outside the cap/gainP easing crossover ({@code 0.35/0.831 ≈ 0.42}
+     *       shortest offered jump), far outside the cap/gainP easing crossover ({@code 0.35/0.8315 ≈ 0.42}
      *       blocks), so on every live tick the cap saturates and the drive is a full-cruise advance toward
      *       the landing.</li>
      *   <li><b>Cross axis</b>: HOLD on the jump-axis centreline — the line through the landing centre
@@ -2408,7 +2453,7 @@ public final class SteerControl {
      * conviction, ParkourCourse 2026-08-19). The first re-anchoring of this drive put an ARRIVE at the
      * GATE point — the point whose along-line crossing TRIGGERS the takeoff — so on the jump tick the
      * bot stood AT its own anchor moving 0.21–0.27 b/t: desired velocity ≈ 0, error = −vel (a full
-     * backward error, over {@link #FACE_ERR_THRESHOLD}), and the servo yawed the bot around and thrust
+     * backward error, past the yaw-onto-error saturation point), and the servo yawed the bot around and thrust
      * BACKWARD on the very tick {@code setJumping(true)} fired — a backwards phantom hop that consumed
      * the one-shot jump arm, after which the re-approach rolled off the lip with no jump (9–10
      * ParkourCourse trials, the "fell" signature). The takeoff tick IS this drive's whole live exposure
@@ -2515,7 +2560,7 @@ public final class SteerControl {
         // NOT an instantaneous velocity test. That was the first cut (|crossVel| < SERVO_DEADBAND) and it
         // WEDGED the long flagship at (278,113,352): the bot sat 0.035 off the centreline — comfortably
         // inside COLUMN_DEADBAND — while its cross velocity chattered at ±0.0346, above the 0.02 band. The
-        // servo's own error then landed just past FACE_ERR_THRESHOLD, so actuate() took the yaw-onto-error
+        // servo's own error then landed just past the saturation point, so actuate() took the yaw-onto-error
         // escape and commanded FULL throttle, which moves cross velocity ~0.069 in a tick and overshot a
         // 0.035 error symmetrically. A clean 2-cycle, forever:
         //
@@ -2532,7 +2577,51 @@ public final class SteerControl {
         //   the wedge        0.035 + 0.0346 * 1.202 = 0.077 < 0.15  -> settle (correct: harmless)
         double q = Math.max(EPS, Math.min(b.slipperinessAt(b.footX(), b.footY() - 1, b.footZ())
                 * VANILLA_HORIZONTAL_DRAG, 1.0 - EPS));
-        double coast = q / (1.0 - q);
+        // ⚠️ KNOWN-WRONG PREDICTION, KNOWINGLY RETAINED (owner ruling 2026-09-02). Read this before
+        // "fixing" anything here. The line below is wrong in TWO independent ways, and swapping the
+        // coefficient fixes neither of them — that experiment has been run and it REGRESSED the launch.
+        //
+        // WRONG #1 — the coefficient is the pre-2026-09-01 coast, q/(1-q), not the corrected 1/(1-q).
+        // WRONG #2 — and this is the bigger one — the WHOLE QUESTION is wrong. This is a resting-place
+        //   test, using GROUND drag, over an INFINITE horizon, asked about a bot that is one tick from
+        //   leaving the ground. What actually determines whether the jump lands in-lane is the cross drift
+        //   over the FLIGHT: a FINITE horizon (~11-16 ticks) at AIR drag (q = 0.91, not 0.546), and one
+        //   that `parkourAirborne` actively corrects during. Open-loop over 12 ticks that sum is
+        //   (1-0.91^12)/(1-0.91) = 7.53 * vCross -- far stricter than either 1.20 or 2.20. So neither
+        //   candidate coefficient is the right number; 1.20 is merely the one that happens to sit closest
+        //   to whatever the closed-loop truth is, and the threshold was tuned against it.
+        //
+        // WHY IT IS NOT SIMPLY RE-TUNED. Tightening this gate does not produce a straighter jump, it
+        // produces a SLOWER one: cross-cancel is serialised AHEAD of the run-up, so the bot stands still
+        // cancelling drift instead of accelerating, and every tightening is paid for in launch speed. A
+        // threshold change just picks a different point on that trade-off; it cannot remove it.
+        //
+        // THE REAL FIX (owner, 2026-09-02 — TABLED behind the pending perf arc, do not start it here):
+        // give the servos a DESTINATION VELOCITY. Every move currently schedules desired velocity -> 0 at
+        // its endpoint and lets the next move re-accelerate from rest, which is also why a
+        // "preserve momentum if the next block is inline" look-ahead hack exists. With a terminal-velocity
+        // target the goal becomes "reach the lip, aligned, AT FULL SPEED": cross-cancel stops being a phase
+        // you wait through and becomes a constraint satisfied WHILE accelerating, and this gate stops
+        // existing rather than needing a better number. Settle the unreachable ground cap first
+        // (SERVO_GROUND_CRUISE = 0.35 against a real stone terminal of 0.153) -- a destination velocity is
+        // meaningless while every schedule saturates.
+        //
+        // CONVICTED by a five-run parkour bisect, 2026-09-01. Switching this one line to the corrected
+        // 1/(1-q) doubles the stone coast term (1.20 -> 2.20), which tightens this gate, holds the
+        // cross-cancel phase longer, and bleeds along-speed to drag before release:
+        //     perpdiag.fall2g2  takeoffSpd 0.4606 -> 0.4363 (-5.3%)  PASS -> FAIL (fell, 1.28 short)
+        // The bisect, in order: (A) coast fix in -> 117/118; (B) identical rerun -> bit-identical failure,
+        // so the fixture is deterministic; (C) revert SteerControl alone -> 118/118, so the coast fix is
+        // the cause; (D) pin ARRIVE_GAIN_GROUND, the other suspect -> takeoffSpd BIT-IDENTICAL to (A),
+        // exonerated; (E) revert THIS LINE only -> 118/118 and fall2g2 back to 0.4392.
+        //
+        // The general lesson, which IS sound and generalises: a coast that over-predicts is safe when the
+        // question is "where will I STOP?" and harmful when the question is "may I GO?" -- the first brakes
+        // slightly early, the second refuses a launch the bot could make. Same shape as
+        // ARRIVE_GAIN_GROUND's Javadoc: a braking constant is the wrong number at a site that prices
+        // acceleration. See AIR_COAST for the corrected law, which is right at all EIGHT of its other call
+        // sites -- every one of which genuinely prices braking.
+        double coast = q / (1.0 - q);   // known-wrong, see the block above; do not "correct" in isolation
         return Math.abs(crossErr) + Math.abs(crossVel) * coast < COLUMN_DEADBAND;
     }
 
@@ -2769,7 +2858,11 @@ public final class SteerControl {
         // where the move's arrival test could never be met and no swim move has a failWhen to end it.
         //
         // The fix is the CLAUDE.md rule for gates applied to the decision variable: ask WHERE THIS COAST
-        // ENDS, not where the bot is. A pure-drag coast from velY travels a further velY*q/(1-q) blocks, so
+        // ENDS, not where the bot is. A pure-drag coast from velY travels a further velY/(1-q) blocks
+        // (CORRECTED 2026-09-01 from velY*q/(1-q), which was short one term -- the current tick's own
+        // displacement; see AIR_COAST for the vanilla order and the measurement. Vertical q = 0.8, so the
+        // projection is 5.0*velY, not 4.0*velY: at the convicted 0.148 b/t that is 0.74 blocks rather than
+        // 0.59, against a 0.2-wide band -- the one gate where the missing term was comparable to its band),
         // `projected` is the height the bot arrives at with no further input -- smooth in the state, and
         // identical to the old law at rest (velY == 0 => projected == y), which is why the settle/station-
         // keep semantics and their pinned band tests are preserved exactly. Moving it makes the controller
@@ -2792,7 +2885,7 @@ public final class SteerControl {
         // Pose.SWIMMING can never be entered. So: quiet only in [depth - WATER_RISE_DEADBAND, depth],
         // sink anywhere above depth, jump below the band. The hysteresis width is unchanged (0.2), so
         // the no-chatter property is intact; strict > keeps a bot resting exactly AT depth quiet.
-        double projected = b.y() + b.velY() * (WATER_DRAG_VERTICAL / (1.0 - WATER_DRAG_VERTICAL));
+        double projected = b.y() + b.velY() * (1.0 / (1.0 - WATER_DRAG_VERTICAL));
         if (projected < depth - WATER_RISE_DEADBAND) {
             b.setJumping(true);
         } else if (projected > depth) {
@@ -3194,13 +3287,11 @@ public final class SteerControl {
                                           // deliberately untouched by the mode switch (it never had a hazard mode)
         }
     }
-    /**
-     * Horizontal cross-track distance (blocks) of the bot from the current planned segment — how far off the
-     * line it has slipped. The follower watches this to <i>detect</i> a genuine slip (knocked by a mob/current,
-     * pushed) and trigger recovery.
-     */
-    public static double crossTrack(BotSteering b, SteerView p) {
-        computeGeom(b, p);
-        return G.cte;
-    }
+    // crossTrack(BotSteering, SteerView) -- the horizontal cross-track distance from the planned segment --
+    // is DELETED (2026-09-01, owner ruling). It was a production orphan: no follower called it, only
+    // SteerControlTest did. Its own Javadoc described a job this codebase no longer has ("the follower
+    // watches this to DETECT a genuine slip ... and trigger recovery") -- the no-recovery rule replaced
+    // slip-detection with per-move validity envelopes, and the cross axis is now regulated continuously by
+    // the cascade rather than watched for a threshold breach. G.cte still exists and is still what the
+    // servos read; nothing needed a public accessor for it.
 }

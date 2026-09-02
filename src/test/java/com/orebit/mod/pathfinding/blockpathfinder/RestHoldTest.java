@@ -101,7 +101,7 @@ class RestHoldTest {
 
     @Test
     void aSmallResidualErrorKeepsSemanticYawAtTheAnchor() {
-        // Inside the FACE_ERR_THRESHOLD saturation point the head must NOT chase the error vector (the
+        // Inside the input-saturation point (|u| <= 1) the head must NOT chase the error vector (the
         // no-pirouettes ruling, §2.2): the facing is the SEMANTIC anchor direction, the hands correct.
         SettleBot bot = new SettleBot().at(45.54, 151, 45.5).vel(0, 0);
         SteerControl.restHold(bot, AX, AZ);
