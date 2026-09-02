@@ -37,12 +37,16 @@ per-fragment no-place air gate — `RegionPathfinder.relaxFrag`/`walkCost`, per-
   pillars/walls over void, the ocean-surface slab) takes the fragment path with exact per-fragment types. The
   v5 any-water rule and the interim majority vote are gone.*
 - §3 connectivity = 6-connected flood fill over passable cells + fragment cap. *Amended: the occupiability
-  filter is DELETED (keep-all); the cap is `RegionFragments.MAX_FRAGMENTS = 62` (was 63) — real ids 0..61;
-  id 62 = `VIRTUAL_START_FRAG` (the search root's from-fragment, since 2026-07) and id 63 = the search-only
-  `RegionPathfinder.VIRTUAL_GOAL_FRAG` (see HPA-CASCADE.md "The virtual goal fragment" and
-  NOTES-region-tier.md §2). The persisted 6-bit COUNT field spends 63 on the
-  `FRAGMENT_COUNT_COLLAPSED` sentinel (cap-collapsed, `isCollapsed()==true`) so 0 honestly means
-  zero-kept/uniform-mass — codec v6 un-conflated the two.*
+  filter is DELETED (keep-all); the cap is `RegionFragments.MAX_FRAGMENTS = 61` — real ids **0..60**. The
+  id space above it holds **THREE** sentinels, not two (corrected 2026-09-01: this line read `62` /
+  `0..61`, predating the corner-crossing arc that took id 61 on 2026-08-28): id 61 =
+  `RegionPathfinder.CORNER_FRAG`, id 62 = `VIRTUAL_START_FRAG` (the search root's from-fragment, since
+  2026-07), id 63 = the search-only `RegionPathfinder.VIRTUAL_GOAL_FRAG` (see HPA-CASCADE.md "The virtual
+  goal fragment" and NOTES-region-tier.md §2). The persisted 6-bit COUNT field — a DIFFERENT space from
+  the id space — spends 63 on the `FRAGMENT_COUNT_COLLAPSED` sentinel (cap-collapsed,
+  `isCollapsed()==true`) so 0 honestly means zero-kept/uniform-mass. (That change is described as "codec
+  v6" here and in the code, but `CostPyramidCodec.VERSION` is **1**: all persistence versions are pinned
+  at 1 pre-release, owner ruling 2026-08-09 — the "v6" is a semantic generation, not a wire version.)*
   §3.1 per-level quantization `G` — the principled bound on coarse fragment count.
 - §4 connectivity benchmark (decided; `ConnectivityBenchmark` fixture reuse).
 - §5 storage schema (packed fragment records inside the pyramid). *Wire form = the `CostPyramidCodec`

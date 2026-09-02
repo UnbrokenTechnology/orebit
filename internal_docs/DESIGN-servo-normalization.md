@@ -1,506 +1,370 @@
-# DESIGN — Servo normalization (one control law, three modes)
+# DESIGN — Servos: the one control law
 
-**Status: RATIFIED 2026-08-19 (owner) — Phase 1 in implementation.** §7 answers: Q1 =
-`FACE_ERR_THRESHOLD` is the saturation point `1/gainV ≈ 0.055` b/t (derive from `SERVO_GAIN`,
-no new literal; promote to a hysteresis pair only on observed chatter). Q2 = Phase 1 stays at
-exactly two servos; the arrest() hooks land afterward as their own reviewed change, as a CALLER
-of the Phase-1 core. Q3 = the derived-gainP rule `gainP = (1−q)/q` per medium IS ratified as the
-ARRIVE default — future media get gains from NOTES-movement-physics, never tuning sessions.
-2026-08-19. Direction ratified by the owner 2026-08-19; this doc's job is to make it precise and
-migratable. Companions: `SERVO-INVENTORY.md` (the complete audited state — every servo, control
-law, constants, the closing table and bug-class flags; all SC: line numbers below are from that
-audit, core @ 2026-08-19, and will drift), `DESIGN-arrest-servo.md` (the braking study — its
-stopping-distance table and hazard gates fold in here), `DESIGN-replan-handoff.md` §10 (the U1–U6
-machinery whose stand-still states the arrest servo serves).
+**Status: SHIPPED. This is a RULE SET, not a plan.** The normalization was ratified 2026-08-19 and
+landed across the ground, water and in-place families between 2026-08-20 and 2026-09-01. Rewritten
+2026-09-01 against `core` @ `3b5083b`; every line below was read out of the live
+`SteerControl.java` (3,206 lines) on that commit. The migration plan, the phased rollout and the
+per-servo migration table that used to live here are **deleted** — they described a journey that is
+over, and readers were mistaking the migration table for an inventory of servos that no longer
+exist.
 
-## §1 Why — the consolidated bug classes and the two convictions
-
-The inventory's closing table shows 20+ steering laws with **five distinct control-law shapes**
-for the same three intents (go somewhere, arrive somewhere, stay somewhere), and its consolidated
-flags reduce every open follower defect to four structural classes:
-
-1. **Velocity-only axis, no position anchor** — `stepOffGate`'s along axis (SC:857–887) and
-   `parkourRunupAlign`'s cross axis (SC:1612–1625). A zero-velocity *setpoint* with no position
-   term cannot distinguish "drifting" from "displaced": it fights the velocity it sees this tick
-   and is indifferent to where the bot has already been pushed. The file already contains BOTH
-   correct patterns for the same intent — `uprightSwimServo`'s degenerate branch (zero-velocity
-   setpoint DERIVED from the position error, SC:1338–1379) and `parkourAirborne`'s predictive
-   position servo with the `cnSafe` hard boundary floor (SC:1479–1565).
-2. **One-tick proportional overshoot** — `SERVO_GAIN = 18` saturates the key at
-   `|err| ≥ 0.055` b/t against ~0.1 b/t imparted per ground thrust tick, so every err-servo can
-   cross its setpoint in one tick; only position-anchored setpoints self-correct. The pure-P laws
-   (`recenterOn` SC:386–440, `swimPitchedCentered` SC:942, RideBubbleColumn's local `holdColumn`)
-   carry the documented standing-overshoot conviction (SC:432–440).
-3. **Mixed frames** — stepOffGate borrows `PARKOUR_CELL_MARGIN` as a ground-lane bound and
-   measures `crossErr` to the TARGET centreline while gating on standing in the FROM cell.
-4. **Untagged servos** — the swim pitch family, `swimServo`, `parkourAirborne`,
-   `parkourRunupAlign`, `steerViaGate`, `settleIntoBand`, `holdUntilOverTargetColumn`, and
-   `holdDepth` never stamp `tag()`, so the exec log's `src` is STALE for every tick they own (§4).
-
-**The motivating incidents** — the two long-flagship freezes that triggered the audit, both
-convicting the same servo through classes 1–3:
-
-- **The rear-lip walk-out at (419,66,596).** stepOffGate engaged with forward carry; the arrest
-  law's along setpoint is identically 0 with no position term, so `vAlong` became along-error
-  `−vAlong` → a full-key REVERSE (gain 18 saturates at 0.055 b/t; one ground tick imparts
-  ~0.1 b/t). Standing near the rear lip of the from-cell, one reverse tick walked the bot OUT of
-  it; the gate self-disengaged (foot left `carryFrom`, MovePlan.java:321–327), and the validity
-  envelope fired — `step FAILED` → HOLD. An anchored law cannot do this: at the takeoff centre
-  the desired velocity is bounded by the cap and always points back INTO the cell.
-- **The blocked cross-pull at (260,83,452).** The arrest's cross pull (`0.75·crossErr` toward the
-  TARGET centreline — the class-3 frame mix, measured to a line the bot is not yet on while gated
-  on the FROM cell) pressed the bot laterally against a blocker (bamboo) it cannot model, and
-  held it there. Normalization fixes the frame half (the response re-anchors to the takeoff
-  centre, §3) — the blocker-blindness half of this incident is NOT a control-law problem and
-  explicitly stays with the arrest-servo/hazard-modeling track (§6).
-
-Prior convictions the same classes explain, already documented in-tree: `steerTowards` on ice
-(SC:1174–1179), `recenterOn`'s standing overshoot on the Fall into (82,115,218) (SC:432–440), the
-mazeportal inside-pull (`swimServo`'s laneGate fix), and the flagship-cliff (68,149,245) chained
-step-off slip that stepOffGate itself was ratified to fix (owner, 2026-07-30).
-
-## §2 The unified law — one cascade, three modes, one actuation
-
-### §2.1 The control law (ratified, owner 2026-08-19)
-
-One position→velocity→thrust cascade, per tick, stateless, allocation-free:
-
-```
-anchor a                                  (per-mode; may move tick-to-tick in PASS-THROUGH)
-desired_vel = unit(a − pos) · min(cap, gainP · |a − pos|)
-err         = desired_vel − vel           (horizontal, blocks/tick)
-thrust      = min(1, gainV · |err|)       (deadband: |err| < SERVO_DEADBAND → coast)
-```
-
-Three modes, distinguished ONLY by anchor and cap:
-
-- **PASS-THROUGH** — `a` = the pursuit point `q` (computeGeom, SC:262–320: lookahead, cteGain,
-  laneGate all unchanged — pursuit geometry is anchor SELECTION, not control law), `cap` = the
-  cruise ceiling (`0.35`, deliberately unreachable). Because the cap saturates at pursuit
-  distance, `gainP` never engages and the law reduces to today's safe branches — `groundServo`
-  safe, `swimServo` safe, `uprightSwimServo` segment, `steerViaGate` — **unchanged by intent**.
-  Full cruise through the waypoint stays by design; handoff = cursor advance.
-- **ARRIVE** — `a` fixed (a waypoint centre, a hazard near-face point, a landing column).
-  Braking is EMERGENT: as `pos → a`, `desired_vel → 0` smoothly, and past the anchor
-  `unit(a − pos)` reverses, so overshoot is answered with position-anchored reverse thrust — no
-  ramp constants, no brake branch. Where a real gap exists past the anchor, ARRIVE takes the
-  optional **predictive boundary floor** from `parkourAirborne`'s `cnSafe` pattern
-  (SC:1479–1565): never command a braking input whose full-reverse prediction lands short of
-  `C − 0.5 + margin`. That invariant survives verbatim (ruling, §D of the ratification).
-- **HOLD** — ARRIVE with a small ACHIEVABLE cap. This is `uprightSwimServo`'s proven degenerate
-  branch (SC:1338–1379) promoted to a mode: the zero-velocity setpoint is derived from the
-  position error, so at the anchor the servo actively brakes external push — an anchored
-  station-keep, never a dead-band no-op. The cap must be achievable in the medium or the loop
-  sits saturated and never converges (the `UPRIGHT_SWIM_SPEED` Javadoc's own rule).
-
-**Out of scope, unchanged:** every VERTICAL bang-bang hold — `holdDepth`/`holdDepthAt`
-(SC:1926/1945), `holdClimbableStance` (SC:2097–2222), `settleIntoBand`'s band + velocity
-feed-forward (SC:802–810), `holdUntilOverTargetColumn`'s sneak (SC:812–827). They are
-boundary-safe today (inventory closing table) and stay as-is. `holdDepth` ownership stays with
-the swim moves and `drive()`'s in-water branch (ruling).
-
-### §2.2 The actuation layer (owner refinement, 2026-08-19)
-
-Control (what velocity to want) is separated from actuation (what inputs express it). **Yaw is
-SEMANTIC**: face the final target (ARRIVE/HOLD) or the travel direction (PASS-THROUGH) — never
-the error vector for small corrections. The error is expressed in the facing frame:
-
-```
-setForward = err · heading          (SIGNED — backpedal is legal; the moon-walk brake)
-setStrafe  = err × heading          (cross)
-vector-saturated, never per-component
-```
-
-This is `arriveOnTarget`'s existing owner-ratified actuation (SC:449–466: "heading is held,
-braking is REVERSE input" + "cross-axis error is corrected by STRAFE, not by yawing" — both
-2026-08-06 rulings, the no-pirouettes conviction) **generalized to the norm**. Today
-`groundServo`/`swimServo`/`stepOffGate` face the raw error vector every thrust tick, which is the
-observed yaw-pirouette/±90° flap jitter: a sub-saturation correction spins the head. Under the
-norm the head points where the bot is GOING and the hands do the correcting.
-
-**Face-the-error escape hatch:** the servo yaws onto the error only above a threshold. The
-physical justification: sprint authority exists only forward (+30% thrust, and vanilla sprint
-requires forward input) — so the threshold is "corrections needing sprint-class thrust," i.e.
-corrections the strafe/backpedal channels cannot deliver. The exact value is an owner call (§7).
-
-**Coexistence rules (all survive verbatim, ruling §D):** swim PITCH stays owned by the depth
-target (`faceTowards(pursuit, swimDepthTarget)`) — yaw semantic, pitch depth, they already
-cooperate; `SERVO_FORWARD_MIN` (0.08) client-pose legality while prone; the climbable
-**zero-horizontal-input** ruling (2026-07-31 vine-bounce) overrides EVERYTHING on climbables,
-exactly as today; laneGate; the corner racing-line blend (`blendLeavesLane`-guarded) as
-PASS-THROUGH anchor modification; `arriveOnTarget`'s pinned-heading actuation (now the norm);
-the rejected `steppingOff` pre-brake STAYS rejected (SC:473–489 — do not reintroduce).
-
-### §2.3 Constants — what maps, what's derived, what's new
-
-A key identity makes the ARRIVE gains derived rather than tuned: with `gainP = 1/coast =
-(1−q)/q` for the medium's per-tick horizontal drag `q`, the cascade's error is exactly
-`gainP · (a − (pos + coast·vel))` — **the unified law with that gainP IS `arriveOnTarget`'s
-projected-stop law** (SC:423–424). Physically: `desired_vel(d)` is precisely the speed from which
-a pure-drag coast stops ON the anchor. So ARRIVE's ground/air gains come from
-NOTES-movement-physics §1, not from tuning sessions.
-
-| Unified name | Value | Source (existing constant) | Notes |
-|---|---|---|---|
-| `gainV` | 18.0 | `SERVO_GAIN` (SC:170) | universal today (ground/swim/arrest); `arriveOnTarget` maps with `gainV = coast` instead (see its §3 row) |
-| deadband | 0.02 | `SERVO_DEADBAND` (SC:173) | = `REST_HSPEED`, so HOLD quiescence and `atRest` coincide (DESIGN-arrest-servo §3) |
-| PASS-THROUGH cap | 0.35 | `SERVO_CRUISE` / `SERVO_GROUND_CRUISE` / `PARKOUR_CRUISE` | unreachable ceiling, by design |
-| ARRIVE gainP (ground) | 0.831 | derived: `(1−0.546)/0.546 = 1/GROUND_COAST` | not new — a re-expression of `GROUND_COAST` (SC:424) |
-| ARRIVE gainP (air) | 0.099 | derived: `(1−0.91)/0.91 = 1/AIR_COAST` | ditto (SC:423) |
-| ARRIVE gainP (fluid) | derive | from the swim drag per `mc-swim-physics-model` / DESIGN-submerged-upright-swim.md | matters only inside the last `cap/gainP` blocks; see §6 |
-| HOLD gainP (ground) | 0.75 | `SERVO_CROSS_GAIN` (SC:233) | note: just soft of the derived stone 0.831 — the landscape is already near-critical |
-| HOLD cap (ground) | 0.13 | `SERVO_CROSS_CAP` (SC:234) | stepOffGate's proven pull cap |
-| HOLD gainP (swim) | 1.0 | `UPRIGHT_STATION_GAIN` (SC:1394) | saturates the cap beyond 0.11 bl — "full speed until nearly centred, then ease" |
-| HOLD cap (swim) | 0.11 | `UPRIGHT_SWIM_SPEED` (SC:1386) | the achievable-ceiling rule |
-| pursuit geometry | 1.5 / 6.0 / 0.15 | `LOOKAHEAD` / `SWIM_CTE_GAIN` / `LANE_ADMIT` | anchor-selection layer, unchanged |
-| ARRIVE anchor offset (hazard) | 0.45 | `TURN_ARRIVE_OFFSET` (SC:133) | the near-face point survives as an ANCHOR; the ramp toward it retires |
-| prone thrust floor | 0.08 | `SERVO_FORWARD_MIN` (SC:213) | client-pose legality, survives |
-| **`FACE_ERR_THRESHOLD`** | **NEW** | — | the §2.2 yaw escape hatch. The only genuinely new constant. Justification: the sprint-class-thrust boundary; candidate values in §7 |
-
-**Retired constants** (their behavior becomes emergent): the hazard speed-ramp family —
-`SERVO_HAZARD_RAMP` (0.16), `SERVO_TURN_FLOOR` (0.11), `SERVO_CTE_HALT` (0.40),
-`SERVO_ALONG_HALT_FLOOR`, `TURN_BRAKE_STOP` (0.1), `TURN_BRAKE_RAMP` (2.0),
-`TURN_CRAWL_THROTTLE` (0.28). Hazard handling becomes a MODE SWITCH: the existing hazard
-predicates (`overshootHazard`/`flankHazard`/`pathDropsAhead`, SC:1762+, all unchanged) select
-ARRIVE anchored at the near-face point instead of selecting a bespoke speed ramp. Braking then
-falls out of the cascade with the derived gainP — the arrest-study math (DESIGN-arrest-servo §2:
-counter-thrust stops in ~1.0 bl/8 t where the coast slides ~2.7 bl/26 t on blue ice, and
-degenerates to a near-no-op on stone) is the evidence the cascade brakes at least as well as
-every ramp on every medium.
-
-### §2.4 The ballistic-runup composition — ratified 2026-08-19
-
-`parkourRunupAlign`'s law is a PER-AXIS composition in the jump-axis frame — two instances of the
-same unified cascade, one per axis, sharing the core's actuation tail:
-
-- **Along axis** (unit axis `(ux,uz)`): ARRIVE at the LANDING CENTRE's along-coordinate —
-  `desired_along = signum(dAlong) · min(SERVO_GROUND_CRUISE, ARRIVE_GAIN_GROUND · |dAlong|)`. Over
-  any real runup the 0.35 cap saturates, so the drive is full cruise toward the landing; the anchor
-  is always well ahead of the takeoff stand, never underfoot.
-- **Cross axis**: HOLD on the jump-axis centreline (the line through the landing centre with
-  direction `(ux,uz)`) — `desired_cross = −clamp(SERVO_CROSS_GAIN · c, ±SERVO_CROSS_CAP)` for the
-  bot's cross offset `c` from the line — a bounded pull back onto the axis.
-
-Why not one isotropic ARRIVE at the landing: an isotropic ARRIVE converges the cross error only
-linearly over the remaining distance — the intercept happens AT the anchor — so a long jump
-(gap-4) would launch while still displaced off-axis, violating the planner's prism assumption
-(hitbox inside the 1-wide corridor). The per-axis HOLD makes the cross convergence rate independent
-of jump length. The lane bound ±0.2 is DERIVED, not new: `0.5 − PARKOUR_CELL_MARGIN` (0.3 = the
-player half-width).
-
-**Phase-4 note.** The hard "never LAUNCH while outside the lane" invariant is a containment
-predicate on the jump arm that must be ONE GATE with the cross-HOLD centring actuation (the
-stepOffGate architecture — a refusal predicate without a centring actuation deadlocks, the
-arrival-containment lesson), to be designed when the straight-Parkour runup migrates in Phase 4.
-
-### §2.5 Gate-armed steps drive ARRIVE at the step target — ratified 2026-08-19
-
-The second stepOffGate conviction, from a 60k-tick flagship log at (259,78,448): plan wp4
-`Traverse +z → (259,77,449)` then wp5 `Traverse −x`, and the bot sat in a bit-identical TWO-TICK
-limit cycle for 46k ticks — `src=servo:thrust` (the normal pursuit drive, corner-cutting toward
-wp5's racing line via the 1.5-block lookahead, pushing the bot to x=259.299) alternating with
-`src=hold:takeoff` (at x=259.299 the verbatim containment predicate reads crossErr 0.201 + carry >
-the ±0.2 lane → uncontained → the HOLD restores exactly the pre-drive state). The gate polices the
-CURRENT step's target centreline; the drive steers for the NEXT waypoint's racing line — two
-controllers, two lane definitions, both saturated at fwd=1.00, no geometry involved (STUCK dump:
-floor solid, all air above). The §3 takeoff-centre re-anchor fixed the gate's RESPONSE; this fixes
-the other controller in the dispute.
-
-The ruling: **while the step-off gate is ARMED for the current step (`arrestCarryFrom` declared,
-still grounded on the from column), the drive anchors on the CURRENT step's target centre — ARRIVE
-at `SERVO_GROUND_CRUISE`/`ARRIVE_GAIN_GROUND` (full cruise beyond ~0.42 blocks, emergent easing
-inside), semantic yaw down the step's travel direction, tagged `arrive:step`(`:dead`)** — the
-one-gate principle (refusal, centring and drive share one lane definition) extended to the DRIVE.
-The gate's HOLD (uncontained ticks) is untouched, and the lookahead corner-cut survives everywhere
-else; the efficiency cost on gate-armed ticks is accepted (owner, 2026-08-19: the look-ahead
-steering made the bot a little faster without sacrificing invariants — anchoring on the current
-step's ARRIVE is safe for reaching the goal, just a little less efficient). Convergence: the gate
-predicate is CROSS-axis only (`crossErr + vCross/(1−f)`), the ARRIVE pull is toward the same
-centreline, so the cross error converges and stays contained while the along axis advances the
-step until the foot leaves the from column and the gate disarms.
-
-Wiring: `PhaseRunner` plumbs the armed bit (`SteerControl.stepGateArmed`, set/cleared around the
-phase drive) and the routing lives at `drive()`'s land branch — which is exactly the set of
-gate-armed drives whose anchor could leave the current lane: `computeGeom` clamps the pursuit
-point to the segment, so the direct `steerTowards` callers (Ascend's jump-climb, WalkOff's sprint
-lip) are already in-lane and keep their own jump/sprint inputs, and Descend/Fall already drive
-`arriveOnTarget` at the step target. This is the forward-pulled slice of Phase 2's
-`groundServo`-hazard→ARRIVE mode switch.
-
-#### §2.5.1 Gate-armed ARRIVE consults the hazard predicates — ratified 2026-08-19
-
-The (57,172,255) flagship conviction: a gate-armed approach (wp9 Diagonal → (58,172,255) chaining
-into wp10 Descend → (59,171,255)) drove `arrive:step` at full cruise for the whole approach —
-bypassing groundServo's hazard machinery entirely, so nothing braked for the drop lip — and on the
-disarm tick the legacy `servo:hazard` branch received the full-cruise bot one cell from the lip,
-whose one-tick saturated reverse (the class-2 overshoot) handed the Descend backward momentum and
-slid it off the from-column → envelope fail→HOLD. The ruling: **`arriveOnStep` consults the SAME
-hazard predicate call groundServo's hazard branch uses — `groundOvershootHazard ||
-(groundFlankHazard && crossTrack > FLANK_DRIFT)`, verbatim — and while it fires the ARRIVE anchor
-moves from the step's target centre to the near-face point (target centre − `TURN_ARRIVE_OFFSET`
-along the step's travel direction, groundServo's own hazard aim). Same law otherwise** (cap
-`SERVO_GROUND_CRUISE`, gainP `ARRIVE_GAIN_GROUND`, semantic yaw = travel direction) — braking
-emerges across the whole approach from the anchored easing, and the handoff speed at the lip is
-bounded. Zero new constants; this is §2.3's "hazard handling becomes a MODE SWITCH" paragraph and
-the §3 groundServo-hazard row pulled forward into the gate-armed drive. Tagged
-`arrive:stephaz`(`:dead`) per §4 so the exec log shows the mode switch.
-
-§4 stamp landed with this change: the convicted exec record's NEXT tick — the Descend's first tick,
-owned by its CLEAR phase's hand-off drive whose only steering-capable call is
-`holdUntilOverTargetColumn` — was untagged (the `src` counter froze; the §4 trap verbatim).
-`holdUntilOverTargetColumn` now stamps unconditionally at entry (`hold:overcol:dead`) and re-stamps
-`hold:overcol` on its sneak write; callers that follow it with a real drive overwrite the stamp
-(last-wins, the stationKeep precedent). Diagnostic-only, zero behavior change.
-
-### §2.6 Arrival settle — HOLD at the final plan cell — ratified 2026-08-19
-
-On plan completion (the COME→STAY arrival flip) the bot does not merely drop its inputs wherever it
-first clipped the arrival radius: the arrival captures a settle anchor — the completed plan's FINAL
-waypoint cell, deliberately NOT the come target (under come-loose tolerance the plan ends NEAR that
-cell and the bot must not stand ON it) — and STAY's tick drives the unified core in HOLD at that
-cell's centre (`hold:rest`/`hold:rest:dead`, the proven `SERVO_CROSS_CAP`/`SERVO_CROSS_GAIN` ground
-pull, semantic facing = the anchor direction while off-centre, last yaw held once at rest). The
-deadband quiescence is the rest state, and the anchored pull actively re-centres an externally
-pushed bot — "stand EXACTLY there" is the intent, e.g. keeping a mob spawner active from exact afk
-coordinates (owner's rationale). The conviction: IceCourse `icediag`'s plan ends at (45,151,45) with
-the goal at (46,151,44); on foot-cell entry `done` fired, the mode dropped to STAY, and the bot
-parked on the cell's near corner — 1.87 from the goal centre where the cell CENTRE is 1.41 — so the
-pre-fix "passes" were delivered by accidental post-STAY ice glide, not by the controller. Scope:
-LAND arrivals only this round (grounded, not in water, not on a climbable — a bot arriving swimming
-keeps today's behavior); `/bot stay` (the command — no plan, no anchor) is unchanged, and a
-command-STAY settle would be a separate owner call. The anchor is armed only at TRUE arrival and
-cleared on every mode change / new command, so mid-plan rest states (DESIGN-replan-handoff.md §10's
-drop→rest→reinstall dynamics) never see it. Wiring: `BotNavigator` captures the walked block plan's
-last waypoint on the arrival tick (before `clearPlan` drops it), `AllyBotEntity` arms
-`settleAnchor` at the mode flip and `holdPosition` routes to `SteerControl.restHold`.
-
-## §3 Per-servo migration table
-
-Every inventory row. Expected-change legend: **BI** = byte-identical parameterization exists;
-**COS** = cosmetic-only (same converged trajectory; yaw/tag differences); **BEH** = behavioral,
-with rationale. Anchors are horizontal; vertical columns are untouched per §2.1.
-
-| Servo (SC:) | → Mode | Anchor | cap / gainP | Actuation | Change |
-|---|---|---|---|---|---|
-| `drive` (2224) | survives — becomes the mode DISPATCHER | — | — | — | BI (dispatch order unchanged: climbable release → stance → water → land) |
-| `steerTowards` (328) | PASS-THROUGH | pursuit `q` | 0.35 / — | semantic yaw | BEH: gains the velocity loop it never had — the ice conviction (SC:1174–1179) is the rationale. `-Dorebit.ground.drive=legacy` keeps it during migration |
-| `groundServo` safe (1198) | PASS-THROUGH | pursuit `q` + corner blend (survives as anchor mod) | 0.35 / — | semantic yaw | COS: identical desired-velocity law; yaw stops flapping onto sub-threshold errors |
-| `groundServo` hazard (1198) | ARRIVE (mode switch on the same hazard predicates) | near-face point (target − 0.45 along the leg) | ∞ / 0.831 | semantic yaw | BEH: ramp constants retire; braking emerges. Corner speed profile changes shape but not intent — DESIGN-arrest-servo §2 bounds it |
-| `recenterOnTarget`/`recenterOn` (386) | **RETIRED** → HOLD | target column | 0.13 / 0.75 | semantic yaw | BEH: kills the documented standing-overshoot + deadband-exactly-at-max-momentum defect (SC:432–440). EXCEPTION: on climbables the zero-input ruling holds — HOLD writes nothing horizontal there, exactly today's carve-out |
-| `arriveOnTarget` (491) | ARRIVE (the canonical instance) | target column, projected | ∞ / `1/coast`, `gainV = coast` | ALREADY the norm (SC:449–466) | **BI** — the §2.3 identity is exact; its actuation rulings become the layer |
-| `stationKeep` (653) | HOLD (horizontal) | bot's OWN column | 0.13 / 0.75 | semantic yaw | BEH (small): own-column P-law → anchored station-keep; vertical branch BI |
-| `settleOnOwnColumn` (718) | **RETIRED** (orphan, no callers) | — | — | — | delete |
-| `settleIntoBand` (802) | HOLD (horizontal only) | own column | 0.13 / 0.75 | semantic yaw | vertical band + velocity FF **BI**; horizontal BEH (small) |
-| `inRestingPose` (758) | survives (predicate) | — | — | — | BI |
-| **`stepOffGate` (857)** | predicate **survives as the engage condition** (`predictedOffset` containment, verbatim incl. `PARKOUR_CELL_MARGIN` and the `v/(1−f)` horizon); response **RETIRED** → HOLD | **the TAKEOFF cell centre** (from-cell — kills the class-3 frame mix) | 0.13 / 0.75 | semantic yaw | **BEH — the Phase-1 conviction fix.** The along axis gains a position anchor: carry is answered by a bounded pull back to the takeoff centre, not naked full-key reverse. The (419,66,596) walk-out becomes geometrically impossible (desired always points into the cell, magnitude ≤ 0.13). **Extended (ratified 2026-08-19): gate-ARMED CONTAINED ticks drive ARRIVE at the step target — §2.5** (the (259,78,448) thrust/hold limit-cycle conviction; the drive joins the gate's lane) |
-| `holdUntilOverTargetColumn` (812) | survives (sneak-only) | — | — | — | BI |
-| `holdClimbableStance` (2097) | survives (vertical) | — | — | — | BI |
-| `holdDepth`/`At` (1926) | survives (vertical; swim-move ownership per ruling) | — | — | — | BI |
-| `swimTowards` (897) | PASS-THROUGH | pursuit (cteGain 6) | 0.35 / — | semantic yaw, pitch = depth | BEH: closes the open loop |
-| `swimPitched` (921) | PASS-THROUGH | pursuit | 0.35 / — | yaw semantic, pitch = depth | BEH: same |
-| `swimPitchedCentered` (942) | **RETIRED** → ARRIVE | waypoint centre | ∞ / fluid gainP | pitch = depth | BEH: it is the convicted `recenterOn` P-law in a swim frame (no deadband, no velocity term) |
-| `swimPitchedBraked` (977) | **RETIRED** — subsumed by hazard ARRIVE | near-face point | ∞ / fluid gainP | pitch = depth | BEH: `TURN_CRAWL_THROTTLE` retires with the ramp family; drag-assisted braking becomes cascade braking |
-| `swimPitchedDirectional` (1013) | survives as MODE dispatch (hazard predicate → ARRIVE, else PASS-THROUGH) | — | — | — | COS |
-| `swimServo` (1059) | PASS-THROUGH safe / ARRIVE hazard; degenerate column branch → HOLD | pursuit / near-face / column | 0.35 / fluid gains | `SERVO_FORWARD_MIN` + laneGate survive | BEH at hazard + degenerate (the P-only column pull gains its velocity term); safe branch COS. **Gets a tag (§4)** |
-| `uprightSwimServo` segment (1338) | PASS-THROUGH | pursuit | 0.35 / — | semantic yaw | COS |
-| `uprightSwimServo` degenerate (1338) | HOLD — **the mode's proven prototype** | target column | 0.11 / 1.0 | semantic yaw | **BI** by construction |
-| `parkourAirborne` (1479) | survives — ARRIVE with the predictive boundary floor | landing centre (+`CARRY_AHEAD` colinear / `cnSafe` ice) | prediction-clamped | cross P→V unchanged | BI intent; the `cnSafe` never-brake-into-the-gap invariant survives **verbatim** (ruling) |
-| **`parkourRunupAlign` (1612)** | **RETIRED** → the §2.4 ballistic-runup composition (along ARRIVE + cross HOLD) | the LANDING CENTRE (along) / the jump-axis centreline through it (cross) | 0.35 / 0.831 along; 0.13 / 0.75 cross | semantic yaw (face the axis) | **BEH — the second Phase-1 fix.** The cross axis gains the position anchor it structurally lacks (class 1). The first cut anchored ARRIVE at the GATE point and was REFUTED by the ParkourCourse regression (9–10 trials, 2026-08-19): the takeoff tick IS the whole live exposure — the earlier "delta ≈ nil / eases only inside the final fraction of a block" reasoning was wrong, because the easing region sat exactly on the one live tick — and ARRIVE at a point underfoot made err = −vel on the jump tick, yawed the bot over `FACE_ERR_THRESHOLD` and commanded a backwards launch as the jump arm fired (the backwards phantom hop). The landing-centre anchor saturates to full cruise instead |
-| `parkourLaunchShort` (1642) | survives (predicate) | — | — | — | BI |
-| `steerViaGate`/`pastGate` (1700/1750) | PASS-THROUGH with a gate-staged anchor (gate until `along ≥ gate − 0.05`, then target) | gate → target | 0.35 / — | semantic yaw | **BI** — pass-through by contract (ruling); the no-cross-return / no-arrival-ease omissions ARE the contract; a STOP consumer hands off to a HOLD instance (today: `recenterOnTarget`) |
-| hazard helpers (1762+) | survive — become MODE-SELECTION predicates | — | — | — | BI (incl. the `travelFrame.cy` known caveat and `pathDropsAhead`) |
-| RideBubbleColumn local `holdColumn` | **RETIRED** → HOLD | column centre | 0.13 / 0.75 (in-water caps where submerged) | semantic yaw | BEH: class-2 pure-P law |
-| `swimTowardsDirectional` | **RETIRED** (orphan) | — | — | — | delete |
-
-## §4 The tag/telemetry fix
-
-The unified core stamps `tag()` **unconditionally, first thing, every tick it runs** — the
-stale-tag trap (an untagged servo's ticks reading the PREVIOUS servo's `src` in the exec log,
-which cost real diagnosis time in the swimServo era — inventory bug-class 4) dies structurally,
-not by auditing callers. Tag vocabulary: `pass:<family>` / `arrive:<family>` / `hold:<family>`
-plus the existing `:dead` quiescent suffix — e.g. `pass:ground`, `arrive:swim`, `hold:takeoff`
-(the stepOffGate replacement), `hold:col`. The surviving vertical holds keep their tags
-(`hold:depth`, `hold:floor`, `hold:sneak`); `holdClimbableStance` keeps `lastStance`. Rule going
-forward: **a method that writes any steering input writes a tag in the same call** — the eight
-untagged servos are covered automatically as each migrates onto the core, and no un-migrated
-servo may ship new ticks untagged. Tagging is a static field write — zero cost, allocation-free,
-per the hot-path rule.
-
-Migration-order corollary (§6): the tag stamp for a family lands WITH or BEFORE that family's
-behavior change, so every behavioral diff is attributable in the exec log from its first tick.
-
-## §5 Phased migration
-
-Byte-identical behavior is **NOT expected** at any phase (the point is behavior change on the
-convicted laws); the oracle is **green** on every named gate. **JMH is not applicable — there is
-no search-side change**: SteerControl is follower-side, never on the planner hot path, so per the
-perf-process rules no A/B bench is run for any phase. Each phase is a separate commit at a
-tested-working point (commit-hygiene rule). No timers, no new state, no recovery machinery at
-any phase.
-
-- **Phase 1 — the core + the two convictions.** Extract the unified cascade + actuation layer
-  into SteerControl (one static entry, mode-parameterized; stateless, statics-only,
-  allocation-free) with tags per §4. Re-anchor exactly two servos onto it: `stepOffGate`'s
-  response (predicate untouched; response → HOLD at the takeoff centre — the **along** fix) and
-  `parkourRunupAlign` (→ ARRIVE — the **cross** fix). Everything else still calls its existing
-  law. **Acceptance:** the two flagship freeze sites — the rear-lip walk-out at (419,66,596) and
-  the blocked cross-pull at (260,83,452) — must pass on the long flagship (-MasterWorld, per the
-  worldgen rule); full unit suite; ALL course harnesses green (SwimCourse 21 cards,
-  ParkourCourse, IceCourse, TrapdoorCourse, GateCourse, ReplanCourse).
-- **Phase 2 — ground family.** `groundServo` safe/hazard → PASS-THROUGH/ARRIVE; `steerTowards`'s
-  ground callers (Ascend, WalkOff, legacy drive) onto PASS-THROUGH; the hazard ramp constants
-  retire. Gate: IceCourse (the steerTowards conviction), TrapdoorCourse, GateCourse,
-  ReplanCourse, flagship sync.
-- **Phase 3 — swim family.** The swim pitch family + `swimServo` + `uprightSwimServo` onto the
-  modes; laneGate, pitch ownership, `SERVO_FORWARD_MIN` all preserved. Gate: SwimCourse — all 21
-  cards — plus flagship sync.
-- **Phase 4 — parkour family.** `steerTowards`'s runup/takeoff callers; `parkourAirborne`
-  re-expressed as ARRIVE-with-boundary-floor (or left verbatim if re-expression risks the
-  `cnSafe` invariant — implementer's call; the invariant is non-negotiable). Gate: ParkourCourse,
-  IceCourse.
-- **Phase 5 — arrive/recenter retirement.** `recenterOn`/`recenterOnTarget` → HOLD everywhere
-  (climbable carve-out intact); `stationKeep`/`settleIntoBand` horizontal onto HOLD;
-  `swimPitchedCentered`; RideBubbleColumn `holdColumn`; delete the orphans. Gate: full suite +
-  every harness above + flagship sync.
-
-## §6 Risks
-
-- **Per-medium gainP retuning.** The migration collapses {0.16 ramp, 0.75 cross, 1.0 station,
-  implicit 1/coast} into per-mode gains. Mitigations: the §2.3 identity makes ARRIVE's gains
-  physics, not tuning (and the derived stone 0.831 sits next to the proven 0.75 — the landscape
-  is already near-critical); HOLD's gain matters only inside the last `cap/gainP` blocks
-  (~0.17 bl ground, 0.11 bl swim); each family migrates behind its own phase gate; the
-  `-Dorebit.ground.drive` / `orebit.swim.bleed` A/B sysprop pattern (SC:145–156) gives every
-  phase a same-build legacy leg.
-- **Untagged-servo migration order.** Changing an untagged servo's behavior produces diffs the
-  exec log attributes to the WRONG servo. Hard ordering rule: §4's tag stamp lands with or
-  before each family's behavior change — never a behavioral phase whose ticks are untagged.
-- **Interaction with the fail→hold diagnostic policy.** A normalization bug produces off-envelope
-  motion → `step FAILED (validity envelope)` → HOLD, **loudly** — which is the desired
-  diagnostic mode (the no-recovery rule: nothing masks it). One trap carried over from the
-  autotest notes: everything after the first movement failure is void for metrics, so flagship
-  runs judge the FIRST failure only.
-- **The bamboo blocked-pull is NOT solved here.** Normalization fixes (260,83,452)'s frame flaw,
-  but a servo pulling toward a correctly-chosen anchor THROUGH an unmodeled blocker will still
-  press against it — that is world-model/hazard blindness, and it stays with the
-  arrest-servo/hazard-modeling track (the DESIGN-arrest-servo §8 follow-up family). Do not
-  extend the servo core with blocker special cases — that is the bandaid class the CLAUDE.md
-  header forbids.
-- **Twin-implementation drift with DESIGN-arrest-servo.md.** Its `arrest()` is exactly a HOLD
-  instance (no-target form: desired = 0; seam form: anchor = the seam column with the 0.75/0.13
-  pull). If the two land independently they duplicate the cascade. Resolution is §7 Q2 — but
-  whichever sequencing the owner picks, `arrest()` must be (or become) a caller of the Phase-1
-  core, never a sibling implementation.
-
-## §7 Open questions for the owner
-
-1. **`FACE_ERR_THRESHOLD` — the face-the-error value.** Candidates: (a) the saturation point
-   `1/gainV ≈ 0.055` b/t — yaw onto the error exactly when proportional thrust maxes out, the
-   minimal reading of "needs sprint-class thrust"; (b) a hysteresis pair around it (engage
-   0.07 / release 0.04) if flagship runs show flapping AT the threshold; (c) never — pure
-   semantic yaw, accepting that saturated corrections lose the sprint channel. Recommendation:
-   (a) first, promote to (b) only on observed chatter.
-2. **Does Phase 1 also pick up DESIGN-arrest-servo.md's `arrest()` hooks** (the WAIT / HOLD /
-   seam-CAUTION / U5 stand-still sites), since `arrest()` is a HOLD instance of the same core —
-   or does that stay sequenced after normalization as its own reviewed change? Folding it in
-   makes Phase 1 serve three convictions with one law; keeping it out keeps Phase 1's blast
-   radius at exactly two servos. This doc takes no position; the arrest doc's `icelava` course
-   tile belongs to whichever phase adopts the hooks.
-3. **Ratify the derived-gainP rule** (`gainP = (1−q)/q` per medium) as the ARRIVE default — it
-   is the §2.3 identity with `arriveOnTarget`, but stating it as a RULE means future media (ice
-   ARRIVE: q = 0.900 → gainP 0.111) get their gains from NOTES-movement-physics instead of
-   tuning sessions. The alternative keeps per-site constants and treats the identity as
-   documentation only.
+*Section numbers are load-bearing: code Javadoc and `CLAUDE.md` cite §2.1, §2.2, §2.4, §2.5, §2.6,
+§3, §4 and §8 by anchor, so this rewrite preserves what each number means. Do not renumber without
+fixing the citations (`grep -rn "DESIGN-servo-normalization" src/ internal_docs/ CLAUDE.md`).*
 
 ---
 
-## §8 Gates and completion tests are NOT control laws (added 2026-08-26)
+## §1 What this file is for
 
-§2 governs the LAW — what the servo drives toward. This section governs the TEST — when a phase, a move or a
-re-centre is allowed to declare itself finished. They are different problems and the same tolerances do not
-serve both.
+A **servo** is a per-tick controller that converts *"where the bot should be"* into the keys a
+player would press. The bot has no velocity setter — it presses forward/strafe/jump/sneak and
+vanilla integrates — so every servo is a closed loop over a plant it does not command directly.
 
-### §8.1 The incident
+This document is **the rules a contributor must follow** when writing or touching anything that
+moves the bot. It is deliberately short. The other two halves live elsewhere:
 
-The parkour ALIGN phase (added the same day, to stop a jump being committed while carrying cross-axis
-momentum) shipped with this gate:
+- **What exists right now** — every servo, its anchor, its medium, its callers, and the list of
+  things that were deleted so you stop hunting for them: **`internal_docs/SERVO-INVENTORY.md`**.
+- **Why the physics is what it is** — the coast identity, the input solve, the observer algebra,
+  the convictions in full: **`docs/servos.md`** (public).
+- The distilled version is the 🚨 SERVOS banner in `CLAUDE.md`.
+
+**Rule of first resort: do not write a new servo.** The answer is almost always an existing one
+with a different anchor — `SERVO-INVENTORY.md` §2 is that list. A new servo is a new place for §3's
+two failure modes to reappear.
+
+---
+
+## §2 The one control law
+
+### §2.1 The cascade, and the input solve
+
+One position→velocity→thrust cascade, per tick, stateless, allocation-free. `anchoredServo`
+(`SteerControl:1105`) builds the desired velocity; `actuate` (`:1227`) is the shared
+error→input→keys tail.
+
+```
+anchor a                                      (per-caller — the anchor, the cap and gainP are
+desired = unit(a − pos) · min(cap, gainP·|a − pos|)      the ONLY things that distinguish servos)
+err     = desired − vel                       (POST-drag frame, blocks/tick — what velX() returns)
+u       = (err + vel·(1−q))·k  −  d_est/A     (the SOLVED input, PRE-drag, in key units)
+```
+
+**No linear gain is correct here.** Vanilla's ground tick is `v' = (v + A·u)·q` with friction at
+the **end**, so the velocity the servo reads is post-drag while the input it computes acts pre-drag.
+Solving that recurrence gives `u = (d − v·q)/(A·q)`, i.e. `u = (err + v·(1−q))·k` — and the
+`v·(1−q)` term is exactly what no constant can express. `SERVO_GAIN = 18` is ≈ `1/(A·q) = 18.7` on
+stone at walk accel, which is the right number *only if the error were already pre-drag*; it is
+not, so that form systematically **over-commands** and `min(1, …)` clips the excess to full
+throttle. Convicted at `(278,113,352)`: the exact input was 0.844, the gain asked for 1.095, the
+clip sent 1.000, and full throttle reversed the velocity almost symmetrically — a permanent 2-cycle
+(`actuate`'s own comment, `:1234–1260`).
+
+**Both constants come from the medium, every tick — never from a constant:**
+
+| | drag `q` | accel `A` / scale `k = 1/(A·q)` |
+|---|---|---|
+| ground | `dragQ(b)` `:1133` = `slipperiness(feet−1) · 0.91` | `inputK(b,q)` `:1142` = `1/(A·q)`, `A = 0.1·1.3 · (0.21600002/friction³) · 0.98` |
+| water / lava | `swimDrag(prone)` `:1682` = 0.9 prone, 0.8 upright | `A = WATER_ACCEL = 0.02` (`swimArrive:1894`, `waterAnchoredDrive:2074`) |
+
+That is why ice steers badly and why a fixed gain could not know: at friction 0.98, `A = 0.030`
+against stone's `0.130` — a quarter of the authority.
+
+**`gainP` is physics, not a tuning knob.** `gainP = (1−q)/q` is the speed from which a pure-drag
+coast stops exactly ON the anchor, so `min(cap, gainP·d)` means *"go as fast as I can while still
+being able to stop here by doing nothing"*. `groundArriveGain` (`:1575`) and `swimArriveGain`
+(`:1710`) derive it per tick from the medium. **Do not tune a gain; derive it** — future media get
+their numbers from `NOTES-movement-physics.md` §1. (See §6: the coast identity itself is under
+owner review.)
+
+**`cap` must be ACHIEVABLE in the medium** for any servo that is meant to converge. An unreachable
+cap does not merely saturate the throttle — *it rotates the facing away from the correction*
+(`:1595`), because the error becomes dominated by its `dir·cap` term and collapses onto the raw
+pursuit direction. That is what made all seven retired swim drives reduce to "hold full forward,
+face something" against a 0.18 b/t sprint terminal. PASS-THROUGH is the one deliberate exception:
+it *wants* the cap unreachable so `gainP` never engages and the bot simply travels.
+
+Three modes fall out of the anchor and cap alone: **PASS-THROUGH** (moving pursuit point,
+unreachable cruise ceiling), **ARRIVE** (fixed point, terminal cap — braking is *emergent*, no ramp
+constants, no brake branch), **HOLD** (fixed point, small achievable cap — station-keeping that
+actively brakes external push at the anchor).
+
+### §2.2 Actuation — the head points where you are going
+
+**Yaw is SEMANTIC.** The head faces the step's target or the direction of travel; it does *not*
+face the error vector, because a sub-saturation correction would then pirouette the bot off ledges.
+The input is resolved in the facing frame and both channels are driven:
+
+```
+setForward = u · heading      (SIGNED — backpedal is legal; braking is a moon-walk, not a spin)
+setStrafe  = u × heading
+saturated as a VECTOR, never per-component
+```
+
+Clamping the two channels independently would tilt the commanded direction exactly when the
+correction matters most.
+
+**The escape hatch is exact, not a threshold.** The servo yaws onto the correction precisely when
+`|u| > 1` — "more than full input is required", which is also when sprint authority (forward only)
+is the only channel left. `FACE_ERR_THRESHOLD` was the hand-set stand-in for this and is now dead
+code (§5).
+
+**Coexisting rulings that override the above and must survive any rewrite:**
+- **Climbables: zero horizontal input** (2026-07-31 vine-bounce). Any horizontal input near a
+  climbable trips vanilla's involuntary climb, so a settled bot must command *exactly* zero — not
+  "small". `recenterOn`'s exact-zero dead-band and `arriveOnTarget`'s dead-band-on-the-projection
+  both exist to keep that guarantee.
+- **`SERVO_FORWARD_MIN` (0.08)** — prone client-pose legality; the servo never fully releases W
+  while prone-sprint-swimming.
+- **Pitch belongs to the depth target** in water, not to the horizontal law; in the prone pose
+  vanilla steers the whole vertical axis off the look, so `faceTowards` is the only pitch write on
+  the swim path.
+
+### §2.3 The disturbance feed-forward
+
+**Every term of the cascade vanishes as the error does.** That is structural, not a tuning fault:
+under a *constant* external push (flowing water, a bubble column, a mob leaning on you) the
+scheduled thrust shrinks with the remaining distance while the push does not, and the crossing
+point is a stable attractor short of the anchor. A correct gain does not fix it — nothing in the
+law survives at zero error to oppose a force that does. That is the flagship `(492,37,576)` freeze.
+
+The answer is one additive term, and **no new gain**: carrying a per-tick disturbance `d` through
+the same recurrence `actuate` already solves gives `u_ff = d/A`. It is *exact* rather than
+approximate because vanilla adds fluid push in `baseTick`, before `travel` applies the input accel
+— both pre-drag, one frame.
+
+`d` is estimated by an **integrating** observer (`observeDisturbance:1210`, `ServoMemory`):
+`r = (vel − lastDesired)/q` is the error in the estimate, and
+`d_est ← clamp(0.98·d_est + 0.35·r, ±0.08)`. It must integrate, not average: a low-pass would decay
+to zero the moment compensation started working and hand the push straight back.
+
+**It arms only when last tick's solve was actually deliverable** — not saturated (`|u| ≤ 1`), not
+quiescent, and **no horizontal collision** (*a wall is not a force to fight*; compensating for one
+just presses harder into it), plus a position-jump reset for a teleport or re-seat.
+`BotSteering.servoMemory()` defaults to `null` (`BotSteering:348`), so the observer is off unless a
+real bot supplies memory and a test double is never silently opted in.
+
+**Rule for a new input-writing law:** either feed the observer completely — record what you
+*solved for* (`lastDesired`, `lastX/Z`) and re-arm under those three conditions — or leave
+`ServoMemory` untouched. A half-fed observer measures itself instead of the world.
+
+### §2.4 Per-axis composition — when one anchor will not do
+
+`parkourRunupAlign` (`:2429`) is two instances of the same cascade in the jump-axis frame, sharing
+`actuate`: **ARRIVE** on the along axis at the landing centre, **HOLD** on the cross axis on the
+jump-axis centreline. Why not one isotropic ARRIVE at the landing: an isotropic law converges cross
+error only linearly over the remaining distance — the intercept happens *at* the anchor — so a
+long jump would launch while still displaced off-axis, breaking the planner's 1-wide-corridor
+assumption. The per-axis form makes cross convergence independent of jump length.
+
+**Rule:** compose per-axis *through* `actuate`. There is exactly one copy of the actuation math and
+a second one is a defect, not a variant.
+
+### §2.5 One lane, one law — gate-armed drives
+
+While the step-off gate is armed for the current step, the drive anchors on the **current** step's
+target (`arriveOnStep`, via the `stepGateArmed` flag `:1438`), so the refusal predicate, the
+centring actuation and the drive all police **one** lane definition.
+
+The conviction (`:1429`): at `(259,78,448)` the bot sat in a bit-identical two-tick limit cycle for
+46,000 ticks — the pursuit drive steering for the *next* waypoint's racing line, alternating with
+the gate's HOLD restoring the pre-drive state, both saturated, no geometry involved.
+
+**The generalisation is the rule:** a refusal predicate and the drive it polices must measure the
+same line — and a refusal predicate without a centring actuation deadlocks.
+
+### §2.6 Arrival settle — HOLD at the final plan cell
+
+On plan completion the bot does not drop its inputs wherever it first clipped the arrival radius.
+The arrival captures a settle anchor — the completed plan's **final waypoint cell**, deliberately
+not the come target — and STAY drives `restHold` (`:1351`) in HOLD at that cell's centre, ground
+pair `SERVO_CROSS_CAP 0.13` / `SERVO_CROSS_GAIN 0.75`. *"If you tell the bot to stand in a specific
+location, you want it to stand exactly there"* (owner) — e.g. holding exact afk coordinates. The
+dead-band quiescence is the rest state, and the anchored pull re-centres an externally pushed bot.
+
+Conviction: IceCourse `icediag`'s plan ends at `(45,151,45)`; pre-fix the bot parked on the cell's
+near corner at x ≈ 45.19, and the "passes" were delivered by accidental post-STAY ice glide rather
+than by the controller (`RestHoldTest`).
+
+Scope: **land arrivals only** (grounded, not in water, not on a climbable), anchor armed only at
+true arrival and cleared on every mode change / new command, so mid-plan rest states never see it.
+Command `/bot stay` — no plan, no anchor — is unchanged.
+
+---
+
+## §3 Position-only and velocity-only servos are DEPRECATED
+
+They are **deviations from the ideal, not alternatives.** New code must not add either. The few
+that survive in the tree are carve-outs by explicit ruling (listed with their reasons in
+`SERVO-INVENTORY.md` §3/§4) — they are not precedent.
+
+**POSITION-ONLY** — a pure P-controller: `if (d > deadband) { face target; setForward(min(1,d)); }`.
+It is blind to its own motion.
+
+> *Failure signature: a **standing offset** under any constant disturbance.* Its output shrinks as
+> it closes; the push does not; where the curves cross is a stable attractor short of the target.
+> Convicted at `(481,41,585)` (`SteerControl:427`): a flooded `Pillar` sat 0.371 off-centre with the
+> servo commanding exactly `min(1, √(0.371² + 0.200²)) = 0.42` — the observed throttle, to the digit
+> — for **1,056 consecutive ticks**; off-centre, its box overlapped a neighbouring column whose
+> stone sat at head height, so every jump impulse was eaten and the pillar could never rise.
+> Second signature: its dead-band goes silent **exactly where the momentum is largest** — the `Fall`
+> into `(82,115,218)`, where it commanded 0.00 at peak carry (`:500`).
+
+**VELOCITY-ONLY** — a velocity setpoint (zero, or a cruise direction) with no position term. It
+cannot see where it is, so it walks away from the place it was supposed to hold.
+
+> *Failure signature: a **180°-per-tick facing flip at saturated throttle** near a target.* As the
+> bot closes, the scheduled speed drops below the residual velocity, so the sign of
+> `(desired − actual)` flips every tick — and a law that faces its error spins with it.
+> Convicted twice: the rear-lip walk-out at `(419,66,596)`, where an along setpoint of identically
+> zero turned forward carry into a full-key **reverse** that walked the bot out of the very cell it
+> was holding, the gate self-disengaged and the move's validity envelope fired (`:1380`); and the
+> deleted `groundServo`'s slowstep limit cycle.
+
+**The replacement is always an anchored HOLD** — the same §2.1 cascade with a small achievable cap.
+On ground the proven pair is `SERVO_CROSS_CAP 0.13` / `SERVO_CROSS_GAIN 0.75`; only the anchor
+changes (the takeoff cell centre for a step-off carry, the bot's **own** column for a station-keep,
+the final plan cell for the arrival settle). The structural guarantee is what makes this a rule and
+not a preference: **a position-anchored law cannot walk away from its anchor** — from inside the
+cell the desired velocity always points back into it, bounded by the cap, so the `(419,66,596)`
+walk-out became geometrically impossible rather than merely unlikely.
+
+---
+
+## §4 Every method that writes a steering input writes a tag
+
+`tag()` (`:2934`) stamps `lastDrive`, which is the exec log's `src` field. The rule:
+**a method that writes any steering input writes a tag in the same call, unconditionally, before
+any early-out** — including the path where it decides to write nothing (a drive that ran and chose
+to write zero still names itself). An untagged tick reads the *previous* servo's `src`, which
+silently points a diagnosis at the wrong code and has cost real time.
+
+Cascade servos get this for free: `actuate` stamps before any input write or return (`:1232`).
+`tagAlso` (`:2943`) **appends** instead, for an arm that runs *after* the drive and writes one
+input (`climbableDipRecover`). Tagging is a static field write — allocation-free, per the hot-path
+rule.
+
+---
+
+## §5 Known deviations — the backlog
+
+Two servos still run the retired actuation `faceHorizontally(err); setForward(min(1, SERVO_GAIN·|err|))`.
+Both are in **air**, where the accel is not the ground value either, so they carry the same frame
+error the ground family shed on 2026-08-26 and the water family on 2026-08-31.
+
+| Servo | line | What is wrong |
+|---|---|---|
+| `parkourAirborne` | `:2348` | Faces the raw velocity error and applies the stone-walk gain 18. Airborne `A` is 0.026 sprint / 0.02 walk against `q = 0.91`, so the honest `1/(A·q)` is ~42/55 — and the `v·(1−q)` frame term is omitted outright. Its **position** half (the touchdown predictor and the `cnSafe` never-brake-into-the-gap floor) is correct and must survive any re-expression **verbatim**. |
+| `steerViaGate` | `:2647` | Same actuation, same two faults. Its desired velocity is `dir · SERVO_GROUND_CRUISE (0.35)` — an **unreachable** cap, precisely the defect that collapsed the swim family's facing onto the raw pursuit direction (§2.1). |
+
+**Both also stamp no `src` tag** — verified 2026-09-01: neither method body contains a `tag()` call
+(the file's stamps jump from `:2065` straight to `:2934`). So the exec log's `src` is **stale for
+every tick they own**. Reading a trace through a parkour arc or a diagonal-parkour runup, `src`
+names whatever ran before them. That is an independent second reason to convert them, and a trap
+worth knowing *before* you trust a trace.
+
+Both are green under `ParkourCourse` / `IceParkourCourse`. They want their own reviewed conversion,
+not a drive-by.
+
+Also standing:
+
+- **A KNOWN-WRONG prediction is knowingly retained in `parkourCrossSettled`** (owner ruling 2026-09-02).
+  It predicts cross drift with the pre-correction `q/(1−q)` coefficient AND asks the wrong question
+  entirely — a resting-place test, at GROUND drag, over an INFINITE horizon, about a bot one tick from
+  leaving the ground. What decides whether the jump lands in-lane is drift over the **flight**: finite
+  (~11–16 ticks), at **air** drag (q = 0.91), actively corrected by `parkourAirborne`. Open-loop that sum
+  is `(1−0.91¹²)/(1−0.91) = 7.53·vCross`, so neither 1.20 nor 2.20 is right. **Do not swap the
+  coefficient** — a five-run parkour bisect showed the corrected value costs 5.3% of takeoff speed and
+  fails `perpdiag.fall2g2`, because cross-cancel is serialised AHEAD of the run-up so every tightening is
+  paid for in launch speed. See the banner comment at the call site. The real fix is the destination-
+  velocity arc below, not a better threshold.
+- **DESTINATION VELOCITY — proposed and TABLED** (owner 2026-09-02, behind the pending perf arc). Servos
+  today target a position and always schedule desired velocity → **0** at the endpoint; the next move
+  re-accelerates from rest. Giving a move a *terminal* velocity ("reach the endpoint facing the next
+  move's endpoint, at full speed") would dissolve three symptoms of that one missing term: the cross-gate
+  trade-off above, the "preserve momentum if the next block is inline" look-ahead hack, and a residual ~5%
+  takeoff-speed loss (`perpdiag.fall3g2` 0.4606 → 0.4375, survives the cross-gate revert; suspected
+  `groundArriveGain` easing on an approach that is not an arrival). **Prerequisite:** settle the
+  unreachable ground cap first — `SERVO_GROUND_CRUISE = 0.35` against a real stone terminal of
+  `A·q/(1−q) = 0.153` b/t. Water already derives its cap (`swimTerminal`, `:1836`); there is no
+  `groundTerminal`. A destination velocity means nothing while every schedule saturates.
+- **`FACE_ERR_THRESHOLD` (`:1034`) is dead code** — no executable reader; `actuate` replaced it with
+  the exact `|u| > 1`. Removing a field is a code change and needs the owner. *(Deleted 2026-09-01 on
+  owner ruling, along with `BotManager.removeAllBots` and `SteerControl.crossTrack`.)*
+- **The sprint assumption** (`inputK`): `BotSteering` has no sprint getter, so the sprint accel is
+  assumed. Walking then **under**-commands by 23% (`achieved = 0.77 · required`), which converges
+  geometrically. Assuming walk while sprinting would **over**-command, which oscillates. The
+  direction is deliberate; a sprint seam would make the solve exact.
+
+---
+
+## §6 Open question — do not resolve
+
+`SteerControl` currently spells the zero-input drift sum **two different ways for the same physical
+quantity**: `q/(1−q)` (`AIR_COAST`/`GROUND_COAST` `:486–487`, `columnSettled` `:473`, and by
+reciprocal every ARRIVE gain) versus `1/(1−q)` (`stepOffGate` `:1405`, whose own Javadoc derives it
+from the vanilla integration order). The two live stone numbers are 2.20 and 1.20 — exactly one
+term apart. **Raised 2026-09-01 and escalated to the owner; under separate investigation. Do not
+act on it in either direction, and do not treat either spelling as settled.** Detail and citations:
+`SERVO-INVENTORY.md` §7.4.
+
+---
+
+## §7 Where the rest lives
+
+- **`internal_docs/SERVO-INVENTORY.md`** — what exists: §2 the reuse list (cascade servos), §3
+  everything else that writes inputs, §5 what was deleted, §6 live constant values. Rebuilt
+  2026-09-01 against the same commit as this file.
+- **`docs/servos.md`** — the public explainer: the coast derivation, the input solve, the observer
+  algebra, the convictions in full.
+- **`internal_docs/NOTES-movement-physics.md`** §1 — the vanilla constants every gain derives from.
+- **`internal_docs/DESIGN-arrest-servo.md`** — the braking study. Its `arrest()` is a HOLD instance
+  of this core; if it is ever built it must be a **caller** of the cascade, never a sibling
+  implementation.
+- **`CLAUDE.md`** 🚨 SERVOS — the distilled banner, and the entry point that sends people here.
+
+---
+
+## §8 Gates and completion tests are NOT control laws
+
+§2 governs the **law** — what the servo drives toward. This governs the **test** — when a phase, a
+move or a re-centre may declare itself finished. They are different problems and the same
+tolerances do not serve both. A control-law fix does not fix a gate.
+
+**The rule: a completion test must not name an instantaneous velocity.** An instantaneous-velocity
+gate is hostage to whatever transient the servo happens to be in, so a saturated or over-commanding
+servo can hold it unsatisfied indefinitely — and a phase whose advance condition is unsatisfiable
+is a **wedge by construction**. No timer, no recovery and no servo tuning rescues it, and per the
+no-recovery rule none should be added to try.
+
+**Gate on the projected resting state instead:**
 
 ```java
-return Math.abs(crossErr) < COLUMN_DEADBAND && Math.abs(crossVel) < SERVO_DEADBAND;
-```
-
-Position term, velocity term, both present — and it still wedged the long flagship at `(278,113,352)` inside
-600 ticks. The trace is unambiguous:
-
-```
-phase=0/5 src=parkour:align x=278.465 vel=(-0.0346,0) yaw=-90 fwd=1.00
-phase=0/5 src=parkour:align x=278.528 vel=(+0.0346,0) yaw=+90 fwd=1.00
-phase=0/5 src=parkour:align x=278.465 vel=(-0.0346,0) yaw=-90 fwd=1.00
-```
-
-The bot sat **0.035** off the centreline — deep inside `COLUMN_DEADBAND` — while its cross velocity chattered
-at `±0.0346`, permanently outside `SERVO_DEADBAND`. The servo's own error landed just past
-`FACE_ERR_THRESHOLD`, so `actuate` took the yaw-onto-the-error escape and commanded **full throttle**, which
-moves cross velocity by ~0.069 in a single tick and overshot a 0.035 error symmetrically. Forever.
-
-### §8.2 What actually went wrong — TWO defects, and the first one is in `actuate`
-
-The first published version of this section blamed an "actuator quantum": one tick of the smallest useful
-input supposedly moved velocity more than `SERVO_DEADBAND`, making the gate unsatisfiable. **That was wrong,
-and it is corrected here rather than quietly rewritten because the wrong version was committed.**
-`setForward` takes a continuous float; there is no quantum. A partial-throttle tick settles this state
-exactly. Worked from the convicted numbers (the bot was `spr=false`, so `A = A_walk = 0.0980`, `QG = 0.5460`):
-
-| quantity | value |
-|---|---|
-| `crossVel`, `crossErr` | `−0.0346`, `+0.0350` → `desiredCross = 0.0263` |
-| `actuate` err (post-drag frame) | `0.0609` |
-| commanded `min(1, 18 · err)` | `1.095` → **clipped to 1.000** → next `v = +0.0346` (reverses) |
-| **exact** input `(desired/QG − v)/A` | **`0.844`** → next `v = +0.0263` = desired, **settles** |
-| implied correct gain here | `13.86`, not 18 |
-
-**DEFECT 1 — `actuate`'s gain is an approximation in the wrong frame.** `err = desired − actual` is formed in
-the POST-drag frame (what `velX()/velZ()` return), but the input acts PRE-drag, since vanilla applies friction
-at the end of the tick. The exact input is closed form, `u = (desired/QG − actual)/A`, and no linear gain can
-express it because of the `1/QG` on the desired term. `SERVO_GAIN = 18` ≈ `1/(A·QG)` = 18.7 — correct only if
-the error were already pre-drag — so the servo over-commands (~30% here), `min(1, …)` clips the excess to full
-throttle, and full throttle happens to reverse this velocity almost symmetrically. Hence the clean 2-cycle.
-Same frame confusion as the parkour takeoff lead term.
-
-**DEFECT 2 — the gate named an instantaneous velocity.** Even with a correct servo this is the wrong shape: a
-completion test that reads instantaneous velocity is hostage to whatever transient the servo is in, and an
-over-commanding or saturated servo can hold it unsatisfied indefinitely. A phase whose advance condition is
-unsatisfiable is a wedge by construction — no timer, no recovery, no servo tuning rescues it.
-
-Note that the servos themselves use `SERVO_DEADBAND` safely, because they are POSITION-ANCHORED: a transient
-costs them a little thrust and nothing else, since the position term keeps pulling them in regardless. **The
-dead-band is fine as a "stop pushing" threshold and wrong as a "we are done" threshold.** That distinction is
-the whole of §8; defect 1 is tracked separately as a fix to `actuate`.
-
-### §8.3 The shape a gate should take
-
-Ask where the bot will END UP, not where it is:
-
-```java
-double coast = q / (1.0 - q);                      // q = blockFriction × 0.91, the medium's own drag
+double coast = q / (1.0 - q);                       // q from mediumDragQ(b) — the medium's own drag
 return Math.abs(offset) + Math.abs(velocity) * coast < tolerance;
 ```
 
-This is a projected resting position. It is a smooth function of the state (no chatter), it needs no tolerance
-of its own beyond the geometric one the phase already has, and it separates the real cases cleanly — measured
-on the two flagship states this gate has to tell apart:
+It answers *"where will I end up"*, which is what the caller actually wants; it is smooth in the
+state, so it cannot chatter; and it needs no tolerance of its own beyond the geometric one the
+phase already has.
 
-| state | offset | cross vel | projected | verdict |
-|---|---|---|---|---|
-| step-10 entry (a +Z `Ascend` into an +X jump) | 0.011 | 0.130 | **0.167** | align — it launched 0.181 off and lost the jump |
-| the `(278,113,352)` chatter | 0.035 | 0.0346 | **0.077** | settle — harmless, and releasing is what avoids the wedge |
+The conviction — `(278,113,352)`, a gate that had both a position **and** a velocity term and still
+wedged the long flagship inside 600 ticks (`:2516`): the bot sat **0.035** off the centreline, deep
+inside `COLUMN_DEADBAND (0.15)`, while a saturated cross correction flipped its velocity between
+±0.0346 every tick, permanently outside `SERVO_DEADBAND (0.02)`. The phase never advanced. Note
+that the servos themselves use `SERVO_DEADBAND` safely, because they are **position-anchored** — a
+transient costs them a little thrust and nothing else. *The dead-band is fine as a "stop pushing"
+threshold and wrong as a "we are done" threshold.*
 
-Pinned by `SteerControlTest.parkourCrossSettled_firesOnTheFlagshipCarry_andReleasesTheChatterThatWedgedIt`,
-which asserts both rows directly.
+Live implementations to copy rather than reinvent: `columnSettled` (`:467`), `parkourCrossSettled`
+(`:2505`), `holdDepthAt` (`:2795` — the same rule applied to a *decision variable*: it decides on
+the projected resting **height** `y + velY·(0.8/0.2)`, not on `y`), and `holdWithinKeyBudget`
+(`:1175`), which asks the servo's own question — *can the keys cancel the velocity I have?*
+(`|u| ≤ 1` with `err = −v`) — instead of a hand-set speed threshold, so a gate and its servo can
+never drift out of agreement.
 
-### §8.4 Generalisation
-
-Every completion test in the follower should be read against this: `Movement.atWaypoint`'s containment band,
-`Swim.reachedSwim`'s band, `PhaseRunner` advance conditions, and every `failWhen` envelope. A test that names
-an instantaneous velocity, or a distance smaller than a tick of travel at the speed in play, is the same bug.
-See also the `cell-quantized-length-bugs` memory — that is this rule in the position axis.
+**Generalisation.** Read every completion test in the follower against this: `Movement.reached` /
+`atWaypoint`'s containment band, `Swim.reachedSwim`'s band, every `PhaseRunner` advance condition,
+every `failWhen` envelope. A test that names an instantaneous velocity — or a distance smaller than
+one tick of travel at the speed in play — is the same bug. See the `cell-quantized-length-bugs`
+memory: that is this rule in the position axis.

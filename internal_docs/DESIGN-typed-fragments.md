@@ -79,7 +79,14 @@ than walking (5.61 vs 4.32 b/s) ⇒ swim ≈ **0.77**.
 
 Stripped mass disappears (those components become real typed fragments). Remaining fc==0 =
 genuinely nothing passable kept (coarse mine-through mass); fc==63 stays the CAP-COLLAPSED
-sentinel (v6 rule). MAX_FRAGMENTS=62 unchanged — cap safety gated on the §8 census.
+sentinel (v6 rule). MAX_FRAGMENTS unchanged by THIS design — cap safety gated on the §8 census.
+
+> **CORRECTION 2026-09-01.** This line said `MAX_FRAGMENTS=62`. It is **61**, with real ids **0..60**,
+> and the id space above it holds three sentinels: 61 = `CORNER_FRAG` (taken by the corner-crossing arc
+> on 2026-08-28, after this document was written), 62 = `VIRTUAL_START_FRAG`, 63 = `VIRTUAL_GOAL_FRAG`.
+> The persisted COUNT field is a SEPARATE space, where 63 = `FRAGMENT_COUNT_COLLAPSED`. Also: the
+> "v6"/"v7" in this document name semantic generations, not wire versions — `CostPyramidCodec.VERSION`
+> is **1**, pinned pre-release by owner ruling 2026-08-09.
 
 ## §5 Implementation map
 

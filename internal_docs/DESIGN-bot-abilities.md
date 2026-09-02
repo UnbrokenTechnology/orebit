@@ -183,6 +183,13 @@ Version-stable (lives in `src/`, like the rest of BotInventory).
 
 ## §4 Farming (summary; detail ratified at feature start)
 
+> ### 🚧 STATUS 2026-09-01 — **known buggy, owner-reported.** No specific defect list yet; treat farming
+> as unfinished and expect to re-derive rather than trust the shipped behaviour. Note that the shipped
+> machine is a PERSISTENT loop, not the single pass this document and `FarmCommand`'s Javadoc originally
+> described: running out of work enters `FarmPhase.WATCH`, which re-surveys every 200 ticks forever.
+> (`FarmCommand`'s Javadoc corrected 2026-09-01; this document's §4 prose has not been re-audited.)
+> See the abilities-improvement note in §5.
+
 - `platform/ItemUse` overlay seam: `ItemStack#useOn(UseOnContext)` with an UP-face
   `BlockHitResult` — the exact server-guarded path `ServerPlayerGameMode.useItemOn` runs; handles
   tilling (HoeItem TILLABLES: grass/dirt/dirt path → farmland, needs air above), planting
@@ -200,6 +207,27 @@ Version-stable (lives in `src/`, like the rest of BotInventory).
   excluded from placeable selection.
 
 ## §5 Fighting (summary; detail ratified at feature start)
+
+> ### 🚧 STATUS 2026-09-01 — **SHIPPED COMBAT DEVIATES FROM THIS SPEC. It needs an improvement arc.**
+>
+> The abilities arc was built by a single one-shot workflow, and — as has happened repeatedly with
+> workflows on this repo — the agents narrowed the plan where they judged it over-specified. Three
+> deviations were found by a documentation audit and **ruled by the owner as things to fix later, not
+> as the spec being wrong**:
+>
+> | §5 specifies | What shipped | Owner ruling |
+> |---|---|---|
+> | targets = hostiles targeting the bot **plus hostiles within an engage radius** | only the first half (`BotFighter.java:99`) — **the bot never initiates** | spec is right; the bot was supposed to attack hostiles within the engage radius |
+> | weapon chosen **by attack damage** | a name/material ranking table, `sword > axe` then tier (`BotInventory.java:629-643`) — so a netherite axe (damage 10) loses to a wooden sword | spec is right; choose by damage |
+> | cadence from the held weapon's **`ATTACK_SPEED`** | vanilla's `getAttackStrengthScale` ticker (`MobStrategy.java:62-64`) | no strong preference, but ATTACK_SPEED would let us compute proper **damage-per-second** instead of damage-per-hit — the better target |
+>
+> Two smaller drifts, where the CODE is right and this document is stale: the skeleton strafe is
+> **deferred** (`SkeletonStrategy.java:13-14`), and schematics live at `<server dir>/orebit-schematics/`,
+> not `<world>/orebit/schematics/` (§6).
+>
+> **Scope note:** fixing all of this is a real arc, not a patch — deliberately NOT attempted alongside the
+> 2026-09-01 documentation pass. The public page `docs/abilities.md` documents the SHIPPED behaviour, so
+> it is honest today and will need updating when this arc lands.
 
 - `BotFighter`, pre-dispatch interrupt (§2.3). Target model: hostiles targeting the bot
   (`Mob#getTarget() == bot` — the bot is a first-class mob target when `survival.takesDamage=true`;
@@ -220,6 +248,21 @@ Version-stable (lives in `src/`, like the rest of BotInventory).
   kite, full-charge hits.
 
 ## §6 Building (summary; detail ratified at feature start)
+
+> ### 🚧 STATUS 2026-09-01 — **essentially UNTESTED.** The owner has never exercised it (it needs
+> Litematica schematic files to drive) and has asked that it be LEFT ALONE for now. Three notes:
+>
+> - ❌ **"builds top-down, roof hovering in the air" — REFUTED.** `BotBuilder.java:196-203` sorts
+>   **bottom-up**: *"lower Y strictly first (support before supported)"*, distance breaking ties.
+> - ❓ **No scaffolding / temporary blocks — UNVERIFIED and plausible.** Nothing in `BotBuilder` places
+>   a temporary block to reach a cell; when nav gives up it drops the cell into `unreachableCells`
+>   rather than building its own access. Self-trapping while building is untested.
+> - ⚠️ **Latent:** `finish()`'s `couldn't finish N cells` branch appears DEAD — `remaining` is provably
+>   always 0, since every entry into `buildScan` has an empty `workQueue` (`:120` clear, `:153` clear,
+>   or the `peekFirst() == null` transition at `:212`). Deliberately NOT changed, per the owner.
+>
+> Also stale in §6 below: schematics ship at `<server dir>/orebit-schematics/`, not
+> `<world>/orebit/schematics/`.
 
 - `.litematic` parser in core: gzip NBT; per region min-corner = per-axis
   `min(pos, pos + (size>=0 ? size-1 : size+1))`, dims = abs(size); palette list of

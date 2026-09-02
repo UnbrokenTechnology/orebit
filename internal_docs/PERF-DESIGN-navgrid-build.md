@@ -147,6 +147,22 @@ remaining optimism is the CROSS-CHUNK *lateral* edge (a NavGrid whose lateral ne
 scratch), which stays air-optimistic and is fixed by the cross-grid **scan-neighbour-face + scatter**
 follow-on (step 3, gathers nothing at runtime), NOT by any vertical-seam reset. **Ship continuous-carry.**
 
+> **PROVENANCE NOTE 2026-09-01 — the cited evidence is HISTORICAL; do not go looking for it in `src/test`.**
+> The correction above (and its restatement in §2) stands and is verifiable, but BOTH cite
+> `FluidScatterIdentityTest` fixture D, which no longer exists on disk. The flowing predicate was retired by
+> the 2026-08-10 lava-only ruling and the 2026-08-17 any-fluid widening (the two supersession blocks at the
+> top of this section), and the `DEPTH_COL_FLUID` per-column carry died with it — so there is no seam carry
+> left to reset, and the discriminator fixture went with the rename to `ScatterIdentityTest` (its successor
+> exercises both seam directions for the stateless dilation, but cannot and does not test carry-vs-reset).
+> To re-read the evidence, go to the commit: `git show d6a1f87` (message + the
+> `FluidScatterIdentityTest` fixture `buildRich` case D — water at world y15 AND y16 with air beneath the
+> pair, the y16 cell non-flowing only because the carry crossed the seam and saw real fluid below it).
+> The reasoning is also re-derivable from the retained gather without the test: `risksFluidFlow` was called
+> at rows `y+1`/`y+2` of a floor cell `y >= 0`, so its below-read is `>= y >= 0` — never below the section —
+> and a source at a section's row 0 is only ever evaluated as a SOURCE by the section BELOW, reaching up
+> through the 3-row overscan, where the cell under it is ordinary in-scratch data. The gather was never
+> air-optimistic downward for this predicate; hence continuous carry, not reset.
+
 **Why it wins (measured target):** in fluid-free terrain there are **zero** flowing cells → zero scatter →
 the ~32-read `risksFluidFlow` collapses to **1 bit-test + 2 scratch reads/cell**, and a per-column
 "any-flowing" flag falls out of the sweep for free (skip the two `adjFlow` reads when the column had no
