@@ -240,7 +240,7 @@ public final class Traverse implements Movement {
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
                 if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
-                long fd = e.requireFloorOrToggle(nx, y, nz); // folds the SET_CLOSED; returns the toggled floor
+                long fd = e.requireFloorOrToggle(nx, y, nz, pd); // §7.5: pd already read above
                 int fTop = ctx.topYOf(fd);
                 if (e.valid()
                         && MovementContext.rise(0, fTop, sTop) <= MovementContext.STEP_ASSIST_MAX_RISE) {
@@ -285,7 +285,7 @@ public final class Traverse implements Movement {
                     int flags = MovementContext.flagsOf(pu);
                     EditScratch e = ctx.edits().reset();
                     if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
-                    long fd = e.requireFloorOrToggle(nx, uy, nz);
+                    long fd = e.requireFloorOrToggle(nx, uy, nz, pud); // §7.5: pud already read above
                     int fTop = ctx.topYOf(fd);
                     if (e.valid()
                             && MovementContext.rise(1, fTop, sTop) <= MovementContext.STEP_ASSIST_MAX_RISE) {
@@ -336,7 +336,7 @@ public final class Traverse implements Movement {
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
                 if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
-                e.requireFloor(nx, y, nz);
+                e.requireFloor(nx, y, nz, pd); // §7.5: pd already read above
                 ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1]);
                 if (e.valid()) {
                     out.accept(nx, y, nz,

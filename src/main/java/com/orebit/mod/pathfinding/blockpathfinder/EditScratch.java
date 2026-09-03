@@ -687,7 +687,14 @@ public final class EditScratch {
      */
     public void requireFloor(int x, int y, int z) {
         if (!valid) return;
-        long d = ctx.descriptorAt(x, y, z); // one read; reused by standable/placeable below
+        requireFloor(x, y, z, ctx.descriptorAt(x, y, z)); // one read; reused by standable/placeable below
+    }
+
+    /** {@link #requireFloor(int, int, int)} with the cell's descriptor already in hand (read-once form —
+     *  INVENTORY-per-move-cell-reads.md §7.5: Traverse resolved its destination floor up to three times,
+     *  once itself and again inside each require* it called). */
+    public void requireFloor(int x, int y, int z, long d) {
+        if (!valid) return;
         if (ctx.standable(d)) return;
         if (ctx.placeable(x, y, z, d) && addPlace(x, y, z)) return;
         valid = false; // no footing, and either the bot can't place or placing here drops gravity on us
@@ -714,7 +721,13 @@ public final class EditScratch {
      */
     public long requireFloorOrToggle(int x, int y, int z) {
         if (!valid) return MovementContext.AIR_DESC;
-        long d = ctx.descriptorAt(x, y, z);
+        return requireFloorOrToggle(x, y, z, ctx.descriptorAt(x, y, z));
+    }
+
+    /** {@link #requireFloorOrToggle(int, int, int)} with the cell's descriptor already in hand
+     *  (read-once form, §7.5). */
+    public long requireFloorOrToggle(int x, int y, int z, long d) {
+        if (!valid) return MovementContext.AIR_DESC;
         if (ctx.standable(d)) return d;
         if (ctx.trapdoorSetFloors(d)) {
             setTrapdoor(x, y, z, false); // SET_CLOSED — close the hatch into a floor
