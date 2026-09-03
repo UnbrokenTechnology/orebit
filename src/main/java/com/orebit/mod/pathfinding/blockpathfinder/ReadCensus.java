@@ -128,12 +128,25 @@ public final class ReadCensus {
      * contended core the inventory's 3D view showed (dy -1..+2), a jump-tall variant, and a 5-wide box as
      * the upper bracket.
      */
+    private static final int SHAPE_BOX = 0;
+    /** XZ CROSS ("plus"): only cells with {@code dx == 0 || dz == 0} — the four cardinal columns and the
+     *  centre one, with the four XZ-diagonal columns dropped. Scored separately from the boxes because a
+     *  cross is the shape a REGISTER-resident prefetch can plausibly hold: the 3x3 box needs 9 columns per
+     *  layer, the cross 5, and the owner's proposed 16-cell envelope is a cross, not a box. NOTE it omits
+     *  the four diagonal FLOOR cells (+-1,0,+-1), which Diagonal / DiagonalAscend / DiagonalDescend /
+     *  DiagonalParkour all read — the per-offset table below prices exactly what that omission costs. */
+    private static final int SHAPE_CROSS = 1;
+
     private static final int[][] PRISMS = {
-            { 1, -1, 2, 1 },   // 3x4x3  — the proposed envelope
-            { 1, -1, 3, 1 },   // 3x5x3  — jump-tall
-            { 1, -2, 3, 1 },   // 3x6x3  — plus one below (Descend/Fall lip)
-            { 1, -1, 1, 1 },   // 3x3x3  — minimal core
-            { 2, -2, 3, 2 },   // 5x6x5  — upper bracket
+            { 1, -1, 2, 1, SHAPE_BOX },     // 3x4x3  — the proposed envelope
+            { 1, -1, 3, 1, SHAPE_BOX },     // 3x5x3  — jump-tall
+            { 1, -2, 3, 1, SHAPE_BOX },     // 3x6x3  — plus one below (Descend/Fall lip)
+            { 1, -1, 1, 1, SHAPE_BOX },     // 3x3x3  — minimal core
+            { 2, -2, 3, 2, SHAPE_BOX },     // 5x6x5  — upper bracket
+            { 1,  0, 2, 1, SHAPE_CROSS },   // cross, 15 cells — floor + 2 body layers
+            { 1,  0, 3, 1, SHAPE_CROSS },   // cross, 20 cells — + the jump layer
+            { 1, -1, 2, 1, SHAPE_CROSS },   // cross, 20 cells — + one below (Descend/Fall lip)
+            { 1, -1, 3, 1, SHAPE_CROSS },   // cross, 25 cells — the tall cross
     };
 
     private static final ConcurrentLinkedQueue<Census> ALL = new ConcurrentLinkedQueue<>();
@@ -457,12 +470,13 @@ public final class ReadCensus {
         sb.append(String.format("  %-12s %6s %10s %10s %10s %10s%n",
                 "envelope", "cells", "covered", "fill/pop", "saved/pop", "ratio"));
         for (int[] p : PRISMS) {
-            int rx = p[0], yLo = p[1], yHi = p[2], rz = p[3];
+            int rx = p[0], yLo = p[1], yHi = p[2], rz = p[3], shape = p[4];
             long covered = 0;
             int cells = 0;
             for (int dy = yLo; dy <= yHi; dy++) {
                 for (int dz = -rz; dz <= rz; dz++) {
                     for (int dx = -rx; dx <= rx; dx++) {
+                        if (shape == SHAPE_CROSS && dx != 0 && dz != 0) continue; // drop the XZ diagonals
                         cells++;
                         int b = bucket(dx, dy, dz);
                         if (b >= 0) covered += m.offCalls[b];
@@ -470,8 +484,9 @@ public final class ReadCensus {
                 }
             }
             double savedPerPop = (double) covered / pops;
-            String name = (2 * rx + 1) + "x" + (yHi - yLo + 1) + "x" + (2 * rz + 1)
-                    + "@" + yLo;
+            String name = shape == SHAPE_CROSS
+                    ? "cross" + cells + "@" + yLo
+                    : (2 * rx + 1) + "x" + (yHi - yLo + 1) + "x" + (2 * rz + 1) + "@" + yLo;
             sb.append(String.format("  %-12s %6d %9s %10d %10.2f %10.2f%n", name, cells,
                     pctBare(covered, Math.max(m.totalCalls, 1)), cells, savedPerPop,
                     savedPerPop / cells));
