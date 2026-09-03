@@ -300,7 +300,71 @@ AND when no path edit intersects the cells; otherwise the edit-aware reads remai
 
 **KEY POINT: the measured ~4% was taken with only TWO of FOUR consumers connected.** Measuring the nibble
 at half its wiring and then deleting it would be the wrong order — which is why the wiring landed before
-any repurposing decision. **JMH A/B still PENDING.**
+any repurposing decision.
+
+### 6.2a The A/B VERDICT (run 2026-09-03) — one win, and it is not where it was aimed
+
+Suite run both ways (`-Pnibble=true,false` and `false,true`) over CLIFFS/TOWER/OPEN/SPIRAL/SHORT/MULTI,
+then every non-flat delta re-run as pinned fresh-JVM counterbalanced pairs.
+
+| scenario | suite Δ (paired mean) | pinned Δ, both orders | verdict |
+|---|---|---|---|
+| **TOWER** | −4.2% | **−3.68%** (−3.32 / −4.04) | **REAL** — sign-stable, position effect −0.36% |
+| CLIFFS | −0.4% | — | **position artifact** (see below) |
+| OPEN | +0.45% | +3.29 / −0.94 | sign flips → noise |
+| SPIRAL | +0.77% | −0.98 / +3.33 | sign flips → noise |
+| SHORT | −1.1% | +0.92 / −0.27 | sign flips → noise |
+| MULTI | −1.3% | — | inconsistent across arms → noise |
+
+**CLIFFS is the cautionary result and belongs in the bench-order-drift file.** Arm A (`true,false`) read
+34.498 vs 37.975 — a clean −9.2% on the very scenario the wiring targeted, error bars nowhere near
+touching. Arm B (`false,true`) read 35.027 vs 38.234: the **same +9.2%, inverted**. Whichever arm ran
+SECOND cost ~38.1 µs and whichever ran FIRST cost ~34.8 — a **+9.6% position effect** with the nibble
+worth −0.4%. A single-order run would have reported a 9% win that does not exist.
+
+**The win is TOWER, not CLIFFS, and the mechanism inverts the design premise.** `capsDrop =
+min(FALL_DEPTH=3, maxFallDistance)`, so the reject fires when the first standable is ≥3 below. TOWER is
+the open-air pillar cone where ~99% of expansions stand on a partial pillar over deep air, so `fg >=
+capsDrop` fires almost every pop and kills the whole falling scan. CLIFFS is terraced — a landing nearly
+always exists inside the window — so the reject rarely fires and the extra read is just paid. **The
+floorGap nibble is an OPEN-AIR rejector, not a cliff optimizer.**
+
+**Scope limit — this measured ONE of the two wirings.** `Climb.NIBBLE_GUARD` sits past a hard requirement
+that `(nx, y+1, nz)` is climbable, and at the time of the run NO scenario placed a ladder, vine or
+scaffolding, so it contributed exactly zero. That hole is now closed by the `LATTICE` fixture (§6.2b); the
+A/B should be re-run over it before the guard is credited or dropped.
+
+**What this does NOT say.** It measures the two NEW consumers only. The nibble's original consumer is
+`Fall` (~4%, `docs/Optimizations/09_depth_nibbles.md`) and the HIGH nibble `runUp` is what cut cuboid
+extraction 75–80%. Deleting the depth byte forfeits both. The honest reading is narrow: *Parkour's
+down-scan and Climb's guard are not, by themselves, reasons to keep it.*
+
+### 6.2b Coverage fixtures added off the back of this (`9b55485`)
+
+The A/B exposed three families measured at zero. All three now have a scenario:
+
+| scenario | shape | expansions | ~time | why |
+|---|---|---|---|---|
+| `LATTICE` | hollow tube of solid ladder curtains, 25 up over a void | 767 / 74 steps | 385 µs | the ONLY fixture with a climbable — `Climb` and its nibble guard were unmeasurable before |
+| `GAPS` | 9×8 island field at y=24, gaps 1 and 3, serpentine barriers | 337 / 72 steps | 236 µs | first fixture with a gap a jump must CLEAR — Parkour's EMIT path, not just its reject path |
+| `QUARRY` | 144×144 plain + 19-deep chasm + 12-high mesa, place-only | 2159 / 51 steps | 4.3 ms | expensive moves forced with a big cheap field adjacent — the surface-area premise (§7/§8) |
+
+Two findings worth keeping from building them:
+
+- **`GAPS` needed the heuristic to be WRONG, not merely detoured.** A plain monotone island field beelines
+  at 22 expansions for a 22-step plan. A diagonal wall across the start→goal line only reached 34 — longer
+  route, no extra search, because going around a band is still monotone in `h`. Alternating single
+  openings (a serpentine, each leg travelling AWAY from the goal in Z) took it to 337.
+- **`QUARRY`'s route is not the naive one, and that is the point.** It bridges only 2 chasm cells and
+  PARKOURS the gap-3 remainder, then takes 2 place-carrying `Ascend`s + 9 `Pillar`s up the mesa = 13
+  places. Parkour competes with Bridge and Ascend with Pillar, which is exactly the cheap-vs-expensive
+  adjacency the flood work needs. The sanity assertion is a floor of 10, not a pin on the route shape.
+
+**`MineDown` is still unmeasured anywhere.** The bench never calls `MiningModel.buildTable`, so `ready()`
+is false and breaks price at ~0 (why CLIFFS and SHORELINE are walk-only). Baking a table is a GLOBAL and
+`forks=0` shares one JVM, so every later scenario would inherit it and the FLOOD/BRIDGE/UPOVER baselines
+would move. A mining-cost fixture needs that handled first — per-trial set/restore, or an accepted
+re-baseline.
 
 ### 6.3 narrowTop and the nibble
 
@@ -406,9 +470,16 @@ would still want the nibble.
 1. **Re-census.** The current one cannot decide bit priority (§3.2). Preferred fix: make `ReadCensus`
    **segmentable** — a periodic dump (every N pops, or on a wall-clock tick) so travelling pops can be
    separated from cap-exhausted-search pops in ONE run. Also widen `POP_HIST` past 511.
-2. **JMH A/B on the nibble wiring** (§6.2). Ready to run; see §11.
-3. **3a — repurpose the nibble to `CAN_JUMP_OVER` + `WET_2DEEP`?** Blocked on 1 and 2.
-4. **3b — the Lateral / move-finder refactor?** Blocked on 1 and 2.
+2. ~~**JMH A/B on the nibble wiring**~~ — **DONE 2026-09-03, §6.2a.** TOWER −3.68% confirmed pinned;
+   everything else noise; CLIFFS's apparent −9.2% was a run-order artifact. Outstanding tail: re-run over
+   the new `LATTICE` fixture, which is the first scenario `Climb.NIBBLE_GUARD` can register in at all.
+3. **3a — repurpose the nibble to `CAN_JUMP_OVER` + `WET_2DEEP`?** The case must now be argued against
+   `Fall`'s ~4% and `runUp`'s 75–80% extraction cut, NOT against §6.2a's numbers — those cover only the
+   two new consumers. Owner's leaning as of 2026-09-03 is that the A/B does not justify keeping the
+   wiring; that is not the same question as deleting the byte.
+4. **3b — the Lateral / move-finder refactor?** Still blocked on 1. Note the standing argument that any
+   census taken before it reflects movements as CURRENTLY factored, so per-movement read shares are
+   provisional either way.
 5. **The cobweb ruling** (§10) — independent of all the above.
 6. **The water pathology** (§4) — arguably ahead of everything else here.
 
