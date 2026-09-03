@@ -345,6 +345,31 @@ public final class Swim implements Movement {
     }
 
     /**
+     * Is the bot ONE TICK below its waypoint cell rather than out of it — the swim twin of
+     * {@code BotNavigator.climbSagAtSettled}, and the same three-part shape: a MEDIUM gate (so a dry bot can
+     * never reach the clause), the caller's own column containment, and a Y band of one tick's travel
+     * ({@link SteerControl#SWIM_SAG}).
+     *
+     * <p>Needed since {@link SteerControl#diveSwimServo} began aiming the STANDING-&gt;PRONE dive at the feet
+     * cell's FLOOR instead of the {@link SteerControl#SWIM_RIDE} height above it. That set-point is the only
+     * depth from which a standing eye submerges at a partial head cell, but it sits on the cell's lower
+     * boundary, so over a partial-height floor or another fluid the bot can dip a few hundredths below for a
+     * tick. That excursion is harmless and self-correcting — {@code holdDepthAt} decides on the PROJECTED
+     * resting height, so a bot past the set-point is already pressing jump to return — but a bare
+     * {@code footY() == wy} reads it as a different cell and refuses the arrival.
+     *
+     * <p>Deliberately NOT symmetric: above the cell is the {@code SwimCourse cross} defect (accepted while
+     * still dry on the lip, one cell up) that the cell test exists to prevent.
+     */
+    private static boolean swimSagBelow(BotSteering b, int wy) {
+        if (!b.inWater() && !b.inLava()) {
+            return false;   // land can never reach this clause
+        }
+        double y = b.y();
+        return y < wy && y >= wy - SteerControl.SWIM_SAG;
+    }
+
+    /**
      * Swim cursor-advance test (shared with {@link SprintSwim}): the bot's feet CELL is the waypoint cell.
      * Nothing more — no continuous-Y band, no clamps, and the {@code bias} parameter is vestigial (kept only
      * so the swim moves' call sites stay uniform; {@link SteerControl#SUBMERGE_BIAS} is now identity).
@@ -365,9 +390,15 @@ public final class Swim implements Movement {
      * accepted at {@code 161.000} while still standing DRY on the lip, one cell ABOVE. Same defect, both
      * directions.
      *
-     * <p>{@link SteerControl#SWIM_RIDE} now parks the bot at {@code wy + 0.2} with the one-sided dead-band
+     * <p>{@link SteerControl#SWIM_RIDE} parks a CRUISING bot at {@code wy + 0.2} with the one-sided dead-band
      * below it, i.e. {@code [wy+0.0, wy+0.2]} — entirely inside the feet cell. So "is the ride at the right height" and
      * "is the bot in the right cell" became the same question, and the cell test is the honest spelling of it.
+     *
+     * <p><b>AMENDED 2026-09-03.</b> That equivalence holds only while the ride band sits strictly inside the
+     * cell, and {@link SteerControl#diveSwimServo} deliberately breaks it: the STANDING&rarr;PRONE dive aims
+     * at {@code ty()} — the band's bottom EDGE — because it is the only depth from which a standing eye
+     * submerges at a partial head cell. So the cell test now carries a one-sided BELOW tolerance of one
+     * tick's travel ({@link #swimSagBelow}); everything above is unchanged.
      * Both clamps computed heights inside that same cell and are simply gone; the ceiling clamp in particular
      * evaluated {@code (wy+2) - 1.8 == wy + 0.2}, which IS the new set-point, so its case is now the default
      * rather than a correction. {@code REACHED_Y}'s stacked-waypoint guard ("a vertical rung's waypoints are
@@ -396,7 +427,7 @@ public final class Swim implements Movement {
         // full-forward pursuit would not have prevented the wedge, only relocated it — SprintSwim.reached also
         // gates Movement.teedUp, so a refused successor stalls the CURSOR and the predecessor keeps driving
         // until it leaves the cell on some other axis. Same deadlock, worse diagnosis.
-        return b.footY() == wy
+        return (b.footY() == wy || swimSagBelow(b, wy))
                 && Math.abs(b.x() - (wx + 0.5)) <= Movement.ARRIVAL_HALF_SLACK
                 && Math.abs(b.z() - (wz + 0.5)) <= Movement.ARRIVAL_HALF_SLACK;
     }

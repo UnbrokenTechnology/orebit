@@ -99,6 +99,31 @@ public final class SteerControl {
     public static final double SWIM_RIDE = 0.2;
 
     /**
+     * One tick of vertical swim travel (blocks) — the fluid twin of {@code BotNavigator.CLIMB_SAG}, and the
+     * tolerance a swim arrival allows BELOW its waypoint cell.
+     *
+     * <p><b>Derived, not tuned</b>, exactly as CLIMB_SAG is (which is 0.15, "vanilla moves a bot on a
+     * climbable by at most 0.15/tick"). The swim vertical impulse is {@code 0.04} per tick and the vertical
+     * drag is {@code 0.8}, so it integrates to a terminal {@code 0.04 * 0.8 / 0.2 = 0.16} b/t — the figure
+     * {@link #holdDepthAt} already derives in its own header and measured at {@code 0.148}. A bot inside
+     * this window is therefore ONE TICK from the cell it is being tested against, which is precisely the
+     * claim CLIMB_SAG makes for the climbable medium.
+     *
+     * <p><b>Why a swim arrival needs it at all (2026-09-03).</b> {@code Swim.reachedSwim}'s bare
+     * {@code footY() == wy} was sound because the ride band {@code [wy+0.0, wy+0.2]} sat ENTIRELY inside the
+     * feet cell, making "right height" and "right cell" the same question. {@link #diveSwimServo} breaks
+     * that premise on purpose: the dive aims at {@code ty()} — the band's bottom EDGE — because that is the
+     * only depth from which a still-standing bot's eye can submerge at a partial head cell. An undershoot
+     * of a few hundredths then puts the feet cell one below the waypoint, and a test with no tolerance
+     * reads that transient as "not arrived".
+     *
+     * <p>One-sided, and deliberately so: a bot ABOVE its cell is the {@code SwimCourse cross} failure the
+     * cell test was introduced to stop (accepted at {@code 161.000} while still standing dry on the lip,
+     * one cell up). Only the sag BELOW is a legitimate one-tick excursion.
+     */
+    public static final double SWIM_SAG = 0.16;
+
+    /**
      * The depth set-point for a swim waypoint — the {@link #SWIM_RIDE ride height} inside the waypoint's feet
      * cell, less the pose {@code bias}. Kept as ONE expression so the four pitch servos and {@link #holdDepth}
      * cannot drift apart; they all used to spell it {@code p.ty() - bias}, back when {@code ty()} meant the
