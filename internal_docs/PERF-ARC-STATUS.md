@@ -1,0 +1,514 @@
+# PERF ARC — status, findings and open decisions
+
+**Written 2026-09-03. Status: LIVE. This is the pick-up-from-zero document for the read-reduction /
+performance arc.** Everything below is either owner-ratified, measured, or verified in source; where a
+claim is a hypothesis it says so. Raw census output for the run analysed here sits beside this file as
+`census-2026-09-03-flagship.txt`.
+
+---
+
+## 1. The arc, as the owner defined it
+
+Four parts, in the owner's own framing (2026-09-03):
+
+1. **Reduce NavGrid reads.** Pre-read a PRISM of hot cells once per pop and pass the cells (or the
+   decisions derived from them) into the movements, instead of each movement independently re-reading.
+   The prism's exact shape was to be decided by the census.
+2. **Use the flags we already have.** Some movements manually scan cells to answer questions a resident
+   bit already answers. Find and eliminate those reads outright.
+3. **Block-tier flood control.** The region tier proved you only need to scan the SHELL around known
+   regions (N³ → N²). Do the analogous thing at the block tier. There is no `unbuilt` binary here, but
+   `bestH` serves: a pop that does not improve `bestH` means we are off the straight line, i.e. at flood
+   risk; from there, cheap nodes become flood candidates. **Owner refinement:** a long flat corridor
+   around a mountain is still found, because surface-area scanning pops cheap nodes only when they are
+   ADJACENT to an expensive one. (This supersedes an earlier objection that the pruning was unsound — it
+   is not, under the surface-area formulation.)
+4. **The 6 NavFlags bits.** Either (A) find a bit not pulling its weight and replace it, or (B) widen the
+   cell from 16 to 32 bits. (B) is a last resort: it slows NavGrid build and hurts cache residency.
+
+**Prerequisite the owner set:** an accurate count of how many NavGrid cells are read per move, which
+cells, and which flags — hence the census.
+
+---
+
+## 2. What shipped 2026-09-03
+
+All on `core`, merged to `mc-1.21`. Every commit verified `:1.21.11:test` **1187 passed / 0 failed /
+0 errors / 6 skipped**. Session baseline was `46c2a79` / `9ab1a53`.
+
+| Commit | What |
+|---|---|
+| `77589c7` | §7 items 6–9: read-once seams (Climb short-circuit, DiagonalParkour deferred head read, RideBubbleColumn captured scan terminator, 11 fluid-family `built()+water()` pairs → `packedAt`+`descriptorOf`) |
+| `bb4fff6` | §7.1: resolve the popped floor cell ONCE per movement. Parkour 4→1, DiagonalParkour 3→1, Ascend 3→1, Pillar 2→1. Adds `floorSurface(long)`, `reducesJump(long)`, `solidFooting(long,x,y,z)` |
+| `7cad4be` | §7.4: `EditScratch.mark()/rewind()`; Traverse's macro clamp undoes a failed step instead of re-folding the whole prefix |
+| `27af932` | §7.5: Traverse passes its already-read destination-floor descriptor into `requireFloor`/`requireFloorOrToggle` |
+| `b8a4138` | Census scores CROSS-shaped prefetch envelopes beside the boxes |
+| `0529604` | Forward `-Porebit.readcensus` into the autotest server JVM |
+| `88a7118` | Inventory doc: two load-bearing corrections + §7 status banner |
+| `37df9a5` | Four HEADROOM substitutions that eliminate reads outright (Traverse macro, WalkOff #7, Surface, ExitWater destination) |
+| `b4055df` | ParkourCourse: arc-post mechanism + the cobweb-in-the-arc pin (expected RED) |
+| `33cc9d9` | Wire Parkour's down-scan and Climb's guard to the E3 nibble, each behind its own A/B flag |
+| `8281b68` | `PathfinderBenchmark` gains the `nibblePrefilter` @Param |
+| `94fd67f` | `-Pnibble` plumbed to that @Param |
+| `cf5d334` (mc-1.21 only) | `-Census` switch on `run-autotest.ps1` (era-owned: mc-1.21's copy of that script is ahead of core's) |
+
+### 2.1 Items deliberately NOT done, and why
+
+- **§7.2 (Diagonal's corners)** — no longer mechanical. The corner descriptors are already read once and
+  threaded into `cellTransitCost`; the surviving duplication is ACROSS the four diagonals, which
+  short-circuit independently. Hoisting the 8 shared cells turns conditional reads into unconditional
+  ones — the prefetch-vs-memo trade. **Deferred to census.**
+- **§7.3 (`requireBodyClear*` → `bodyTransitCost`)** — the duplicate reads live inside `EditScratch`,
+  where they also FOLD EDITS, so threading a descriptor out means deciding whether the value handed back
+  is pre- or post-fold. And the duplicate only fires when the hazard/slow prefilter does. **Deferred.**
+- **§7.10 (the triplicated feet-water test) — WONTFIX, owner ruling 2026-09-03.** PRONE does **not**
+  imply wet: vanilla dry crawling is reachable by swimming a 1-tall hallway until the water depletes
+  behind you, and by the trapdoor crawl. The three source comments claiming "wet by construction" were
+  WRONG and are corrected in place. Those gates are load-bearing.
+
+---
+
+## 3. The census (2026-09-03) — and why its per-movement numbers are NOT usable
+
+Run: long flagship, `-MasterWorld .../autotest-world-master/world -Goal 1999,-18,1995 -BudgetTicks 60000
+-BotDebug -Census`. Result **FAIL / tick budget exhausted**, 60000 ticks, bot at
+`(1766.49, 20.07, 1944.59)`, 238.51 blocks XZ short, `navstat_searches=291`.
+
+### 3.1 Headline counters
+
+```
+searches            : 365
+pops                : 1,549,400
+pops with edits     : 238,630  (15.4%)
+read calls          : 362,089,244
+distinct cell reads : 71,173,367
+calls / pop         : 233.70
+distinct / pop      : 45.94
+amplification       : 5.09x        <-- inventory's supposed UPPER envelope was 3.52x
+out-of-range calls  : 2.8%
+repeat tax          : 77.0%        <-- the read-once ceiling
+```
+
+Reads/pop p50=198; **p90 = p99 = max = 511, which is the `POP_HIST` clamp** — the real tail is hidden.
+Widen `POP_HIST` before the next census. Distinct/pop p50=30, p90=129, p99=181, max=234.
+
+By accessor (calls/pop): `packedAt` 84.44 (36.1%) · `descriptorOf` 84.37 (36.1%) · `descriptorAt` 48.54
+(20.8%) · `flagsAt` 10.39 (4.4%) · `built` 3.26 (1.4%) · `floorGapAt` 2.69 (1.2%).
+
+Path-edit layer: **no edits 81.1% · bbox reject 15.9% · probe miss 1.5% · probe HIT 1.5%.**
+
+### 3.2 THE INVALIDATION — read this before quoting any per-movement share
+
+The autotest config pins `pathing.async=false` and `pathing.syncSearchBudgetNodes=40000` (not the 10k
+default).
+
+- **29 of 299 logged searches exhausted the cap at exactly 40,001 nodes.**
+- Those 29 account for **1,160,029 of 1,386,657 logged nodes = 83.7% of all search effort.**
+- 27 of the 29 fired between 12:50 and 12:53 with the bot in WATER at `~(1160,61,1352)` →
+  `(1163,49,1383)`. Medium sample over that window: 4,498 water observations vs 17 air.
+
+So ~84% of the census's pops come from FAILED, budget-exhausted searches in one water crossing. The
+census's own docstring says it answers "what does an AVERAGE pop actually read" — on this run the average
+pop is a failed-search pop.
+
+**The per-movement shares are recorded for the record but must NOT be used to decide anything:**
+
+```
+DiagonalSprintSwim 33.2% (77.66/pop) | Parkour 9.2% | Traverse 8.9% | Fall 7.7% | Descend 6.9%
+Ascend 4.6% | Swim 4.2% | Climb 3.1% | Pillar 2.7% | WalkOff 2.4% | Diagonal 2.3%
+DiagonalParkour 2.2% | SprintSwim 2.0% | RideBubbleColumn 1.8% | Surface 1.6% | DiagonalAscend 1.6%
+DiagonalDescend 1.4% | StartSprintSwim 1.0% | ExitWater 0.8% | EndSprintSwim 0.8% | MineDown 0.7%
+prologue 0.9%
+```
+
+Fluid family totals 45.4%, parkour family 11.4% — a 4:1 ratio that looks decisive and **is not**, because
+it is dominated by the water episode. **A verdict of "swim outranks parkour for the freed bits" was drawn
+and then WITHDRAWN on exactly this ground. Do not re-draw it without a clean census.**
+
+The terminal wedge did NOT contribute: last search 13:01:18, log ended 13:26:49, so ~25.5 min / ~30,600
+ticks of wedge produced ZERO searches and ZERO pops. Verified against the search timeline, not inferred
+from the `polls=0` field.
+
+### 3.3 What DOES survive the invalidation: the prism shape
+
+`popCover%` for the hot cells is structural — every pop reads its own floor, body column and cardinal
+neighbours regardless of medium — so the ranking and the cliff should survive a re-census. Magnitudes
+will move.
+
+| envelope | cells | covered | saved/pop | ratio |
+|---|---|---|---|---|
+| cross15@0 | 15 | 59.8% | 139.84 | **9.32** |
+| cross20@−1 | 20 | 65.2% | 152.40 | 7.62 |
+| cross20@0 | 20 | 60.8% | 142.18 | 7.11 |
+| cross25@−1 | 25 | 66.2% | 154.74 | 6.19 |
+| 3x3x3@−1 | 27 | 68.3% | 159.67 | 5.91 |
+| 3x4x3@−1 | 36 | 80.1% | 187.18 | 5.20 |
+| 3x5x3@−1 | 45 | 81.1% | 189.55 | 4.21 |
+| 3x6x3@−2 | 54 | 82.3% | 192.33 | 3.56 |
+| 5x6x5@−2 | 150 | 87.7% | 204.98 | 1.37 |
+
+Crosses dominate on ratio. **But the per-offset table beats every pre-baked shape.** Exactly 15 offsets
+sit at ≥97.9% popCover and form a natural solid:
+
+- `dy=0` — the full 3×3 footprint: F, 4 cardinal floors, **and the 4 diagonal floors** (all 100%)
+- `dy=+1` — the 5-cell cross: centre + 4 cardinal feet (all 100%)
+- `dy=+2` — centre only (100%)
+
+Those 15 serve **142.6 of 233.70 calls/pop (61%)**, ratio ≈9.5. Beyond them coverage falls off a cliff to
+43–67% — notably the diagonal FEET `(±1,+1,±1)` are only 65%, so they do NOT belong in the prism while the
+diagonal FLOORS do.
+
+```
+(0,0,0) 19.776 @97.9%   (1,1,0) 13.529 @100%   (0,1,0) 13.043 @100%   (-1,1,0) 12.871 @100%
+(0,1,1) 12.713 @100%    (0,1,-1) 12.692 @100%  (0,2,0) 11.671 @100%   (1,0,0)  7.989 @100%
+(-1,0,0) 7.894 @100%    (0,0,-1) 7.873 @100%   (0,0,1)  7.871 @100%
+(1,0,1)/(1,0,-1)/(-1,0,1)/(-1,0,-1) ~3.68 each @100%
+```
+
+**F is read 20.19 times per pop** even after `bb4fff6` — that commit removed duplicates WITHIN movements;
+across ~10 movements F is still resolved 20×. This is the single strongest argument for the prism.
+
+### 3.4 A belief to drop
+
+The path-edit layer is **not** expensive on real terrain: 81.1% of reads see an empty diff, 15.9% are
+bbox-rejected, only 3.0% reach the hash probe, and only 15.4% of pops carry edits at all. The
+"2–3× on edit-heavy" figure is a **FLOOD-scenario** property, not a flagship one. A concern that the
+single AABB over all path edits degrades on long edit routes is **not supported** by this data.
+
+---
+
+## 4. THE BIGGEST FINDING — the water search pathology
+
+The planner spent **83.7% of its entire search budget on 29 searches that hit the 40k cap and returned
+nothing usable**, 27 of them in one water crossing. Shaving cost-per-node on searches that FAIL is
+optimising the wrong thing; had those 29 succeeded in ~5k nodes the run would likely have reached the
+goal.
+
+Two distinct water sites on this run:
+- `~(1160,61,1352)` → `(1163,49,1383)` — the cap-exhaustion episode
+- `(1766,20,1944)` — the terminal wedge (§9)
+
+**This is the highest-value open thread in the arc, and it is a correctness question, not a perf one.**
+
+---
+
+## 5. The bit-elimination survey (5 sub-agents, one per movement family)
+
+### 5.1 Taken (in `37df9a5`) — no new read site, flags already resident
+
+| Site | Before | After |
+|---|---|---|
+| Traverse macro run | 3 reads/step | 1 on clear terrain |
+| WalkOff #7 landing body | 2 | 0 |
+| Surface bank body | 2 | 0 |
+| ExitWater DESTINATION body | 2 | 0 |
+
+**NOT applied to ExitWater's SOURCE column:** that node's floor is submerged, so its feet cell is fluid
+and HEADROOM there reads NONE regardless of what sits at `y+2`/`y+3`. Substituting the bit would silently
+refuse every water exit.
+
+### 5.2 The decisive negatives
+
+**Parkour prisms and DiagonalParkour corner columns are IRREDUCIBLE with today's bits**, for two
+independent reasons either of which alone is fatal:
+
+1. They gate on `arcPassable = passable && !isClimbable`. HEADROOM's `walkClear` has no climbable
+   exclusion, so a bit-proven cell could admit a vine into a jump arc — the 2026-07-31 ruling both files
+   cite. (`DiagonalParkour:250` already uses the climb-blind fast path for a SINGLE landing cell with an
+   explicit "accepted" note, and deliberately never extended it to the prism.)
+2. Prisms span `y+1..y+4`; HEADROOM tops out at `y+3`. Even climbable-free, the 4th layer needs a read.
+
+**Climb / Fall / Pillar / MineDown: nothing available.** Climb's vocabulary is
+`passableOrClimbable`/`isClimbable`/`hangable`, which no bit encodes. Fall's phase-2 runs past the
+nibble's window, and `DEPTH_SAT` says nothing about beyond it. Pillar and MineDown fold edits into the
+very column they scan and the raw planes do not layer `PathEdits` — **the self-editing movements are
+permanently off-limits to raw-bit substitution.**
+
+**Fluid family: mostly unreachable by existing bits**, because HEADROOM is fluid-EXCLUDING by
+construction. Every `water` / `passable-or-fluid` / eye-submersion test is out of its reach. This
+supports (does not prove) the standing proposal for a fluid-aware body-clearance field.
+
+### 5.3 Deferred candidates (real, but need measurement)
+
+- **Diagonal's corners** and **DiagonalDescend's corners** — 4 `descriptorAt` → 2 `flagsAt`, but reads two
+  cells the movement never otherwise touches and costs **+1 read** on a hazardous/slow corner.
+- **Parkour's falling down-scan** — now implemented behind a flag (§6.2), pending JMH.
+- **RideBubbleColumn's `launchCorridorCost`** — up to ~108 reads/pop, collapsible via `runUp`, but needs a
+  new accessor plus an `editsDisjointFromColumn` guard.
+- **RideBubbleColumn Exit-A bank check** — sound, but requires moving `built()` gates onto the fallback
+  branch; getting it wrong turns a cleanly-skipped cell into a live off-grid read.
+
+---
+
+## 6. The depth nibble — mechanism, value, consumers
+
+`TraversalGrid` is `short[4096]` (8,192 B) PLUS a parallel `byte[4096]` depth array (4,096 B) =
+**12,288 B/section**. Low nibble = `floorGap`, high nibble = `runUp`. `DEPTH_SAT = 14`,
+`DEPTH_UNKNOWN = 15`.
+
+Builder recurrence (`NavSectionBuilder`), which inspects **only** `isStandable`:
+
+```java
+gap(y) = isStandable(y-1) ? 0 : min(gap(y-1)+1, DEPTH_SAT)
+colB[c] = NavBlock.isStandable(d) ? 1 : 0;   // the carry -- ALREADY a free 1-bit "standable below"
+```
+
+Measured value (`docs/Optimizations/09_depth_nibbles.md`):
+
+| nibble | consumer | measured |
+|---|---|---|
+| floorGap | Fall | FLOOD −5.1%, CLIFFS −4.3%, TOWER −3.4%, **SHORT +1.2% (a real, accepted cost)** |
+| runUp | cuboid extractor | TOWER −33.7%, UPOVER −35.5%/−30.4%, MULTI −32.3% |
+
+### 6.1 WHERE floorGap's ~4% ACTUALLY COMES FROM (non-obvious)
+
+**It is not a fall optimizer. It is a flat-ground rejector.** Without it, on ordinary ground, per cardinal:
+`scanFrom = y-2`; phase-1 reads `packedAt(nx,y-2,nz)` → stone → standable → `landingY = y-2` →
+`tryLanding` → the drop-column verify's FIRST iteration (`k = y-1`) hits the neighbour's own floor →
+`!bodyPassable && !water` → return. That is ≈3 read-calls per cardinal, two of them edit-layered, ×4
+cardinals ≈ **12 read-calls per standing pop**, purely to rediscover "there is a floor there, this is a
+Descend". The nibble collapses that to one raw read and `continue`. The branch comment says it:
+`if (fg == 0) continue; // standable at y-1: the scan's landing always fails verify`.
+
+The `fg ∈ 1..13` exact-landing case only fires on genuine ledges and STILL pays the full verify walk. That
+the measured wins are uniform across FLOOD/CLIFFS/TOWER (−5.1/−4.3/−3.4) rather than spiking on the
+fall-heavy scenario is the signature of a per-pop constant, not a per-fall saving.
+
+**`Descend` already computes the same fact** (`Descend.java:68`: `packedAt(nx,y-1,nz)` → `descriptorOf` →
+`standable`). `dstStandable` IS `fg == 0`. The search answers it twice per cardinal per pop — which is the
+observation that motivated the Lateral proposal in §8.
+
+### 6.2 Consumers — measured and waiting
+
+Actual consumers today: **`Fall.java:329` and `WalkOff.java:120` only** (everything else is the accessor,
+the census hook, and the builder's maintenance fixpoint). Both use it primarily as the `fg == 0` reject.
+
+`INVENTORY` §6.4 names two MORE that want it and never got it — **now wired in `33cc9d9`**:
+
+- **Parkour's falling down-scan** — "literally the question the E3 nibble memoizes", "the dominant
+  open-air cost", up to 12 reads/direction. Wired as `Parkour.NIBBLE_DOWNSCAN`.
+  **Exact reject condition:** the loop can only emit if some cell in `y-1..y-capsDrop` is standable;
+  `floorGap` puts the first standable at `y-fg-1`, inside the window iff `fg < capsDrop`. So
+  **`fg >= capsDrop` proves the scan dead.** REJECT-ONLY — where a landing exists the intervening cells
+  must still be walked, because the loop also verifies `arcPassable` and accrues `descTransit`, neither of
+  which a standable-based nibble can answer. In that branch it is a net **+1 read**.
+- **Climb's standability guard** — `floorStandable || belowStandable` is exactly `fg <= 1` on
+  `floorGapAt(nx, y+1, nz)`. Two reads → one. Wired as `Climb.NIBBLE_GUARD`.
+
+Both carry the same two-part trust gate `Fall` uses: honoured only when maintained (`!= DEPTH_UNKNOWN`)
+AND when no path edit intersects the cells; otherwise the edit-aware reads remain authoritative.
+
+**KEY POINT: the measured ~4% was taken with only TWO of FOUR consumers connected.** Measuring the nibble
+at half its wiring and then deleting it would be the wrong order — which is why the wiring landed before
+any repurposing decision. **JMH A/B still PENDING.**
+
+### 6.3 narrowTop and the nibble
+
+`STANDABLE` excludes `NARROW_TOP` (`if (solid && noFluid && !isNarrowTop(d) && ...)`), and the source
+records the consequence: *"a bamboo/dripstone column no longer terminates that downward scan and a Fall
+over one predicts a longer drop than it takes — conservative (over-estimates damage), and accepted."* So a
+tall bamboo column reads as an AIR column to the nibble. The same comment stresses the bit is *"A
+SUBTRACTION ONLY — it does NOT make the cell passable"*, so such cells remain walls for transit; only the
+floor-search axis is fooled.
+
+---
+
+## 7. The bit budget
+
+### 7.1 The six flag bits (all spent)
+
+`RISKS_GRAVITY` (0) · `CLEARABLE_HAZARD` (1) · `HEADROOM` (2–3, a 2-bit level) · `HAS_FLUID_NEIGHBOR` (4) ·
+`SLOW_TRANSIT` (5).
+
+Option **(A) is effectively closed**: the one dead bit (`PLACEABLE_NEIGHBOR`, scored "zero — nothing read
+it") was already retired 2026-08-17 and its slot taken by `HAS_FLUID_NEIGHBOR`. Of the rest,
+HEADROOM/CLEARABLE_HAZARD/SLOW_TRANSIT all grade "earning its keep"; `RISKS_GRAVITY` is weakest (a policy
+gate that avoids no reads of its own) but was already moved to the fold site, which deleted the per-cell
+macro pre-checks it used to cost.
+
+### 7.2 Option (B), widening — the premise is better than folklore
+
+`INVENTORY` §9 corrects it: `short[4096]` + `byte[4096]` = 12,288 B → `int[4096]` + `byte[4096]` =
+20,480 B. That is **+67%, not +100%** — the depth array does not widen. The real cost is line density on
+`CuboidExtractor.rectUniform`'s bulk scan (32 cells/line → 16), but the depth-nibble work moved 75–80% of
+extraction off the `short[]`, so the historical anti-widening argument is materially weaker than when it
+was made.
+
+### 7.3 Option (C), NEW this session — repurpose a depth nibble
+
+The nibbles are in the PARALLEL byte array, so freeing one does **not** relieve the flag-bit shortage
+(different word) — but it is a home for per-cell facts that costs nothing to widen because it isn't
+widening.
+
+Owner's refinement: if the Lateral merge (§8) subsumes the `fg == 0` reject, the whole floorGap nibble
+could be freed. A cheaper variant also exists: **split 1 + 3** — keep one `STANDABLE_BELOW` bit (which the
+builder already computes as `colB`, so it is free to maintain) to preserve the flat-ground reject where the
+measured 4% actually lives, and free 3 bits.
+
+**⚠️ Countervailing and unresolved:** §6.2 shows Parkour and Climb want floorGap too. If their A/B is
+positive, the nibble gains two consumers right as we were freeing it, and repurposing becomes wrong.
+**Settle the JMH before deciding.**
+
+### 7.4 Candidate bits (owner-designed)
+
+- **`CAN_JUMP_OVER` / `UNINTERRUPTED_MOVEMENT`** — owner's predicate: `passable && !climbable &&
+  !transit_heavy`. As a per-cell DERIVED descriptor bit it is free (pure function of packed fields, zero
+  extra navtypes, the existing `withDerived` pattern) but saves NO reads — Parkour still loads each
+  descriptor. **The read-saving form is a COLUMN fact anchored at the floor cell**: "cells `y+1..y+4` are
+  all uninterrupted", collapsing a prism column from 4 reads to 1. Owner's framing: parkour then reads a
+  1×1×4 bottom row instead of a 1×3×4 envelope.
+  **One bit suffices** if `UNINTERRUPTED` also excludes slow and damaging — then a set bit answers BOTH the
+  four `arcPassable` gates AND the four `cellTransitCost` calls (an all-clear column prices at zero).
+  Clear → fall back to today's per-cell walk. Maintenance is a 4-row column fact, so `patchCell`'s fixpoint
+  must maintain it 4 deep — cheaper than the nibble's 14, but new work `PatchStormBenchmark` should price.
+  **Bonus: fixes the cobweb bug (§10) by construction rather than as a special case.**
+- **`WET_2DEEP` / fluid-aware body clearance** — `INVENTORY` §6.3's actual proposal is "a body-clear
+  INCLUDING fluid" variant, i.e. HEADROOM's shape with a fluid-admitting predicate: **2 bits**, four
+  levels. Possibly **1 bit** if the dominant swim question is just "is this column ≥2 wet cells" (the
+  prone-fit / dominance test). Which it is, is a census question.
+
+With `CAN_JUMP_OVER` at 1 bit, **a freed 4-bit nibble fits both candidates comfortably.**
+
+---
+
+## 8. The Lateral / move-finder refactor (owner proposal, UNDECIDED)
+
+Traverse / Descend / Fall are mutually exclusive on a given cardinal: if `(nx,y,nz)` standable → Traverse;
+else if `(nx,y-1,nz)` standable → Descend; else → Fall. One "Lateral" finder could read the neighbour
+column ONCE and emit whichever applies — and Descend is arguably the degenerate 1-block Fall. Same logic
+for diagonals. Owner: step-assist folds in fine, and bridge-vs-fall is solved by emitting **two** nodes
+(Traverse-with-bridge + Descend-or-Fall).
+
+**Owner's architectural framing (endorsed):** we are currently using an index into the `TIER1` array as a
+cheap enum. The proper fix separates **moves** (what `TIER1` returns) from **move FINDERS** (rules that
+scan blocks to decide which moves are possible). One `Lateral` finder emits Ascend/Traverse/Descend/Fall.
+
+**The concrete seam:** the dispatch loop sets `relaxer.move = mi` BEFORE calling `candidates()`, so move
+identity is the registry index of the emitting class, and `reconstruct` maps it back via
+`MovementRegistry.TIER1.get(...)` to pick which `plan()` the follower runs. `CandidateSink.accept` would
+need a move-id parameter (an overload; existing callers keep the ambient `relaxer.move`). Multiple
+emissions per direction are already normal — Swim emits six rungs.
+
+**Owner ruling on emission order:** not a concern — most moves have different costs, ties resolve on
+`h()`, and the worst case is choosing a different equal-cost optimal path.
+**Consequence to remember (measurement, not correctness):** the JMH protocol compares expansion counts
+against a baseline and assumes fixed search shape. Reordering emissions moves expansion counts for reasons
+unrelated to speed, so this refactor **cannot be A/B'd against the current baseline** — it needs a fresh
+one, with the course suite carrying the correctness burden.
+
+**What the merge does NOT subsume:** Parkour's down-scan and Climb's guard (§6.2) are untouched by it and
+would still want the nibble.
+
+---
+
+## 9. Open decisions
+
+1. **Re-census.** The current one cannot decide bit priority (§3.2). Preferred fix: make `ReadCensus`
+   **segmentable** — a periodic dump (every N pops, or on a wall-clock tick) so travelling pops can be
+   separated from cap-exhausted-search pops in ONE run. Also widen `POP_HIST` past 511.
+2. **JMH A/B on the nibble wiring** (§6.2). Ready to run; see §11.
+3. **3a — repurpose the nibble to `CAN_JUMP_OVER` + `WET_2DEEP`?** Blocked on 1 and 2.
+4. **3b — the Lateral / move-finder refactor?** Blocked on 1 and 2.
+5. **The cobweb ruling** (§10) — independent of all the above.
+6. **The water pathology** (§4) — arguably ahead of everything else here.
+
+---
+
+## 10. Side finding: TRANSIT_HEAVY is admitted into jump arcs (probable bug)
+
+`arcPassable(d) = passable(d) && !NavBlock.isClimbable(d)` — **no heavy-transit term**, and
+`TRANSIT_HEAVY` appears NOWHERE in the arc path. Its only consumer is `noJumpFromBody`, which gates the
+TAKEOFF body cells `(x,y+1,z)`/`(x,y+2,z)` and nothing else. Cobweb is `TRANSIT_HEAVY`
+(`NavBlock.java:824`) and is passable by construction (`noJumpFromBody` tests it as a cell the bot's BODY
+occupies). So `verifyPrisms` admits a cobweb into a jump prism and `cellTransitCost` merely SURCHARGES it.
+
+Wrong model: a through-slow multiplier on a WALKING move is a time cost; mid-arc it is an arrest. Vanilla
+scales the whole move vector including Y (`Entity.move`: `vec3 = vec3.multiply(stuckSpeedMultiplier)`) —
+the same physics `noJumpFromBody` cites to refuse a cobweb takeoff, and a stronger arrest than the
+climbable case `arcPassable`'s own Javadoc already excludes.
+
+**Pinned by `b4055df`:** `ParkourCourse.arcPostCard("cobwebarc.flat3", 4, 2, COBWEB)` — a new ARC POST
+mechanism (a 3-high column in a MID-GAP cell crossing the flight path, unlike the existing `gapFloor`
+which sits under it). Layout `S.C.S` with a 3-cell gap, PRECISION template so a short jump genuinely
+falls. Marked `expectRefusal`, EXPECTED RED, **not yet executed in-game**.
+
+**⚠️ If the ruling is "break the cobweb" rather than "refuse the jump", the card must be re-marked** —
+under `expectRefusal` a successful break-and-arrive scores FAIL. Owner has said an edit-to-air is
+legitimate; note Parkour folds NO edits today, so that would be a first.
+
+**TRANSIT_LIGHT (sweet berry, powder snow) is a different case** and should probably stay allowed — a real
+slowdown, not an arrest — and the envelope already has an `occBucket` dimension for it via
+`bodyTransitLight`.
+
+---
+
+## 11. Tooling reference (all verified working this session)
+
+**Census.** `ReadCensus.ENABLED` is `static final` from `orebit.readcensus`, read at class-init so the JIT
+erases every hook when off — it can only be armed at LAUNCH, never by a command. The DUMP is automatic at
+`SERVER_STOPPING` (`OrebitCommon`), which is what makes the headless autotest a usable census scenario.
+
+```
+powershell scripts/run-autotest.ps1 \
+  -MasterWorld ../orebit-autotest-world/scripts/autotest-world-master/world \
+  -Goal 1999,-18,1995 -BudgetTicks 60000 -BotDebug -Census
+```
+Output: `run/autotest/orebit-read-census.txt`. **COUNTS ONLY — never quote ns/node from a census run.**
+
+**⚠️ OPERATIONAL TRAP (learned the hard way 2026-09-03).** The dump only happens on a GRACEFUL stop. On
+Windows the server JVM **cannot be terminated politely** — `taskkill /PID` returns *"This process can only
+be terminated forcefully"* — and `/F`, like PowerShell's `Stop-Process` (which calls `TerminateProcess`),
+skips JVM shutdown hooks and **silently discards the census**. If a census run wedges, LET IT RUN OUT ITS
+TICK BUDGET; the harness then stops the server cleanly and the dump lands. Measure the live tick rate off a
+per-tick log line to estimate the wait (this run: 20.2 ticks/sec while wedged, i.e. full speed, because a
+wedged bot issues no searches).
+
+**JMH A/B for the nibble** (order-counterbalanced per the bench-order-drift rule — JMH runs param values in
+the order given, sequentially inside one `forks=0` JVM):
+```
+./gradlew "Set active project to 1.21.11"
+./gradlew :1.21.11:jmh -Pbench=PathfinderBenchmark -Pscenario=CLIFFS -Pnibble=true,false
+./gradlew :1.21.11:jmh -Pbench=PathfinderBenchmark -Pscenario=CLIFFS -Pnibble=false,true
+```
+Scenarios that exercise the down-scan: CLIFFS, TOWER, OPEN, SPIRAL — plus the mandatory SHORT/MULTI
+guards. `Parkour.NIBBLE_DOWNSCAN` and `Climb.NIBBLE_GUARD` are separate flags on purpose (different risk
+profiles); the `nibblePrefilter` @Param drives both together, and a 4-way split is a follow-up pinned run.
+
+---
+
+## 12. Verified-facts appendix (all read from source this session)
+
+- `NavFlags.walkClear(d) = isPassable(d) && fluid(d)==0 && !isPortal(d)` — **byte-identical to
+  `MovementContext.passable(long)`**. This is what makes HEADROOM a sound substitute for a `passable` pair,
+  and what makes it useless in fluid.
+- `headroomProves(flags,x,y,z,need)` = `!pathEdits.placesIntersectColumn(x, y+1, y+need, z) &&
+  headroom(flags) >= need && (y & 15) + need <= 15`. PLACE edits gated (owner-ratified place-box gate,
+  pinned by `SelfEditCoherenceTest`); BREAK edits fail-safe (a broken cell read solid pre-edit, so the
+  proof refuses and the edit-aware fallback runs); near-section-top refused positionally.
+- `CLEARABLE_HAZARD` / `SLOW_TRANSIT` at floor `(x,y,z)` cover exactly `y+1` and `y+2` — the same pair
+  `bodyTransitCost` prices.
+- `built(x,y,z)` ⟺ `packedAt(x,y,z) != UNBUILT` (both are `sectionAt(x,y,z) != null`).
+- **`MovementContext.descriptorOf` DOES probe the path-edit diff** (`pathEdits.kindAt`) on every call,
+  exactly as `descriptorAt` does. `INVENTORY` §1 claimed it was free bit-math; corrected in `88a7118`.
+  Only `packedAt` / `flagsAt` / `floorGapAt` are raw.
+- `descriptorAt` falls back to a LIVE block read outside the built area; `flagsAt` returns 0 and `packedAt`
+  returns `UNBUILT`. Changing which a path uses is a BEHAVIOUR change on unbuilt cells, not a read saving.
+  (This is why `RideBubbleColumn`'s ride scan stayed on `descriptorAt`.)
+- `PathEdits.kindAt(int,int,int)` = `size==0` test → 6-compare bbox → hash + linear probe.
+- `EditScratch.reset()` clears exactly seven fields (`breakCount`, `placeCount`, `doorCount`,
+  `clutchKind`, `clutchCell`, `extraCost`, `valid`) and every buffer behind them is append-only with no
+  dedupe — which is what makes `mark()`/`rewind()` exact.
+- `MovementRegistry.TIER1` holds **21** movements. `INVENTORY` is written against 18 and has NO §3 section
+  for `ExitWater`, `DiagonalAscend`, `DiagonalDescend`.
+- Node key: `x:26 | z:26 | (y+512):10 | mode:2` = 64 bits. Mode values **0 and 1 used, 2 and 3 FREE.**
+- `Traverse.FLAT_COST = 4.633`; `Fall.BASE_COST = FLAT_COST`; `Fall.PER_BLOCK = 2.5`;
+  `Fall.SOFT_SCAN_LIMIT = 384`; `Fall.HANG_MAX_DROP = 7`.
+- Parkour prisms span `y+1..y+4` — the **apex head row**, NOT descent (owner ruling 2026-08-17): sprint
+  apex feet-rise `+1.2522`, bot 1.8 tall ⇒ head top ≈ `y+4.05`. All four layers are at or above takeoff,
+  for every tier including falling ones.
+- `ParkourEnvelope` has distinct `FLAT`/`RISE`/`FALL1`/`FALL2`/`FALL3`/`DIAG` rows, and
+  `MAX_CLEARED_AIR = 3.0` is documented "+drop for a fall" — so **falling reach GROWS with drop depth**
+  (more airtime; horizontal drag `QH = 0.91`). A "same reach regardless of descent" simplification is
+  conservative, loses routes, and would not remove the down-scan anyway (the landing still has to be
+  located to emit a node).
+- Autotest config pins `pathing.async=false` and `pathing.syncSearchBudgetNodes=40000`.
