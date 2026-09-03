@@ -408,6 +408,9 @@ public final class Traverse implements Movement {
             int cx = x + Axes.stepX(axis, sign) * k;
             int cz = z + Axes.stepZ(axis, sign) * k;
             int cellFlags = k == 1 ? startFlags : ctx.flagsAt(cx, y, cz);
+            // Snapshot before the speculative step so a failure can be UNDONE rather than re-derived
+            // (INVENTORY-per-move-cell-reads.md §7.4). Seven field copies, no grid reads.
+            e.mark();
             // Footing under the k-th cell (already standable for a flat run; placeable fallback for a bridge
             // cell that crept into the run), then the two body cells above it. Same vocabulary as the micro
             // move's requireBodyClear, but read per cell so each step's headroom is verified.
@@ -416,9 +419,13 @@ public final class Traverse implements Movement {
             e.requireAirToward(cx, y + 2, cz, entryEdge);
             if (!e.valid()) {
                 // Conservative clamp: the first failing step ends the run; everything up to it stayed valid.
-                // We must drop the partial edits this step folded before it failed, so re-fold steps 1..k-1
-                // cleanly (the run is short — corridor-bounded — so this is a handful of reads, not a hot
-                // cost). An under-jump is always safe; a plain A* step fills the remaining gap.
+                // The partial edits THIS step folded before failing are dropped by rewinding to the mark,
+                // which leaves the scratch bit-for-bit as it was after step k-1 — so the old "re-fold steps
+                // 1..k-1 cleanly" pass below is gone, and with it its re-read of the whole run prefix (§7.4).
+                // That pass was also the only thing relying on "nothing they read has changed" between the
+                // two walks; a rewind needs no such assumption. An under-jump is always safe; a plain A*
+                // step fills the remaining gap.
+                e.rewind();
                 valid = k - 1;
                 break;
             }
@@ -433,24 +440,6 @@ public final class Traverse implements Movement {
         if (valid < 1) {
             return false; // nothing valid even at step 1 — let step-assist/bridge try this column
         }
-        if (valid != j) {
-            // The run clamped short of MacroJump's bound: re-fold exactly the valid steps so the emitted
-            // edit-set carries no placement/break from the failed step. The transit accumulator is redone
-            // too — the folding bodyTransitCost records break-throughs on the scratch just reset, and each
-            // re-run cell repeats the identical fold-vs-transit decision it made above (steps 1..valid all
-            // stayed valid, and nothing they read has changed).
-            e = ctx.edits().reset();
-            transit = 0f;
-            for (int k = 1; k <= valid; k++) {
-                int cx = x + Axes.stepX(axis, sign) * k;
-                int cz = z + Axes.stepZ(axis, sign) * k;
-                e.requireFloor(cx, y, cz);
-                e.requireAirToward(cx, y + 1, cz, entryEdge);
-                e.requireAirToward(cx, y + 2, cz, entryEdge);
-                transit += ctx.bodyTransitCost(e, k == 1 ? startFlags : ctx.flagsAt(cx, y, cz), cx, y, cz);
-            }
-        }
-
         int dx = Axes.stepX(axis, sign) * valid;
         int dz = Axes.stepZ(axis, sign) * valid;
         out.accept(x + dx, y, z + dz, valid * moveCost + transit + e.extraCost(), e);

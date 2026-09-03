@@ -53,6 +53,16 @@ public final class EditScratch {
     private float extraCost;
     private boolean valid;
 
+    // ---- Fold-count snapshot for mark()/rewind() (INVENTORY-per-move-cell-reads.md §7.4) -------------
+    // The seven fields above ARE the whole mutable state (reset() clears exactly these), and every buffer
+    // behind them is append-only with no dedupe, so restoring the counts logically removes the folds made
+    // since the mark -- stale slots past a count are never read. Written only by an explicit mark(); a
+    // movement that never marks pays nothing.
+    private int mBreakCount, mPlaceCount, mDoorCount, mClutchKind;
+    private long mClutchCell;
+    private float mExtraCost;
+    private boolean mValid;
+
     EditScratch(MovementContext ctx) {
         this.ctx = ctx;
     }
@@ -78,6 +88,36 @@ public final class EditScratch {
         extraCost = 0f;
         valid = true;
         return this;
+    }
+
+    /**
+     * Snapshot the current fold state so a speculative step that turns out to be invalid can be undone
+     * with {@link #rewind()} instead of being re-derived from scratch (§7.4).
+     *
+     * <p>Exact, not approximate: {@link #reset()} above enumerates the entire mutable state, and each
+     * buffer is append-only, so a count is a complete description of "how much has been folded". The
+     * arrays may GROW between mark and rewind -- that is harmless, since rewind restores counts only.
+     */
+    public void mark() {
+        mBreakCount = breakCount;
+        mPlaceCount = placeCount;
+        mDoorCount = doorCount;
+        mClutchKind = clutchKind;
+        mClutchCell = clutchCell;
+        mExtraCost = extraCost;
+        mValid = valid;
+    }
+
+    /** Restore the state captured by the last {@link #mark()} -- including {@code valid}, so a step that
+     *  invalidated the scratch leaves no trace. */
+    public void rewind() {
+        breakCount = mBreakCount;
+        placeCount = mPlaceCount;
+        doorCount = mDoorCount;
+        clutchKind = mClutchKind;
+        clutchCell = mClutchCell;
+        extraCost = mExtraCost;
+        valid = mValid;
     }
 
     /**
