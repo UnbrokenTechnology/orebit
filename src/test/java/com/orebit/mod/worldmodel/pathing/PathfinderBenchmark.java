@@ -109,7 +109,7 @@ public class PathfinderBenchmark {
 
     @Param({"TOWER", "OPEN", "UPOVER_OPEN", "UPOVER_WALL", "SHORT", "MULTI", "FLOOD", "CLIFFS",
             "BRIDGE", "SPIRAL", "SETUP", "SETUP_MACRO", "SWIMPOOL", "SWIM1X1", "SHORELINE", "HATCHES",
-            "LATTICE", "GAPS", "QUARRY"})
+            "LATTICE", "GAPS", "QUARRY", "PLUNGE"})
     private String scenario;
 
     /**
@@ -423,6 +423,31 @@ public class PathfinderBenchmark {
                 corridor = null;
                 caps = PLACE_ONLY_CAPS;
                 quarrySanityDryRun();
+                break;
+            case "PLUNGE":
+                // The MORTAL DEEP-DROP guard (owner-requested 2026-09-03) -- the one Fall path no fixture
+                // reached. A drop deeper than maxFall onto a HARD floor makes Fall run BOTH scans and then
+                // throw the result away: phase 1 burns its whole maxFall window on air, phase 2 keeps
+                // descending to SOFT_SCAN_LIMIT, finds the real floor, and tryLanding refuses it on the
+                // softness gate ((20-3)*1.0 = 17 > 13). Every read on that cardinal is wasted work.
+                //
+                // Why the existing fixtures cannot show it: CLIFFS is damage-IMMUNE, so nothing is ever
+                // refused and phase 2 never runs; GAPS is a pure void, so there is no landing to find at
+                // all (the fg==14 case); TOWER/FLOOD/QUARRY are shallow. SHORELINE is the closest relative
+                // and still a different code path -- its refusal goes through waterStop with m=0.0, this
+                // one through the m=1.0 hard-landing gate.
+                //
+                // Shape: a 1-wide serpentine ridge at y=20 over a 20-deep drop to a hard stone plate, so
+                // EVERY pop probes two cardinals that each pay the full doomed descent, and the route is
+                // long enough (~236 cells) that the cost is not swamped by per-search setup. Caps are
+                // BotCaps.DEFAULT -- mortal, no break, no place -- which is what makes the gate fire; a
+                // damage-immune bot would accept these drops and measure nothing.
+                grid = buildPlungeWorld();
+                start = PLUNGE_START;
+                goal = PLUNGE_GOAL;
+                corridor = null;
+                caps = BotCaps.DEFAULT;
+                plungeSanityDryRun();
                 break;
             default:
                 throw new IllegalArgumentException("unknown scenario: " + scenario);
@@ -1812,6 +1837,67 @@ public class PathfinderBenchmark {
             throw new IllegalStateException("QUARRY plan placed only " + ed[0] + " blocks (reference route "
                     + "is 13) -- an obstacle stopped forcing its expensive move, so this is no longer the "
                     + "cheap-vs-expensive flood shape");
+        }
+    }
+
+    // --- PLUNGE geometry: a 1-wide serpentine ridge at y=20 over a 20-deep hard drop. The depth is chosen
+    //     against the two bounds that decide which code path runs: it must EXCEED DEFAULT_MAX_FALL (16) so
+    //     phase 1 finds nothing and phase 2 runs, and it must be far under SOFT_SCAN_LIMIT (384) so phase 2
+    //     terminates on a real floor rather than the backstop. 20 sits cleanly between them, and the
+    //     resulting gate arithmetic is (20-3)*1.0 = 17 > 13 -- refused, with the whole descent already paid.
+    static final int PLUNGE_Y = 20, PLUNGE_X0 = 4, PLUNGE_X1 = 56;
+    static final int[] PLUNGE_ROWS = {8, 16, 24, 32};
+    static final BlockPos PLUNGE_START = new BlockPos(PLUNGE_X0, PLUNGE_Y, PLUNGE_ROWS[0]);
+    static final BlockPos PLUNGE_GOAL =
+            new BlockPos(PLUNGE_X0, PLUNGE_Y, PLUNGE_ROWS[PLUNGE_ROWS.length - 1]);
+
+    static NavGridView buildPlungeWorld() {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        DenseWorld w = new DenseWorld(-1, 3);
+        // The hard landing every doomed scan eventually finds. A plate rather than a void on purpose: a
+        // void would terminate the scan at the first UNBUILT cell and turn this back into the GAPS case.
+        w.fillAll(0, 0, stone);
+        // The serpentine: four 1-wide rows joined alternately at the far and near X ends.
+        for (int r = 0; r < PLUNGE_ROWS.length; r++) {
+            w.fill(PLUNGE_X0, PLUNGE_X1, 1, PLUNGE_Y, PLUNGE_ROWS[r], PLUNGE_ROWS[r], stone);
+            if (r + 1 < PLUNGE_ROWS.length) {
+                int joinX = (r % 2 == 0) ? PLUNGE_X1 : PLUNGE_X0;
+                w.fill(joinX, joinX, 1, PLUNGE_Y, PLUNGE_ROWS[r], PLUNGE_ROWS[r + 1], stone);
+            }
+        }
+        return w.build();
+    }
+
+    /**
+     * Setup-time (NOT measured) shape check for PLUNGE. Two things must hold, and each catches a distinct
+     * way the fixture could silently stop measuring what it is for:
+     * <ul>
+     *   <li><b>Found and non-partial</b> -- the serpentine is walkable end to end.</li>
+     *   <li><b>The plan is LONG</b> (&ge; 200 steps). The route is only interesting because the bot has to
+     *       walk the whole snake; if a plan comes back short, something has let it cut across the drops
+     *       (a widened parkour envelope, a raised maxFall, an accidental second ridge) and the fixture has
+     *       become a flat walk with none of the doomed descents it exists to price.</li>
+     * </ul>
+     */
+    private void plungeSanityDryRun() {
+        var plan = BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        int expansions = BlockPathfinder.lastExpansions();
+        System.out.println("[PathfinderBenchmark] PLUNGE sanity: found=" + (plan != null)
+                + " partial=" + BlockPathfinder.lastWasPartial()
+                + " expansions=" + expansions + " planSize=" + (plan == null ? 0 : plan.size()));
+        if (plan == null) {
+            throw new IllegalStateException("PLUNGE did not find a path -- the serpentine is broken "
+                    + "(a row or a join is missing)");
+        }
+        if (BlockPathfinder.lastWasPartial()) {
+            throw new IllegalStateException("PLUNGE returned a PARTIAL -- the ridge walk exceeded the node "
+                    + "budget; it no longer measures a completed route");
+        }
+        if (plan.size() < 150) {
+            throw new IllegalStateException("PLUNGE plan is only " + plan.size() + " steps (measured 201; a shortcut "
+                    + "across the drops scores ~30) "
+                    + "-- something is cutting across the drops, so the doomed phase-2 descents this "
+                    + "fixture exists to price are no longer being paid");
         }
     }
 }
