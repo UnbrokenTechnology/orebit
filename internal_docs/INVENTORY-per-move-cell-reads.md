@@ -11,7 +11,9 @@ run once per *executed* step and are excluded (verified: no movement performs a 
 the follower-side reads go through `BotSteering`, not `MovementContext`).
 
 **Where the code lives now:**
-- `src/main/java/com/orebit/mod/pathfinding/blockpathfinder/` — the 18 `Movement` classes, `MovementContext`
+- `src/main/java/com/orebit/mod/pathfinding/blockpathfinder/` — the **21** `Movement` classes (this
+  document was written against 18; `ExitWater`, `DiagonalAscend` and `DiagonalDescend` post-date it and
+  have NO per-move section in §3 — a census read against §3 will be missing them), `MovementContext`
   (the predicate vocabulary + the `packedAt`/`descriptorOf` read-once seam), `MovementRegistry.TIER1`,
   `BlockPathfinder` (the per-pop dispatch loop)
 - `src/main/java/com/orebit/mod/worldmodel/pathing/NavGridView.java` — the read seam being counted
@@ -35,8 +37,15 @@ Cost of one warm read: single-slot chunk-key compare → section array index →
 slot sits a 512-entry open-addressed `long`→`NavSection[]` cache (murmur finalizer, no boxing).
 
 Three things that look like reads and are **not**:
-- `descriptorOf(x,y,z,packed)` and every `*(long d)` predicate — pure bit math on an already-loaded
-  `long`. Free to call repeatedly.
+- every `*(long d)` predicate (`passable(long)`, `standable(long)`, `isSlow(long)`, …) — pure bit math on
+  an already-loaded `long`. Free to call repeatedly.
+  **CORRECTED 2026-09-03: `descriptorOf(x,y,z,packed)` does NOT belong on this list.** It skips the
+  section resolve, but it still probes the path-edit diff on every call — `MovementContext.descriptorOf`
+  opens with the same `pathEdits.kindAt(x,y,z)` lookup `descriptorAt` does, and its own Javadoc says so
+  ("Layers the same path-edit diff"). It is counted as a read by `ReadCensus` (kind `K_DESC_OF`), and it
+  is not free on an edit-bearing path. Consequence for §5/§7: the `built()`+`descriptorAt()` →
+  `packedAt()`+`descriptorOf()` conversion halves *section resolves*, NOT edit probes, so it is worth
+  less on edit-heavy scenarios than a flat 2× implies.
 - `headroomProves(flags,…)` / `editsDisjointFromColumn(…)` — flags int + `PathEdits` bbox compares.
 - `placeCost()` / `breakCost(long)` / `clutchMask()` — scalar field loads.
 
@@ -65,12 +74,12 @@ The entire shared per-pop prologue is **two reads**: `ctx.setCurrentDoorEdge(cx,
 cell `(0,+1,0)` and head cell `(0,+2,0)` (`MovementContext.java:498, 512`). It shares a derived *verdict*
 (`currentDoorEdge` / `currentHeadEdge`), never a descriptor.
 
-**There is no mechanism by which two movements can share a cell read.** 18 movements are registered in
+**There is no mechanism by which two movements can share a cell read.** 21 movements are registered in
 `MovementRegistry.TIER1`; each self-gates on `ctx.mode()`, which partitions them:
 
 | Pop mode | Movements that can read | n |
 |---|---|---|
-| `MODE_STANDING` | Traverse, Diagonal, Ascend, Descend, Fall, Pillar, MineDown, Swim, StartSprintSwim, Climb, Parkour, DiagonalParkour, WalkOff, RideBubbleColumn | 14 |
+| `MODE_STANDING` | Traverse, Diagonal, Ascend, Descend, Fall, Pillar, MineDown, Swim, StartSprintSwim, Climb, Parkour, DiagonalParkour, WalkOff, RideBubbleColumn, **ExitWater, DiagonalAscend, DiagonalDescend** | 17 |
 | `MODE_PRONE` | SprintSwim, DiagonalSprintSwim, Surface, EndSprintSwim | 4 |
 
 ---
@@ -518,6 +527,24 @@ computed at build/patch like every other flag) and both need the same seam treat
 ---
 
 ## 7. Redundancy catalogue (fixable without any new bit)
+
+> **STATUS 2026-09-03 — most of this section is DONE.** Items 1, 4, 5, 6, 7, 8 and 9 are implemented
+> (core `77589c7`, `bb4fff6`, `7cad4be`, `27af932`), each bit-identical and verified at
+> `:1.21.11:test` 1187/0/0. Line numbers below are as-of 2026-08-11 and have drifted.
+> - **Item 2 (Diagonal's corners) is NOT mechanical any more.** The corner descriptors are already
+>   read once and threaded into `cellTransitCost`; the surviving duplication is *across* the four
+>   diagonals, which short-circuit independently, so hoisting the 8 shared cells turns conditional
+>   reads into unconditional ones. That is the prefetch-vs-memo trade `popCover%` exists to settle —
+>   **deferred to the census**, not to a guess.
+> - **Item 3 is deferred for the same reason** plus an API one: the duplicate reads live inside
+>   `EditScratch`, where they also FOLD EDITS, so threading a descriptor out means deciding whether the
+>   value handed back is pre- or post-fold. And the duplicate only fires when the hazard/slow prefilter
+>   does, i.e. on uncommon cells.
+> - **Item 10 is WONTFIX (owner ruling 2026-09-03).** The three feet-water tests are NOT redundant:
+>   PRONE does not imply wet. Vanilla dry crawling is reachable by swimming a 1-tall hallway until the
+>   water depletes behind you, and by the trapdoor crawl. The source comments asserting "wet by
+>   construction" were wrong and have been corrected in place.
+
 
 1. **F resolved 3–8× within a single movement.** Parkour ×8, Ascend ×5, Pillar ×3, Climb ×3, MineDown ×3.
    `reducesJump` / `noJumpFromBody` / `solidFooting` / `flagsAt` / `descriptorAt` / `floorSurface` /
