@@ -156,7 +156,8 @@ public final class DiagonalSprintSwim extends SprintSwim {
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_PRONE) return;
         int fy = y + 1; // feet layer of the source node
-        // A PRONE node is in water by construction; guard the feet-water read defensively (SprintSwim's gate).
+        // NOT redundant — PRONE does NOT imply wet: dry crawling is reachable (depleted 1-tall hallway,
+        // trapdoor crawl). See SprintSwim's gate; owner ruling 2026-09-03.
         int pFeet = ctx.packedAt(x, fy, z);   // read-once seam (INVENTORY §7.9)
         if (pFeet == MovementContext.UNBUILT
                 || !ctx.water(ctx.descriptorOf(x, fy, z, pFeet))) return;

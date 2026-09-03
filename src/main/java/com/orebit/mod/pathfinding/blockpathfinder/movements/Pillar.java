@@ -92,7 +92,11 @@ public final class Pillar implements Movement {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // jump-and-place — only while upright
         BotCaps caps = ctx.caps();
         if (!caps.canPlace() || caps.jumpHeight() < 1) return;
-        if (ctx.reducesJump(x, y, z)) return; // honey-block floor: the jump apex clears nothing — can't pillar off
+        // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
+        // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
+        // this same cell independently; they now share one path-edit-aware read.
+        final long startFloorDesc = ctx.descriptorAt(x, y, z);
+        if (ctx.reducesJump(startFloorDesc)) return; // honey-block floor: the jump apex clears nothing — can't pillar off
         if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
 
         int ny = y + 1; // new floor = the bot's current feet cell
@@ -119,7 +123,7 @@ public final class Pillar implements Movement {
         // non-standable-floor nodes (a flooded-shaft swim node's water floor — jump = swim-up there) at
         // their historical geometry. One cached read per (rare — place-capable, open-cell-above) reached
         // expansion.
-        if (ctx.floorSurface(x, y, z) < 16) return;
+        if (ctx.floorSurface(startFloorDesc) < 16) return;
 
         // --- Micro path: emit the original single step, byte-for-byte. Taken when macros are off, there is no
         // cuboid view, OR (Option B) this movement's travel axis (Y) is not the search's primary axis P — an

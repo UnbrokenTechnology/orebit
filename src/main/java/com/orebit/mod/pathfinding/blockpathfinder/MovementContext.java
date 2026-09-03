@@ -85,8 +85,13 @@ public final class MovementContext {
      * descriptor read (a PLACED floor correctly reads as the full cube).
      */
     public int floorSurface(int x, int y, int z) {
-        long d = descriptorAt(x, y, z);
-        return NavBlock.isStandable(d) ? NavBlock.topY(d) : 16;
+        return floorSurface(descriptorAt(x, y, z));
+    }
+
+    /** {@link #floorSurface(int, int, int)} on an already-read floor descriptor (read-once form —
+     *  INVENTORY-per-move-cell-reads.md §7.1: the takeoff movements resolved the floor cell 3-5 times). */
+    public int floorSurface(long floorDesc) {
+        return NavBlock.isStandable(floorDesc) ? NavBlock.topY(floorDesc) : 16;
     }
 
     // Stair FACING (NavBlock ordinal 0=N 1=E 2=S 3=W) as an (dx,dz) step — the side a BOTTOM stair's HIGH
@@ -196,7 +201,15 @@ public final class MovementContext {
      * matching the other takeoff gates).
      */
     public boolean solidFooting(int x, int y, int z) {
-        long d = descriptorAt(x, y, z);
+        return solidFooting(descriptorAt(x, y, z), x, y, z);
+    }
+
+    /**
+     * {@link #solidFooting(int, int, int)} with the FLOOR descriptor already in hand (read-once form,
+     * §7.1). Only the floor half is supplied: the FEET test below is a different cell and is still read
+     * here, so this saves exactly the one duplicate resolve of {@code (x,y,z)} and nothing else.
+     */
+    public boolean solidFooting(long d, int x, int y, int z) {
         // FLOOR: a real, FULL-FACED support. There are exactly two physical reasons a jump can't launch
         // (owner ruling 2026-08-01) — no solid ground under you, or a climbable occupying your FEET cell
         // (which truncates the 0.42 impulse to the 0.2 climb). Being *above* a climbable is neither, so
@@ -260,6 +273,11 @@ public final class MovementContext {
      */
     public boolean reducesJump(int x, int y, int z) {
         return NavBlock.reducesJump(descriptorAt(x, y, z));
+    }
+
+    /** {@link #reducesJump(int, int, int)} on an already-read floor descriptor (read-once form, §7.1). */
+    public boolean reducesJump(long floorDesc) {
+        return NavBlock.reducesJump(floorDesc);
     }
 
     /**

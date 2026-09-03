@@ -85,7 +85,11 @@ public final class Ascend implements Movement {
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // jump-up — only while upright
         if (ctx.caps().jumpHeight() < 1) return;
-        if (ctx.reducesJump(x, y, z)) return; // honey-block floor: the jump apex clears nothing — can't take off
+        // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
+        // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
+        // this same cell independently; they now share one path-edit-aware read.
+        final long startDesc = ctx.descriptorAt(x, y, z);
+        if (ctx.reducesJump(startDesc)) return; // honey-block floor: the jump apex clears nothing — can't take off
         if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
         // R1 (NOTES-movement-physics.md §4: "no jump launches from climbable stances — solidFooting floors
         // only"). An Ascend is jump-based, and a jump is physically impossible with the feet INSIDE a
@@ -108,7 +112,7 @@ public final class Ascend implements Movement {
         // settled). A first attempt to keep the edge alive when the source column continues overhead was ALSO
         // wrong — it exempted Ascend from the very rule above, and the staggered-curtain geometry the owner
         // demonstrated shows the transfer is a climb, not a launch. Reverted to the plain gate.
-        if (!ctx.solidFooting(x, y, z)) return;
+        if (!ctx.solidFooting(startDesc, x, y, z)) return;
         int uy = y + 1;
 
         // Source facts are the same for all four directions — read once. The bot stands on (x,y,z) so its
@@ -120,7 +124,6 @@ public final class Ascend implements Movement {
         // descriptor ONCE and derive both the scalar surface (== floorSurface: a non-standable float node's
         // water "floor" reads 16 so shore exits keep their geometry) and stair-ness. A stair takeoff's
         // surface is DIRECTIONAL, so it's resolved per neighbour inside the loop.
-        final long startDesc = ctx.descriptorAt(x, y, z);
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
         final boolean startStair = ctx.isStair(startDesc);
 

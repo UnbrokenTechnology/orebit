@@ -160,9 +160,13 @@ public final class DiagonalParkour implements Movement {
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a running jump — only while upright
         if (ctx.caps().jumpHeight() < 1) return;
-        if (ctx.reducesJump(x, y, z)) return; // honey-block floor: the reduced jump apex clears no gap
+        // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
+        // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
+        // this same cell independently; they now share one path-edit-aware read.
+        final long floorDesc = ctx.descriptorAt(x, y, z);
+        if (ctx.reducesJump(floorDesc)) return; // honey-block floor: the reduced jump apex clears no gap
         if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
-        if (!ctx.solidFooting(x, y, z)) return; // solid ground only — a vine/ladder/scaffolding takeoff is a
+        if (!ctx.solidFooting(floorDesc, x, y, z)) return; // solid ground only — a vine/ladder/scaffolding takeoff is a
         // CLIMBING state (no horizontal launch), not a ground jump (cardinal Parkour's exact gate).
 
         // Takeoff head-clearance (source y+3) — direction-independent, proven once (cardinal Parkour's
@@ -180,12 +184,11 @@ public final class DiagonalParkour implements Movement {
         // cardinal move's rows: soul-sand floor and berry body tighten it, and a lower takeoff surface
         // (slab / stair edge) folds into the effective Δy. The buckets are direction-independent (hoist);
         // the surface height is directional only for a stair (its high half faces one edge).
-        final long floorDesc = ctx.descriptorAt(x, y, z);
         final int gsfBucket = ctx.isSlow(floorDesc) ? 1 : 0;
         final int occBucket = ctx.bodyTransitLight(x, y, z) ? 1 : 0;
         final boolean stair = ctx.isStair(floorDesc);
         final int uniformDiag = stair ? -1
-                : ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(ctx.floorSurface(x, y, z))]
+                : ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(ctx.floorSurface(floorDesc))]
                         [gsfBucket][occBucket][ParkourEnvelope.DIAG];
 
         for (int[] d : DIAGONALS) {

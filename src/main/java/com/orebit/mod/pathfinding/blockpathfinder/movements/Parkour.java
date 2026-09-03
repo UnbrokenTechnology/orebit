@@ -590,9 +590,13 @@ public final class Parkour implements Movement {
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a running jump — only while upright
         if (ctx.caps().jumpHeight() < 1) return;
-        if (ctx.reducesJump(x, y, z)) return; // honey-block floor: the reduced jump apex clears no gap
+        // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
+        // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
+        // this same cell independently; they now share one path-edit-aware read.
+        final long floorDesc = ctx.descriptorAt(x, y, z);
+        if (ctx.reducesJump(floorDesc)) return; // honey-block floor: the reduced jump apex clears no gap
         if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
-        if (!ctx.solidFooting(x, y, z)) return; // a jump launches only from solid ground — a vine/ladder/
+        if (!ctx.solidFooting(floorDesc, x, y, z)) return; // a jump launches only from solid ground — a vine/ladder/
         // scaffolding takeoff cell is a CLIMBING state (no 0.42 horizontal launch; input only ejects), not a
         // ground jump. A climb node is MODE_STANDING and floorSurface reports the full-block sentinel, so
         // WITHOUT this gate parkour is silently offered off a vine/ladder (the jungle vine→treetop pathology).
@@ -614,12 +618,11 @@ public final class Parkour implements Movement {
         // snow — cobweb is already refused above). Both are direction-INDEPENDENT — hoist them. The takeoff
         // SURFACE height is direction-dependent only for a stair (its high 16/16 half faces one edge), so a
         // uniform (non-stair) floor hoists ONE table lookup; a stair recomputes it per cardinal.
-        final long floorDesc = ctx.descriptorAt(x, y, z);
         final int gsfBucket = ctx.isSlow(floorDesc) ? 1 : 0;
         final int occBucket = ctx.bodyTransitLight(x, y, z) ? 1 : 0;
         final boolean stair = ctx.isStair(floorDesc);
         final int[] uniformEnv = stair ? null
-                : ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(ctx.floorSurface(x, y, z))]
+                : ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(ctx.floorSurface(floorDesc))]
                         [gsfBucket][occBucket];
 
         final int safeFall = ctx.caps().safeFallDistance();
@@ -649,7 +652,7 @@ public final class Parkour implements Movement {
             if (maxGapAll < 1) continue; // this takeoff condition offers no jump in this direction
 
             int found = scanDirection(ctx, x, y, z, d[0], d[1], out,
-                    flatMax, riseMax, env, capsDrop, safeFall, fallGapCap, maxGapAll);
+                    flatMax, riseMax, env, capsDrop, safeFall, fallGapCap, maxGapAll, floorDesc);
             if (found == DIR_SAW_GAP && OFFSET_FALLBACK) {
                 // A genuine gap with NO aligned landing of any class — arm the (c,±1) offset fallback
                 // tier for this direction only (class Javadoc). Directions that landed, or that have no
@@ -681,7 +684,7 @@ public final class Parkour implements Movement {
      */
     private static int scanDirection(MovementContext ctx, int x, int y, int z, int dx, int dz,
             CandidateSink out, int flatMax, int riseMax, int[] env, int capsDrop, int safeFall,
-            int fallGapCap, int maxGapAll) {
+            int fallGapCap, int maxGapAll, long floorDesc) {
         // The lazy-verification prefix cursor: gap columns 1..verified have proven transit prisms, whose
         // pass-through surcharge (summed column-ascending — the eager order) is verifiedTransit.
         int verified = 0;
@@ -784,7 +787,7 @@ public final class Parkour implements Movement {
                             long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, g);
                             if (vs != PRISM_BLOCKED
                                     && emitRising(ctx, out, x, y, z, dx, dz, c, g,
-                                            Float.intBitsToFloat((int) vs), d1)) {
+                                            Float.intBitsToFloat((int) vs), d1, floorDesc)) {
                                 found |= DIR_EMITTED;
                             }
                         }
@@ -837,7 +840,7 @@ public final class Parkour implements Movement {
                         long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, g);
                         if (vs != PRISM_BLOCKED
                                 && emitRising(ctx, out, x, y, z, dx, dz, c, g,
-                                        Float.intBitsToFloat((int) vs), d1)) {
+                                        Float.intBitsToFloat((int) vs), d1, floorDesc)) {
                             found |= DIR_EMITTED;
                         }
                     }
@@ -986,7 +989,7 @@ public final class Parkour implements Movement {
      * candidate was actually accepted (feeds the caller's {@link #DIR_EMITTED} fallback bookkeeping).
      */
     private static boolean emitRising(MovementContext ctx, CandidateSink out, int x, int y, int z,
-            int dx, int dz, int c, int g, float transit, long landDesc) {
+            int dx, int dz, int c, int g, float transit, long landDesc, long floorDesc) {
         // NARROW-TOP landing gate (owner ruling 2026-07-31), covering both rising forms (raised ledge +
         // floating ledge) at their shared emit: never target a narrow post as the +1 landing.
         if (NavBlock.isNarrowTop(landDesc)) {
@@ -1000,7 +1003,7 @@ public final class Parkour implements Movement {
         // floorSurface (standable → topY, else 16) keeps a non-standable-floor takeoff at its historical
         // geometry. Two cached reads, only on this rare (rising-ledge-found) path; a full-height start
         // onto any standable ledge (landTopY ≤ 16 ⇒ rise ≤ 16) passes unchanged.
-        if (MovementContext.rise(1, ctx.topYOf(landDesc), ctx.floorSurface(x, y, z))
+        if (MovementContext.rise(1, ctx.topYOf(landDesc), ctx.floorSurface(floorDesc))
                 > MovementContext.JUMP_RISE) {
             return false;
         }

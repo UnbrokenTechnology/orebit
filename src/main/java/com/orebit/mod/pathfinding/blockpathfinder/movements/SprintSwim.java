@@ -103,7 +103,10 @@ public class SprintSwim implements Movement {
         // guess: the bot RETAINS the 0.6-tall hitbox through 1-deep water and 1-tall gaps (the move-state rule
         // the old `submerged` hack only half-modelled).
         if (ctx.mode() != MovementContext.MODE_PRONE) return;
-        // A PRONE node is in water by construction; guard the feet-water read defensively.
+        // NOT redundant: PRONE does NOT imply wet (owner ruling 2026-09-03). Vanilla crawling on DRY
+        // land is reachable two ways — swim a 1-tall hallway until the water depletes behind you, and
+        // the trapdoor crawl — so a prone node's feet cell genuinely may be air. This is a real gate,
+        // not a defensive assertion; the earlier "wet by construction" comment was wrong.
         int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
         if (pFeet == MovementContext.UNBUILT
                 || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return;

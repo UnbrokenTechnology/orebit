@@ -49,7 +49,7 @@ public final class EndSprintSwim implements Movement {
         if (ctx.mode() != MovementContext.MODE_PRONE) return;           // only a prone bot stands up
         int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
         if (pFeet == MovementContext.UNBUILT
-                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return; // a PRONE node is wet by construction
+                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return; // a real gate: PRONE does NOT imply wet (dry crawl)
 
         // The pose-fit gate: the head cell must be non-solid (water — still submerged, the case that makes
         // this move exist — or open air, the old Surface case (a)). A solid head means the upright pose does
