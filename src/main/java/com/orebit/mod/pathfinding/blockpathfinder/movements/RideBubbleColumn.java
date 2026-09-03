@@ -159,17 +159,29 @@ public final class RideBubbleColumn implements Movement {
         for (int[] d : CARDINALS) {
             int cx = x + d[0], cz = z + d[1];                   // candidate column (a cardinal neighbour)
             // Entry: a laterally-adjacent UP-column cell at the bot's feet level (owner: allow lateral entry).
-            if (!ctx.built(cx, fy, cz) || !ctx.bubbleUp(cx, fy, cz)) continue;
+            // Read-once entry probe (INVENTORY §7.8): built + bubbleUp resolved this cell twice.
+            int pEntry = ctx.packedAt(cx, fy, cz);
+            if (pEntry == MovementContext.UNBUILT
+                    || !ctx.bubbleUp(ctx.descriptorOf(cx, fy, cz, pEntry))) continue;
 
             // Ride scan: climb the contiguous BUBBLE_UP column to its top cell (first non-bubble above ends it).
+            // The descriptor that TERMINATES the scan is the cell above the top bubble — exactly the one the
+            // exit geometry below needs — so it is captured rather than re-read (§7.8: that cell was resolved
+            // four times). Kept on descriptorAt, NOT the packedAt seam: bubbleUp's contract covers unbuilt
+            // cells via descriptorAt's own out-of-built behaviour, and swapping that for an UNBUILT test
+            // would be a behaviour change rather than a read saving.
             int topY = fy;
-            while (ctx.bubbleUp(cx, topY + 1, cz)) topY++;      // bubbleUp is false for unbuilt/air ⇒ terminates
+            long aboveDesc = ctx.descriptorAt(cx, topY + 1, cz);
+            while (ctx.bubbleUp(aboveDesc)) {                   // false for unbuilt/air ⇒ terminates
+                topY++;
+                aboveDesc = ctx.descriptorAt(cx, topY + 1, cz);
+            }
 
             float rideCost = RIDE_BASE + (topY - fy) * RIDE_PER_BLOCK;
 
             // What sits directly above the top bubble decides the exit geometry.
-            long aboveDesc = ctx.built(cx, topY + 1, cz) ? ctx.descriptorAt(cx, topY + 1, cz) : 0L;
             boolean builtAbove = ctx.built(cx, topY + 1, cz);
+            if (!builtAbove) aboveDesc = 0L;                    // preserves the old `built ? desc : 0L`
             boolean aboveWater = builtAbove && ctx.water(aboveDesc);                    // mid-water termination
             boolean aboveAir = builtAbove && ctx.passable(aboveDesc) && !ctx.water(aboveDesc); // surface reached
 

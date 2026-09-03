@@ -252,11 +252,17 @@ public final class DiagonalParkour implements Movement {
                 if (!clear) {
                     // arcPassable (owner ruling 2026-07-31): a vine in the landing body arrests the arc;
                     // the flags fast path above stays climb-blind (accepted — Parkour's emitOffset note).
+                    // Read the head cell only if the feet cell survives (INVENTORY §7.7): the conjunction
+                    // already short-circuited, but BOTH packedAt calls were issued before any of it was
+                    // tested, so an UNBUILT or arc-blocked (cx,y+1,cz) still paid for (cx,y+2,cz).
                     int p1 = ctx.packedAt(cx, y + 1, cz);
-                    int p2 = ctx.packedAt(cx, y + 2, cz);
-                    clear = p1 != MovementContext.UNBUILT && p2 != MovementContext.UNBUILT
-                            && ctx.arcPassable(ctx.descriptorOf(cx, y + 1, cz, p1))
-                            && ctx.arcPassable(ctx.descriptorOf(cx, y + 2, cz, p2));
+                    clear = p1 != MovementContext.UNBUILT
+                            && ctx.arcPassable(ctx.descriptorOf(cx, y + 1, cz, p1));
+                    if (clear) {
+                        int p2 = ctx.packedAt(cx, y + 2, cz);
+                        clear = p2 != MovementContext.UNBUILT
+                                && ctx.arcPassable(ctx.descriptorOf(cx, y + 2, cz, p2));
+                    }
                 }
                 // NARROW-TOP landing gate (owner ruling 2026-07-31, mirrors Parkour): never TARGET a
                 // narrow post (bamboo/chain/rod) as the diagonal landing; the column still terminates

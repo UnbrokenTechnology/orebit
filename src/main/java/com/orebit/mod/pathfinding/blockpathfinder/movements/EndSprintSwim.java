@@ -47,13 +47,16 @@ public final class EndSprintSwim implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_PRONE) return;           // only a prone bot stands up
-        if (!ctx.built(x, y + 1, z) || !ctx.water(x, y + 1, z)) return; // a PRONE node is wet by construction
+        int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
+        if (pFeet == MovementContext.UNBUILT
+                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return; // a PRONE node is wet by construction
 
         // The pose-fit gate: the head cell must be non-solid (water — still submerged, the case that makes
         // this move exist — or open air, the old Surface case (a)). A solid head means the upright pose does
         // not fit and vanilla would silently keep the bot prone.
-        if (!ctx.built(x, y + 2, z)) return;
-        long head = ctx.descriptorAt(x, y + 2, z);
+        int pHead = ctx.packedAt(x, y + 2, z);   // read-once seam (INVENTORY §7.9)
+        if (pHead == MovementContext.UNBUILT) return;
+        long head = ctx.descriptorOf(x, y + 2, z, pHead);
         if (!ctx.water(head) && !ctx.passable(head)) return;
 
         out.accept(x, y, z, COST, MovementContext.MODE_STANDING);

@@ -50,8 +50,9 @@ public final class Surface implements Movement {
         for (int[] d : CARDINALS) {
             int nx = x + d[0];
             int nz = z + d[1];
-            if (!ctx.built(nx, y, nz)) continue;
-            long nd = ctx.descriptorAt(nx, y, nz);
+            int pBank = ctx.packedAt(nx, y, nz);   // read-once seam (INVENTORY §7.9)
+            if (pBank == MovementContext.UNBUILT) continue;
+            long nd = ctx.descriptorOf(nx, y, nz, pBank);
             if (ctx.standable(nd)
                     && ctx.passable(nx, y + 1, nz) && ctx.passable(nx, y + 2, nz)) {
                 // Bank floor read once: a damaging bank (magma shore — standable since s52b) charges the

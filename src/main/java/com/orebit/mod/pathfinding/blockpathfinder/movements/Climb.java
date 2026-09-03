@@ -554,13 +554,17 @@ public final class Climb implements Movement {
             // Both levels are checked because the walk alternative lands the bot either AT the node floor (a
             // grass cell with the vine in the body) or ONE below via Descend (grass under a full vine column).
             if (ctx.passable(feetD)) {
+                // Short-circuited deliberately (INVENTORY-per-move-cell-reads.md §7.6): the `||` below
+                // always short-circuited, but BOTH levels were read before it was evaluated. Testing the
+                // node floor first skips the (nx,y-1,nz) resolve entirely whenever it is standable —
+                // the common walkable case — for the same verdict, cell for cell.
                 int pf0 = ctx.packedAt(nx, y, nz);
                 boolean floorStandable = pf0 != MovementContext.UNBUILT
                         && ctx.standable(ctx.descriptorOf(nx, y, nz, pf0));
+                if (floorStandable) continue;  // walkable — Traverse/Descend own it
                 int pfb = ctx.packedAt(nx, y - 1, nz);
-                boolean belowStandable = pfb != MovementContext.UNBUILT
-                        && ctx.standable(ctx.descriptorOf(nx, y - 1, nz, pfb));
-                if (floorStandable || belowStandable) continue; // walkable — Traverse/Descend own it
+                if (pfb != MovementContext.UNBUILT
+                        && ctx.standable(ctx.descriptorOf(nx, y - 1, nz, pfb))) continue;
             }
 
             out.accept(nx, y, nz, GRAB_LATERAL_COST);

@@ -29,7 +29,9 @@ public final class StartSprintSwim implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // already prone (or other) — nothing to start
-        if (!ctx.built(x, y + 1, z) || !ctx.water(x, y + 1, z)) return; // must be in water (feet wet) to swim
+        int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
+        if (pFeet == MovementContext.UNBUILT
+                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return; // must be in water (feet wet) to swim
 
         // (1) Already fully submerged here → go prone IN PLACE. (Mostly the start cell when a replan fires
         //     mid-dive; an ordinary STANDING node can't be fully submerged, since walking/swimming only ever
@@ -42,7 +44,8 @@ public final class StartSprintSwim implements Movement {
         //     horizontally before dropping, leaving a shallow flow in the head cell; the planner emitted this
         //     move, the physics declined the pose, and the bot stalled in the transition forever.
         //     See MovementContext#eyesSubmergedWithHeadIn for the derivation and the version sweep.
-        if (ctx.built(x, y + 2, z) && ctx.water(x, y + 2, z)) {
+        int pHead = ctx.packedAt(x, y + 2, z);   // read-once seam (INVENTORY §7.9)
+        if (pHead != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(x, y + 2, z, pHead))) {
             if (ctx.eyesSubmergedWithHeadIn(x, y + 2, z)) {
                 out.accept(x, y, z, COST, MovementContext.MODE_PRONE);
             }
@@ -72,7 +75,8 @@ public final class StartSprintSwim implements Movement {
         //     executor's fluid readout looked full and the geometry looked fine: the foot cell was never the
         //     question. Refusing here makes the planner break through or route around, exactly as ruled for
         //     the analogous Swim step-down-into-water case.
-        if (ctx.built(x, y, z) && ctx.water(x, y, z)
+        int pFloor = ctx.packedAt(x, y, z);   // read-once seam (INVENTORY §7.9)
+        if (pFloor != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(x, y, z, pFloor))
                 && ctx.eyesSubmergedWithHeadIn(x, y + 1, z)) {
             out.accept(x, y - 1, z, COST, MovementContext.MODE_PRONE);
         }

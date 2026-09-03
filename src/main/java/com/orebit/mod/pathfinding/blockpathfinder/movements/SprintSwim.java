@@ -104,7 +104,9 @@ public class SprintSwim implements Movement {
         // the old `submerged` hack only half-modelled).
         if (ctx.mode() != MovementContext.MODE_PRONE) return;
         // A PRONE node is in water by construction; guard the feet-water read defensively.
-        if (!ctx.built(x, y + 1, z) || !ctx.water(x, y + 1, z)) return;
+        int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
+        if (pFeet == MovementContext.UNBUILT
+                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return;
 
         // Horizontal: a prone step just needs water at the DESTINATION FEET. The cell above may be water
         // (2-deep), solid (a 1-tall underwater gap — a 1×1 hole in a wall, threaded prone), or air (skimming
@@ -112,7 +114,8 @@ public class SprintSwim implements Movement {
         for (int[] d : CARDINALS) {
             int nx = x + d[0];
             int nz = z + d[1];
-            if (ctx.built(nx, y + 1, nz) && ctx.water(nx, y + 1, nz)) {
+            int pDst = ctx.packedAt(nx, y + 1, nz);   // read-once seam (INVENTORY §7.9)
+            if (pDst != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(nx, y + 1, nz, pDst))) {
                 out.accept(nx, y, nz, COST);
             }
         }

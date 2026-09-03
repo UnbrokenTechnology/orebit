@@ -157,7 +157,9 @@ public final class DiagonalSprintSwim extends SprintSwim {
         if (ctx.mode() != MovementContext.MODE_PRONE) return;
         int fy = y + 1; // feet layer of the source node
         // A PRONE node is in water by construction; guard the feet-water read defensively (SprintSwim's gate).
-        if (!ctx.built(x, fy, z) || !ctx.water(x, fy, z)) return;
+        int pFeet = ctx.packedAt(x, fy, z);   // read-once seam (INVENTORY §7.9)
+        if (pFeet == MovementContext.UNBUILT
+                || !ctx.water(ctx.descriptorOf(x, fy, z, pFeet))) return;
 
         for (int i = 0; i < MOVES.length; i++) {
             int[] m = MOVES[i];
@@ -165,7 +167,10 @@ public final class DiagonalSprintSwim extends SprintSwim {
 
             // Destination feet (the full moving set): swimmable water. Fast-reject before the swept-cell loop.
             int nfy = fy + dy;
-            if (!ctx.built(x + dx, nfy, z + dz) || !ctx.water(x + dx, nfy, z + dz)) continue;
+            int ndx = x + dx, ndz = z + dz;
+            int pDst = ctx.packedAt(ndx, nfy, ndz);   // read-once seam (INVENTORY §7.9)
+            if (pDst == MovementContext.UNBUILT
+                    || !ctx.water(ctx.descriptorOf(ndx, nfy, ndz, pDst))) continue;
 
             // Per-axis clearance: every PROPER non-empty subset of the moving axes must be swimmable water too,
             // or the 0.6-wide prone hitbox clips a solid edge/corner (Minecraft resolves collision per-axis,
@@ -178,7 +183,9 @@ public final class DiagonalSprintSwim extends SprintSwim {
                 int cx = x + ((s & 1) != 0 ? dx : 0);
                 int cy = fy + ((s & 2) != 0 ? dy : 0);
                 int cz = z + ((s & 4) != 0 ? dz : 0);
-                if (!ctx.built(cx, cy, cz) || !ctx.water(cx, cy, cz)) { clear = false; break; }
+                int pSwept = ctx.packedAt(cx, cy, cz);   // read-once seam (INVENTORY §7.9)
+                if (pSwept == MovementContext.UNBUILT
+                        || !ctx.water(ctx.descriptorOf(cx, cy, cz, pSwept))) { clear = false; break; }
             }
             if (clear) out.accept(x + dx, y + dy, z + dz, MOVE_COST[i]);
         }
