@@ -122,6 +122,16 @@ loom {
             // velocity servo on real terrain (Stage 2 broad verification):
             //   ./gradlew :fabric:1.21.11:runAutotest "-Porebit.ground.drive=servo"
             project.findProperty("orebit.ground.drive")?.let { vmArg("-Dorebit.ground.drive=$it") }
+            // NavGrid read census (ReadCensus). Its gate is a `static final` read of this system property
+            // at class-init -- deliberately, so the JIT erases every per-read hook when absent -- so it MUST
+            // be a -D on the server JVM and cannot be armed later by a command. The DUMP is already
+            // automatic at server stop (OrebitCommon's onServerStopping hook); this is the missing half.
+            // That pairing is what makes the headless autotest a usable census scenario: real frozen-master
+            // terrain, driven reproducibly, with no chat surface to run `/bot census dump` from.
+            // COUNTS ONLY -- an armed census pays bucket arithmetic per read, so never quote ns/node from
+            // one; timing stays with JMH under the paired-interleaved protocol.
+            //   ./gradlew :fabric:1.21.11:runAutotest "-Porebit.readcensus=true"
+            project.findProperty("orebit.readcensus")?.let { vmArg("-Dorebit.readcensus=$it") }
             isIdeConfigGenerated = false // CLI/script-driven; no IDE launch config needed
         }
         // Parkour-movement diagnostic: a superflat server that arms the common-src ParkourCourse hook
