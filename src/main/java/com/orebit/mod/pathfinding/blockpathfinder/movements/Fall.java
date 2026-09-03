@@ -123,6 +123,35 @@ public final class Fall implements Movement {
      * adds {@link #PER_BLOCK}.
      */
     public static final float BASE_COST = Traverse.FLAT_COST;
+
+    /**
+     * A/B switch for the floorGap fast path below (the nibble's ORIGINAL consumer, and the one its ~4%
+     * headline came from). Mutable static in the house style ({@code BlockPathfinder.IRREVERSIBLE_GUARD})
+     * so the JMH harness can flip it per trial; one loop-invariant branch when on.
+     *
+     * <p>Exists because that ~4% predates both the current fixture set and the order-counterbalancing rule,
+     * and the 2026-09-03 CLIFFS result showed a single-order run reporting a 9% win that vanished on
+     * reversal. The nibble should not be REPURPOSED on the strength of an unverified number, and it should
+     * not be KEPT on one either -- so Fall gets the same arm Parkour and Climb already have.
+     */
+    public static boolean NIBBLE_FASTPATH = true;
+
+    /**
+     * Per-JOB A/B switches splitting {@link #NIBBLE_FASTPATH} into the three separate things it does, so
+     * the nibble's win can be attributed to a QUESTION rather than to a field. Owner's framing (2026-09-03):
+     * proving the nibble has value is not the goal -- finding the cheapest thing that captures that value
+     * is. The three jobs do not cost the same number of bits:
+     * <ul>
+     *   <li>{@code NIBBLE_REJECT} -- {@code fg == 0}, "is (nx,y-1,nz) standable?". <b>1 bit.</b></li>
+     *   <li>{@code NIBBLE_LANDING} -- {@code 0 < fg < 14}, the landing at {@code y-1-fg}. This one uses
+     *       the value as a COORDINATE, so it is the only job that genuinely needs 4 bits.</li>
+     *   <li>{@code NIBBLE_WINDOW} -- {@code fg == 14}, "no standable within 14 below?". <b>1 bit.</b></li>
+     * </ul>
+     * Both 1-bit questions fall straight out of {@code NavSectionBuilder.computeDepth}'s existing column
+     * sweep at no extra build cost. So if the measured win lives in JOB 1 and/or JOB 3, the low nibble can
+     * shrink to 1-2 bits and free 2-3 for {@code CAN_JUMP_OVER} + the water-clearance field.
+     */
+    public static boolean NIBBLE_REJECT = true, NIBBLE_LANDING = true, NIBBLE_WINDOW = true;
     /**
      * Ticks added per block of drop. Falling is fast — under vanilla gravity the first blocks take well
      * under a tick each, but the average rises with depth; Baritone's {@code FALL_N_BLOCKS_COST} table over
@@ -326,11 +355,19 @@ public final class Fall implements Movement {
             // the legacy scan's outcome byte-for-byte; UNKNOWN or overlapping edits fall through to the
             // legacy loop. Measured: FLOOD −5.1% / CLIFFS −4.3% / TOWER −3.4% (docs/Optimizations/09_depth_nibbles.md).
             int scanFrom = y - 2;
-            int fg = ctx.floorGapAt(nx, y, nz);
+            // NIBBLE_FASTPATH off => behave exactly as if the nibble were unmaintained: DEPTH_UNKNOWN
+            // skips the whole block, scanFrom stays y-2 and the legacy scan below runs unchanged. That is
+            // the byte-identical A/B arm, and it costs one loop-invariant static read when on.
+            int fg = NIBBLE_FASTPATH ? ctx.floorGapAt(nx, y, nz) : TraversalGrid.DEPTH_UNKNOWN;
             if (fg != TraversalGrid.DEPTH_UNKNOWN
                     && ctx.editsDisjointFromColumn(nx, y - maxFall, y - 1, nz)) {
-                if (fg == 0) continue; // standable at y-1: the scan's landing always fails verify (§7.2)
-                if (fg < TraversalGrid.DEPTH_SAT) {
+                // JOB 1 -- the REJECT. A 1-bit question ("is (nx,y-1,nz) standable?"), not a nibble one.
+                if (fg == 0) {
+                    if (NIBBLE_REJECT) continue; // standable at y-1: the scan's landing always fails verify (§7.2)
+                } else
+                // JOB 2 -- the exact LANDING. The only one of the three that genuinely needs the VALUE,
+                // because y-1-fg is used as a coordinate rather than as a predicate.
+                if (fg < TraversalGrid.DEPTH_SAT && NIBBLE_LANDING) {
                     // The exact first landing within the resident window (≤ 14 blocks down, always ≤ maxFall
                     // for the default caps). tryLanding is the sole acceptance authority — a within-window
                     // hard landing is priced exactly as before; a soft one gets its reduced cost (and its
@@ -345,7 +382,10 @@ public final class Fall implements Movement {
                 // +14-18% in the A/B — the owner-ruled trade is to refuse deep-column arrests, not to
                 // scan for them. A landing found below still walks the whole column in tryLanding, whose
                 // verify diverts to the hang exactly when one is really there.)
-                scanFrom = y - (TraversalGrid.DEPTH_SAT + 1);
+                // JOB 3 -- the WINDOW skip. Also a 1-bit question ("no standable within 14 below?").
+                else if (fg >= TraversalGrid.DEPTH_SAT && NIBBLE_WINDOW) {
+                    scanFrom = y - (TraversalGrid.DEPTH_SAT + 1);
+                }
             }
 
             // Phase 1 — the normal HARD-landing scan to maxFall (unchanged cost): the first (highest)

@@ -162,15 +162,37 @@ public class PathfinderBenchmark {
         // The per-search INFO logging would dominate timing and flood the run — silence it.
         BlockPathfinder.LOG_TIMING = false;
         Debug.ENABLED = false;
-        // "true"/"false" drive both flags (unchanged); "parkour"/"climb" isolate one consumer.
+        // "true"/"false" drive the two NEW consumers (unchanged meaning); "parkour"/"climb" isolate one of
+        // them; "nofall" additionally disables Fall's fast path -- the nibble's ORIGINAL consumer, which is
+        // ON in every other arm. So Fall is isolated by comparing "false" against "nofall", and the nibble
+        // AS A WHOLE by comparing "true" against "nofall".
+        boolean armNoFall = "nofall".equals(nibblePrefilter);
         boolean armParkour = "true".equals(nibblePrefilter) || "parkour".equals(nibblePrefilter);
         boolean armClimb = "true".equals(nibblePrefilter) || "climb".equals(nibblePrefilter);
-        if (!armParkour && !armClimb && !"false".equals(nibblePrefilter)) {
-            throw new IllegalArgumentException("nibblePrefilter must be true|false|parkour|climb, got: "
-                    + nibblePrefilter);
+        if (!armParkour && !armClimb && !armNoFall && !"false".equals(nibblePrefilter)
+                && !nibblePrefilter.startsWith("fall")) {
+            throw new IllegalArgumentException(
+                    "nibblePrefilter must be true|false|parkour|climb|nofall, got: " + nibblePrefilter);
         }
         com.orebit.mod.pathfinding.blockpathfinder.movements.Parkour.NIBBLE_DOWNSCAN = armParkour;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Climb.NIBBLE_GUARD = armClimb;
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_FASTPATH = !armNoFall;
+        // Per-JOB arms: "fallreject" / "falllanding" / "fallwindow" enable exactly ONE of Fall's three
+        // fast-path jobs against the "nofall" baseline, which is how a win is attributed to a QUESTION
+        // (1 bit or 4) rather than to the nibble as a whole. Any other arm leaves all three on.
+        boolean j1 = true, j2 = true, j3 = true;
+        if (nibblePrefilter.startsWith("fall") && !armNoFall) {
+            j1 = "fallreject".equals(nibblePrefilter);
+            j2 = "falllanding".equals(nibblePrefilter);
+            j3 = "fallwindow".equals(nibblePrefilter);
+            if (!j1 && !j2 && !j3) {
+                throw new IllegalArgumentException("unknown fall arm: " + nibblePrefilter);
+            }
+            com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_FASTPATH = true;
+        }
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_REJECT = j1;
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_LANDING = j2;
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_WINDOW = j3;
 
         switch (scenario) {
             case "TOWER":
