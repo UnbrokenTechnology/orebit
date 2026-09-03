@@ -111,6 +111,17 @@ public class PathfinderBenchmark {
             "BRIDGE", "SPIRAL", "SETUP", "SETUP_MACRO", "SWIMPOOL", "SWIM1X1", "SHORELINE", "HATCHES"})
     private String scenario;
 
+    /**
+     * A/B arm for the E3 floorGap prefilter wired into {@code Parkour}'s falling down-scan and
+     * {@code Climb}'s standability guard (INVENTORY §6.4). Both flags move together: the question being
+     * measured is "does wiring the nibble to its two waiting consumers pay", and separating them only
+     * matters if the combined arm regresses, which is a follow-up pinned run rather than a 4-way cross
+     * product. JMH runs both arms inside ONE JVM, so they share JIT state -- but they run in sequence, so
+     * a verdict still wants the order counterbalanced across invocations (bench-order-drift rule).
+     */
+    @Param({"true", "false"})
+    private String nibblePrefilter;
+
     private NavGridView grid;
     private BlockPos start;
     private BlockPos goal;
@@ -139,6 +150,9 @@ public class PathfinderBenchmark {
         // The per-search INFO logging would dominate timing and flood the run — silence it.
         BlockPathfinder.LOG_TIMING = false;
         Debug.ENABLED = false;
+        boolean np = Boolean.parseBoolean(nibblePrefilter);
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Parkour.NIBBLE_DOWNSCAN = np;
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Climb.NIBBLE_GUARD = np;
 
         switch (scenario) {
             case "TOWER":
