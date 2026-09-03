@@ -108,7 +108,8 @@ import net.minecraft.world.level.chunk.Strategy;
 public class PathfinderBenchmark {
 
     @Param({"TOWER", "OPEN", "UPOVER_OPEN", "UPOVER_WALL", "SHORT", "MULTI", "FLOOD", "CLIFFS",
-            "BRIDGE", "SPIRAL", "SETUP", "SETUP_MACRO", "SWIMPOOL", "SWIM1X1", "SHORELINE", "HATCHES"})
+            "BRIDGE", "SPIRAL", "SETUP", "SETUP_MACRO", "SWIMPOOL", "SWIM1X1", "SHORELINE", "HATCHES",
+            "LATTICE", "GAPS", "QUARRY"})
     private String scenario;
 
     /**
@@ -327,6 +328,62 @@ public class PathfinderBenchmark {
                 corridor = null;
                 caps = HATCHES_CAPS;
                 hatchesSanityDryRun();
+                break;
+            case "LATTICE":
+                // The CLIMBABLE guard (owner-requested 2026-09-03). Until now NO scenario placed a single
+                // ladder or vine, so the entire Climb movement -- and the E3 nibble guard wired into its
+                // lateral grab -- was measured at exactly zero. A hollow square TUBE of ladder curtains
+                // hangs in open air 25 blocks above the world floor: every cell of all four walls is a
+                // ladder, so the bot moves freely UP, DOWN and LATERALLY across each wall and the four
+                // corners join them. That is the "multiple routes" property -- two ways around the square
+                // plus any zig-zag -- so the search cannot beeline a single forced column and must expand
+                // real climb branching. Walk-only caps (no break, no place) make the curtains the ONLY
+                // route, and the 25-block void under the tube exceeds DEFAULT_MAX_FALL(16), so Fall
+                // refuses every step off it: climbing is mandatory, not merely cheapest.
+                grid = buildLatticeWorld();
+                start = LATTICE_START;
+                goal = LATTICE_GOAL;
+                corridor = null;
+                caps = BotCaps.DEFAULT;
+                latticeSanityDryRun();
+                break;
+            case "GAPS":
+                // The PARKOUR guard (owner-requested 2026-09-03). TOWER/OPEN/CLIFFS give Parkour open air
+                // to SCAN, but none gives it a gap it must actually CLEAR, so the emit side of the
+                // envelope (ParkourEnvelope.MAX_GAP, the per-column verification prisms, the arc transit
+                // accrual) never ran under measurement. Here a 7x7 grid of 3x3 stone islands floats at
+                // y=24 over a 24-deep void, pitched 4 on X and 6 on Z so the aligned crossings are gap-1
+                // and gap-3 and the diagonals feed DiagonalParkour. DEFAULT caps -- mortal, no break, no
+                // place -- so bridging is impossible and the void is fatal: jumping is the only route.
+                grid = buildGapsWorld();
+                start = GAPS_START;
+                goal = GAPS_GOAL;
+                corridor = null;
+                caps = BotCaps.DEFAULT;
+                gapsSanityDryRun();
+                break;
+            case "QUARRY":
+                // The FLOOD-SHAPE guard (owner-requested 2026-09-03), built for the future surface-area
+                // flood work: a search where EXPENSIVE moves are mandatory and a large field of CHEAP ones
+                // sits adjacent, competing for expansion. A 144x144 stone plain at y=19 is the cheap field
+                // (Traverse in every direction); crossing it requires bridging a 5-wide, 19-deep chasm
+                // (19 > DEFAULT_MAX_FALL, so Fall is refused and the 5 places are forced) and then
+                // pillaring 12 up the sheer face of a mesa that spans the whole built Z extent, so there
+                // is no cheap way around either obstacle. That is exactly the surface-area premise: cheap
+                // nodes are worth popping only where they neighbour an expensive one.
+                //
+                // PLACE-ONLY caps, deliberately. MineDown is the third expensive move the owner named and
+                // it is ABSENT here on purpose: the benchmark never calls MiningModel.buildTable, so
+                // ready() is false and breaks price at ~0 (the same reason CLIFFS and SHORELINE are
+                // walk-only). Baking a real table would be a GLOBAL, and with forks=0 every later
+                // scenario in the shared JVM would silently inherit it -- moving the FLOOD/BRIDGE/UPOVER
+                // baselines. A mining-cost fixture needs that global handled first; see PERF-ARC-STATUS.
+                grid = buildQuarryWorld();
+                start = QUARRY_START;
+                goal = QUARRY_GOAL;
+                corridor = null;
+                caps = PLACE_ONLY_CAPS;
+                quarrySanityDryRun();
                 break;
             default:
                 throw new IllegalArgumentException("unknown scenario: " + scenario);
@@ -1374,4 +1431,349 @@ public class PathfinderBenchmark {
                 bh.consume(BlockPathfinder.findPath(grid, start, goal, caps, corridor));
         }
     }
+
+    // ==============================================================================================
+    // LATTICE / GAPS / QUARRY -- three coverage fixtures added 2026-09-03 (owner-requested).
+    //
+    // WHY THEY EXIST. The depth-nibble A/B that day exposed three holes in the suite, each of which meant
+    // a whole movement family was being measured at exactly zero:
+    //   * NO scenario placed a ladder, vine or scaffolding, so Climb -- and the E3 nibble guard wired
+    //     into its lateral grab -- contributed nothing to any number the suite has ever produced.
+    //   * NO scenario contained a gap a jump must CLEAR. TOWER/OPEN/CLIFFS give Parkour open air to
+    //     SCAN, which measures the reject path only; the emit path (the envelope table, the per-column
+    //     verification prisms, the arc transit accrual) never ran.
+    //   * NO scenario forces expensive moves while a large cheap field competes for expansion -- the
+    //     precise shape the planned surface-area flood control targets.
+    // ==============================================================================================
+
+    /**
+     * A dense multi-chunk fixture editor: write world-coordinate blocks, then {@link #build} classifies
+     * every chunk in the span into the 4-section columns a synthetic {@link NavGridView} wants.
+     *
+     * <p>Exists because the fixtures below vary in BOTH horizontal axes, so neither can use the
+     * shared-column trick {@link #buildFlatChunks} and {@link #buildCliffsChunks} rely on (those are
+     * uniform, and CLIFFS varies in X only). The dense array is {@code [y][z][x]} with {@code null} = air,
+     * matching {@link #buildSpiralWorld}'s existing per-chunk map so the classify loop is the same shape.
+     *
+     * <p>Setup-time only and never measured. Cost is one {@code BlockState[64][16][16]} per TOUCHED chunk
+     * (untouched chunks classify as pure air via the {@code onlyAir} shortcut), which is why both callers
+     * keep their span small: 5x5 chunks is 80x80 blocks, ample for a course and ~100 classified sections.
+     * Keeping the span tight also BOUNDS the flood -- cells outside read UNBUILT, which the movements
+     * refuse -- so the fixtures stay deterministic instead of leaking into open air.
+     */
+    static final class DenseWorld {
+        private final int lo, hi;   // inclusive chunk span, both axes
+        private final java.util.HashMap<Long, BlockState[][][]> cells = new java.util.HashMap<>();
+
+        DenseWorld(int lo, int hi) {
+            this.lo = lo;
+            this.hi = hi;
+        }
+
+        /** World-coordinate write; silently ignores anything outside the span or the y 0..63 band. */
+        void set(int wx, int wy, int wz, BlockState st) {
+            if (wy < 0 || wy > 63) return;
+            int cx = wx >> 4, cz = wz >> 4;
+            if (cx < lo || cx > hi || cz < lo || cz > hi) return;
+            cells.computeIfAbsent(NavStore.key(cx, cz), k -> new BlockState[64][16][16])
+                    [wy][wz & 15][wx & 15] = st;
+        }
+
+        /** Inclusive world-coordinate box fill. */
+        void fill(int x0, int x1, int y0, int y1, int z0, int z1, BlockState st) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    for (int x = x0; x <= x1; x++) {
+                        set(x, y, z, st);
+                    }
+                }
+            }
+        }
+
+        /** Fill the whole span horizontally over an inclusive Y band (the world floor plate). */
+        void fillAll(int y0, int y1, BlockState st) {
+            fill(lo << 4, (hi << 4) + 15, y0, y1, lo << 4, (hi << 4) + 15, st);
+        }
+
+        NavGridView build() {
+            BlockState air = Blocks.AIR.defaultBlockState();
+            ConcurrentHashMap<Long, NavSection[]> chunks = new ConcurrentHashMap<>();
+            for (int cx = lo; cx <= hi; cx++) {
+                for (int cz = lo; cz <= hi; cz++) {
+                    BlockState[][][] c = cells.get(NavStore.key(cx, cz));
+                    NavSection[] column = new NavSection[4];
+                    for (int sec = 0; sec < 4; sec++) {
+                        PalettedContainer<BlockState> states = new PalettedContainer<>(
+                                air, Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY));
+                        boolean onlyAir = true;
+                        if (c != null) {
+                            for (int yl = 0; yl < 16; yl++) {
+                                int wy = (sec << 4) + yl;
+                                for (int z = 0; z < 16; z++) {
+                                    for (int x = 0; x < 16; x++) {
+                                        BlockState st = c[wy][z][x];
+                                        if (st != null) {
+                                            states.set(x, yl, z, st);
+                                            onlyAir = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        column[sec] = NavSection.create(BlockPos.ZERO);
+                        NavSectionBuilder.classifyInto(states, onlyAir, column[sec].getTraversalGrid());
+                    }
+                    NavSectionBuilder.computeDepth(column);
+                    chunks.put(NavStore.key(cx, cz), column);
+                }
+            }
+            return new NavGridView(0, chunks);   // minY=0, synthetic (no live level)
+        }
+    }
+
+    /** Total place + break edits on a plan -- the shape probe the new sanity runs assert on. */
+    private static int[] countEdits(com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan plan) {
+        int places = 0, breaks = 0;
+        if (plan != null) {
+            for (int i = 0; i < plan.size(); i++) {
+                var e = plan.edits(i);
+                if (e != null) {
+                    places += e.placeCount();
+                    breaks += e.breakCount();
+                }
+            }
+        }
+        return new int[] { places, breaks };
+    }
+
+    // --- LATTICE geometry: a hollow square TUBE of ladder curtains hanging in open air. All four walls
+    //     (x=8, x=40, z=8, z=40, spanning y 25..50) are solid ladder, so movement across a wall is free in
+    //     2D and the corners join the walls into one connected surface with many routes. The 25-block void
+    //     beneath exceeds DEFAULT_MAX_FALL(16), so no step off the tube is ever priced -- climbing is
+    //     mandatory. Start is a small pad OUTSIDE the tube's near corner (so the first move is a lateral
+    //     grab onto a curtain, which is exactly the branch the E3 Climb guard sits in); the goal pad hangs
+    //     off the FAR wall near the top, so the route must cross the tube.
+    static final int LAT_LO = 8, LAT_HI = 40, LAT_BASE_Y = 25, LAT_TOP_Y = 50;
+    static final BlockPos LATTICE_START = new BlockPos(10, 24, 10);
+    static final BlockPos LATTICE_GOAL = new BlockPos(43, 48, 24);
+
+    static NavGridView buildLatticeWorld() {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState ladder = Blocks.LADDER.defaultBlockState();
+        DenseWorld w = new DenseWorld(-1, 3);
+
+        // World floor plate: gives Fall a definite (and far too deep) landing rather than an UNBUILT scan
+        // termination, so the refusal under measure is the DISTANCE refusal, not an unbuilt short-circuit.
+        w.fillAll(0, 0, stone);
+
+        // The four ladder curtains. Every cell solid ladder -> up/down/lateral all available on each wall.
+        w.fill(LAT_LO, LAT_LO, LAT_BASE_Y, LAT_TOP_Y, LAT_LO, LAT_HI, ladder);
+        w.fill(LAT_HI, LAT_HI, LAT_BASE_Y, LAT_TOP_Y, LAT_LO, LAT_HI, ladder);
+        w.fill(LAT_LO, LAT_HI, LAT_BASE_Y, LAT_TOP_Y, LAT_LO, LAT_LO, ladder);
+        w.fill(LAT_LO, LAT_HI, LAT_BASE_Y, LAT_TOP_Y, LAT_HI, LAT_HI, ladder);
+
+        // Start pad just outside the near corner, one below the curtain base (bot feet land at y=25, level
+        // with the lowest ladder cell, so the opening move is a plain lateral grab).
+        w.fill(9, 11, 24, 24, 9, 11, stone);
+
+        // Goal pad hanging off the far (x=40) curtain near the top. 3x3 so a dismount lands on it whichever
+        // cell the climb tops out in.
+        w.fill(41, 43, 48, 48, 23, 25, stone);
+
+        return w.build();
+    }
+
+    /**
+     * Setup-time (NOT measured) shape check for LATTICE: the route must be FOUND and non-partial. A
+     * degenerate fixture -- curtains misplaced, start pad out of grab range, goal pad unreachable --
+     * collapses to a handful of pops and then fails, so both conditions are real guards. Prints the
+     * expansion count so the run log records the shape.
+     */
+    private void latticeSanityDryRun() {
+        var plan = BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        int expansions = BlockPathfinder.lastExpansions();
+        System.out.println("[PathfinderBenchmark] LATTICE sanity: found=" + (plan != null)
+                + " partial=" + BlockPathfinder.lastWasPartial()
+                + " expansions=" + expansions + " planSize=" + (plan == null ? 0 : plan.size()));
+        if (plan == null) {
+            throw new IllegalStateException("LATTICE did not find a path -- the ladder tube is not "
+                    + "connected to the start pad or the goal pad (fixture broken)");
+        }
+        if (BlockPathfinder.lastWasPartial()) {
+            throw new IllegalStateException("LATTICE returned a PARTIAL -- the climb route is not "
+                    + "completable within budget; it no longer measures a finished climb");
+        }
+    }
+
+    // --- GAPS geometry: a 7x6 grid of 3x3 stone islands floating at y=24 over a 24-deep void. The X pitch
+    //     is 4 (=> gap 1 between neighbours) and the Z pitch 6 (=> gap 3), so the two aligned crossings sit
+    //     at opposite ends of the flat envelope (ParkourEnvelope flat admits 1..3) and the diagonals feed
+    //     DiagonalParkour. DEFAULT caps are load-bearing: mortal, NO break and NO place, so the bot cannot
+    //     bridge a gap or mine a shortcut, and the 24-block drop exceeds DEFAULT_MAX_FALL(16) so stepping
+    //     off is refused outright. Jumping is therefore the only route to the goal, which is what makes
+    //     this the first fixture to measure Parkour's EMIT path rather than only its reject path.
+    static final int GAP_Y = 24, GAP_NX = 9, GAP_NZ = 8, GAP_PITCH_X = 4, GAP_PITCH_Z = 6;
+    static final BlockPos GAPS_START = new BlockPos(8, GAP_Y, 8);
+    static final BlockPos GAPS_GOAL =
+            new BlockPos(8 + GAP_PITCH_X * (GAP_NX - 1), GAP_Y, 8 + GAP_PITCH_Z * (GAP_NZ - 1));
+
+    /**
+     * Is island {@code (i,j)} deliberately ABSENT? Columns {@code i = 2, 4, 6} are full-width BARRIERS,
+     * each with a single opening, and the openings ALTERNATE between the two Z edges -- so the only route
+     * is a serpentine that must run the full Z extent, reverse, and run it back, three times over.
+     *
+     * <p><b>Why this shape and not a simpler one.</b> Two weaker cuts were measured and rejected. A plain
+     * monotone field beelines: 22 expansions for a 22-step plan, ~1 pop per island transition and no
+     * exploration at all. Replacing it with a diagonal wall across the start&rarr;goal line was barely
+     * better (34 expansions) -- it made the ROUTE longer without making the SEARCH work, because going
+     * around a diagonal band is still monotone in {@code h}, so nothing is ever expanded and rejected.
+     * Pressure needs the heuristic to be actively WRONG: with alternating openings, every leg of the
+     * serpentine travels AWAY from the goal in Z while {@code h} keeps pulling back toward it, so the
+     * search must expand and discard real alternatives to make progress.
+     *
+     * <p>Connectivity is structural, not lucky: the barriers sit at distinct {@code i}, each keeps exactly
+     * one island, and the start and goal corners are explicitly exempt -- so a route always exists. A
+     * missing island widens its column gap to {@code 2*GAP_PITCH_X - 3 = 5}, past the flat envelope's 3,
+     * which is what makes a barrier a real wall rather than a longer jump.
+     */
+    private static boolean gapIslandMissing(int i, int j) {
+        if ((i == 0 && j == 0) || (i == GAP_NX - 1 && j == GAP_NZ - 1)) return false;   // start / goal
+        if (i == 2 || i == 6) return j != GAP_NZ - 1;   // opening at the far Z edge
+        if (i == 4) return j != 0;                      // opening at the near Z edge
+        return false;
+    }
+
+    static NavGridView buildGapsWorld() {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        DenseWorld w = new DenseWorld(-1, 3);
+        w.fillAll(0, 0, stone);   // the far-below floor plate (see LATTICE -- a real, refused landing)
+        for (int i = 0; i < GAP_NX; i++) {
+            for (int j = 0; j < GAP_NZ; j++) {
+                if (gapIslandMissing(i, j)) continue;
+                int cx = 8 + GAP_PITCH_X * i;
+                int cz = 8 + GAP_PITCH_Z * j;
+                w.fill(cx - 1, cx + 1, GAP_Y, GAP_Y, cz - 1, cz + 1, stone);
+            }
+        }
+        return w.build();
+    }
+
+    /**
+     * Setup-time (NOT measured) shape check for GAPS. Under DEFAULT caps a found path is NECESSARILY a
+     * parkour path -- there is no break, no place, and every gap is a lethal 24-block drop -- so the
+     * assertion is simply that a complete route exists. A partial (or nothing) means the pitch has drifted
+     * past the envelope and the fixture has silently stopped measuring jumps.
+     */
+    private void gapsSanityDryRun() {
+        var plan = BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        int expansions = BlockPathfinder.lastExpansions();
+        int[] ed = countEdits(plan);
+        System.out.println("[PathfinderBenchmark] GAPS sanity: found=" + (plan != null)
+                + " partial=" + BlockPathfinder.lastWasPartial()
+                + " expansions=" + expansions + " planSize=" + (plan == null ? 0 : plan.size())
+                + " places=" + ed[0] + " breaks=" + ed[1]);
+        if (plan == null) {
+            throw new IllegalStateException("GAPS did not find a path -- the island pitch (" + GAP_PITCH_X
+                    + "/" + GAP_PITCH_Z + ") exceeds the parkour envelope; no jump clears it");
+        }
+        if (BlockPathfinder.lastWasPartial()) {
+            throw new IllegalStateException("GAPS returned a PARTIAL -- the jump chain is not completable "
+                    + "within budget; it no longer measures a finished parkour route");
+        }
+    }
+
+    // --- QUARRY geometry: the flood-shape fixture. A 144x144 stone plain at y=19 (the CHEAP field), split
+    //     by a 5-wide chasm carved to bedrock and terminated by a 12-high mesa spanning the whole built Z
+    //     extent (the two EXPENSIVE obstacles). The chasm is 19 deep -- past DEFAULT_MAX_FALL(16) -- so
+    //     Fall is refused and the crossing costs 5 places; the mesa spans every z in the built area, so
+    //     there is no cheap way around and the ascent costs 12. Cheap Traverse is available in every
+    //     direction the whole time, which is the surface-area premise: popping a cheap node only pays
+    //     where it neighbours an expensive one. Z-uniform by construction, so it shares one classified
+    //     column per chunk-X exactly like buildCliffsChunks -- 9 distinct columns, not 81.
+    static final int QUARRY_SURFACE_Y = 19;
+    static final int QUARRY_CHASM_X0 = 24, QUARRY_CHASM_X1 = 28;
+    static final int QUARRY_MESA_X0 = 44, QUARRY_MESA_X1 = 64, QUARRY_MESA_TOP_Y = 31;
+    static final BlockPos QUARRY_START = new BlockPos(8, QUARRY_SURFACE_Y, 8);
+    static final BlockPos QUARRY_GOAL = new BlockPos(54, QUARRY_MESA_TOP_Y, 8);
+
+    static NavGridView buildQuarryWorld() {
+        BlockState air = Blocks.AIR.defaultBlockState();
+        BlockState stone = Blocks.STONE.defaultBlockState();
+
+        ConcurrentHashMap<Long, NavSection[]> chunks = new ConcurrentHashMap<>();
+        for (int cx = -4; cx <= 4; cx++) {
+            NavSection[] column = new NavSection[4];
+            for (int sec = 0; sec < 4; sec++) {
+                PalettedContainer<BlockState> states = new PalettedContainer<>(
+                        air, Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY));
+                boolean onlyAir = true;
+                for (int yl = 0; yl < 16; yl++) {
+                    int wy = (sec << 4) + yl;
+                    for (int lx = 0; lx < 16; lx++) {
+                        int wx = (cx << 4) + lx;
+                        boolean chasm = wx >= QUARRY_CHASM_X0 && wx <= QUARRY_CHASM_X1;
+                        boolean mesa = wx >= QUARRY_MESA_X0 && wx <= QUARRY_MESA_X1;
+                        boolean solid = wy == 0
+                                || (!chasm && wy <= QUARRY_SURFACE_Y)
+                                || (mesa && wy <= QUARRY_MESA_TOP_Y);
+                        if (!solid) continue;
+                        for (int z = 0; z < 16; z++) {
+                            states.set(lx, yl, z, stone);
+                        }
+                        onlyAir = false;
+                    }
+                }
+                column[sec] = NavSection.create(BlockPos.ZERO);
+                NavSectionBuilder.classifyInto(states, onlyAir, column[sec].getTraversalGrid());
+            }
+            NavSectionBuilder.computeDepth(column);
+            for (int cz = -4; cz <= 4; cz++) {
+                chunks.put(NavStore.key(cx, cz), column);
+            }
+        }
+        return new NavGridView(0, chunks);   // minY=0, synthetic (no live level)
+    }
+
+    /**
+     * Setup-time (NOT measured) shape check for QUARRY, and the load-bearing one: the plan must contain
+     * enough PLACE edits to prove both obstacles were actually paid for. A fixture that has silently opened
+     * a free path -- a chasm shallow enough to fall into, a mesa the search can walk around -- FAILS here
+     * instead of quietly becoming another flat-walk benchmark.
+     *
+     * <p><b>The reference route, dumped step-by-step 2026-09-03 (13 places).</b> Worth recording because it
+     * is NOT the naive one, and the difference is the whole point of the fixture:
+     * <ul>
+     *   <li><b>Chasm, 2 places.</b> The search bridges only x=24 and x=25, then PARKOURS the gap-3 jump
+     *       from x=25 to x=29 over the remaining three columns. It does not lay 5 planks.</li>
+     *   <li><b>Mesa, 11 places.</b> Two place-carrying {@code Ascend} steps up the first two levels, then
+     *       nine {@code Pillar}s, then a free {@code Ascend} onto the top at (44,31).</li>
+     * </ul>
+     * So cheap and expensive moves genuinely COMPETE here -- Parkour against Bridge, Ascend against Pillar
+     * -- rather than each obstacle having one forced answer. That is precisely the surface-area premise,
+     * and it is why the floor is a round 10 rather than a tight bound on a route shape that is allowed to
+     * change: the guard exists to catch an obstacle going FREE, not to pin the planner's choice.
+     */
+    private void quarrySanityDryRun() {
+        var plan = BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        int expansions = BlockPathfinder.lastExpansions();
+        int[] ed = countEdits(plan);
+        System.out.println("[PathfinderBenchmark] QUARRY sanity: found=" + (plan != null)
+                + " partial=" + BlockPathfinder.lastWasPartial()
+                + " expansions=" + expansions + " planSize=" + (plan == null ? 0 : plan.size())
+                + " places=" + ed[0] + " breaks=" + ed[1]);
+        if (plan == null) {
+            throw new IllegalStateException("QUARRY did not find a path -- the chasm or the mesa is "
+                    + "unpassable with PLACE_ONLY_CAPS (fixture broken)");
+        }
+        if (BlockPathfinder.lastWasPartial()) {
+            throw new IllegalStateException("QUARRY returned a PARTIAL -- the route needs more than the "
+                    + "node budget; it no longer measures a completed expensive-move route");
+        }
+        if (ed[0] < 10) {
+            throw new IllegalStateException("QUARRY plan placed only " + ed[0] + " blocks (reference route "
+                    + "is 13) -- an obstacle stopped forcing its expensive move, so this is no longer the "
+                    + "cheap-vs-expensive flood shape");
+        }
+    }
 }
+
