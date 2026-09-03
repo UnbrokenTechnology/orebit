@@ -126,6 +126,10 @@ public final class ParkourCourse {
     private static final BlockState FARM = Blocks.FARMLAND.defaultBlockState()
             .setValue(BlockStateProperties.MOISTURE, 7);
     private static final BlockState BAMBOO = Blocks.BAMBOO.defaultBlockState();
+    /** TRANSIT_HEAVY, and PASSABLE (SHAPE_EMPTY) — so arcPassable admits it into a jump prism today.
+     *  Vanilla's stuckSpeedMultiplier scales the WHOLE move vector including Y (Entity.move), which is
+     *  the same physics noJumpFromBody cites when it refuses a cobweb TAKEOFF body. */
+    private static final BlockState COBWEB = Blocks.COBWEB.defaultBlockState();
     private static final BlockState ICE_BLK = Blocks.ICE.defaultBlockState();          // friction 0.98
     private static final BlockState BLUE_ICE_BLK = Blocks.BLUE_ICE.defaultBlockState();// friction 0.989
     /** A BOTTOM straight stair FACING EAST (+X): its HIGH 16/16 half is on +X, LOW 8/16 front on -X (verified
@@ -198,6 +202,8 @@ public final class ParkourCourse {
                                         //   offers only ±1 OFF-line cells, so everything past the gap is
                                         //   reachable ONLY through the trample-unstable landing
         BlockState gapFloor;            // magma/honey placed in the FIRST gap cell (null = normal void gap)
+        BlockState arcPost;             // a 3-high column standing IN the gap, crossing the FLIGHT PATH
+        int arcPostC;                   // how many cells past the takeoff that column stands
         boolean fastEntry;              // owner-gate: force a full-SPRINT approach (real 3-stone run) into the jump
         boolean descendRunway;          // raised (Y0+1) approach stepping DOWN onto the takeoff cell — the
                                         //   HOT-ENTRY chained-momentum condition (owner ruling 2026-07-31)
@@ -520,6 +526,34 @@ public final class ParkourCourse {
                     "slabflat3.walkin", "slabflat3.rest",
                     "slabrise1.walkin", "slabrise1.rest",
                     "soulflat2.walkin", "soulflat2.rest");
+
+            // ==== COBWEB-IN-THE-ARC PIN (2026-09-03, owner-requested) =======================================
+            //     ..C..
+            //     ..C..
+            //     S.C.S     takeoff S, 3-cell gap, cobweb column mid-gap, landing S
+            //
+            // MECHANISM (verified in source, not inferred). arcPassable(d) = passable(d) && !isClimbable(d):
+            // no heavy-transit term. TRANSIT_HEAVY appears NOWHERE in the arc path -- its only consumer is
+            // noJumpFromBody, which gates the TAKEOFF body cells (x,y+1)/(x,y+2) and nothing else. Cobweb is
+            // TRANSIT_HEAVY (NavBlock:824) and is passable by construction (noJumpFromBody tests it as a cell
+            // the bot's BODY occupies), so arcPassable admits it, verifyPrisms accepts the prism, and
+            // cellTransitCost merely SURCHARGES the cobweb as a slow cell.
+            //
+            // That is the wrong model. A through-slow multiplier on a WALKING move is a time cost; mid-arc it
+            // is an arrest. Vanilla applies stuckSpeedMultiplier to the whole move vector including Y
+            // (Entity.move: vec3 = vec3.multiply(stuckSpeedMultiplier)) -- the exact physics noJumpFromBody
+            // cites to refuse a cobweb takeoff, and a stronger arrest than the climbable case arcPassable's
+            // own Javadoc already excludes ("a sprint arc whose flight path enters a vine/ladder cell is
+            // ARRESTED mid-air and drops into the gap").
+            //
+            // EXPECTED RED until ruled on. Marked expectRefusal, so today's attempt-and-fall scores FAIL.
+            // NOTE (owner 2026-09-03): BREAKING the cobweb is an equally valid fix -- an edit to air is
+            // legitimate, though Parkour folds no edits today. If the ruling goes that way this card must be
+            // re-marked: under expectRefusal a successful break-and-arrive would score FAIL.
+            arcPostCard("cobwebarc.flat3", 4, 2, COBWEB);
+            markRefusal("cobwebarc.flat3");
+            markRefuseNote("cobwebarc.flat3",
+                    "refusal OR a folded break both acceptable; see the note above this card");
 
             // ==== ICE-FROM-REST PINS (2026-08-24) ============================================================
             // Motionless on ice, jumps the planner admits. Expected RED at the top of each row -- see
@@ -1000,6 +1034,26 @@ public final class ParkourCourse {
         }
 
         /** Cardinal-approach shape (approach dir = dominant jump axis) under both precursor conditions. */
+        /**
+         * A flat jump whose FLIGHT PATH is crossed by a 3-high column {@code c} cells past the takeoff.
+         * PRECISION template so a short jump genuinely FALLS rather than being caught by a generous pad.
+         *
+         * <p>Built for the cobweb case (2026-09-03). {@code arcPassable = passable && !isClimbable} has no
+         * heavy-transit term, and TRANSIT_HEAVY appears nowhere in the arc path — its only use is
+         * {@code noJumpFromBody}, which gates the TAKEOFF body only. So the planner offers a jump straight
+         * through a cobweb and merely surcharges it via cellTransitCost, while vanilla's stuck multiplier
+         * scales the whole move vector (Y included) and arrests the arc mid-flight.
+         */
+        void arcPostCard(String name, int jdx, int c, BlockState post) {
+            int rdx = jdx >= 0 ? 1 : -1;
+            int[] b = nextBase();
+            Trial tr = new Trial(name, Approach.WALKIN, rdx, 0, jdx, 0, 0, Template.PRECISION, false,
+                    b[0], b[1]);
+            tr.arcPost = post;
+            tr.arcPostC = c;
+            trials.add(tr);
+        }
+
         void card(String name, int jdx, int jdy, int jdz, Template t) {
             int rdx = jdx >= 0 ? 1 : -1;
             addTrial(name + ".walkin", Approach.WALKIN, rdx, 0, jdx, jdy, jdz, t, false);
@@ -1893,6 +1947,14 @@ public final class ParkourCourse {
             }
             if (tr.gapFloor != null) {
                 placeState(tr.gapFloorX, Y0, tr.gapFloorZ, tr.gapFloor);
+            }
+            // An ARC POST: a 3-high column standing in a MID-GAP cell, so it crosses the flight path rather
+            // than sitting under it like gapFloor. Y0..Y0+2 = the gap-floor level plus the two body cells the
+            // arc actually passes through.
+            if (tr.arcPost != null) {
+                int px = tr.takeoffX + Integer.signum(tr.jdx) * tr.arcPostC;
+                int pz = tr.takeoffZ + Integer.signum(tr.jdz) * tr.arcPostC;
+                for (int dy = 0; dy <= 2; dy++) placeState(px, Y0 + dy, pz, tr.arcPost);
             }
             if (tr.walled) {
                 // A 2-high wall along the +continuation side of the runway (every runway cell BEFORE the takeoff
