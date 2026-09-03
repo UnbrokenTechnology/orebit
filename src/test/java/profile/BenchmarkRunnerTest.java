@@ -41,6 +41,11 @@ public class BenchmarkRunnerTest {
         // scenario like OPEN dominates the in-process allocation aggregate).
         String scenario = System.getProperty("scenario");
         if (scenario != null && !scenario.isBlank()) opt.param("scenario", scenario.split(","));
+        // -Pnibble=true,false pins the E3-prefilter A/B arm, and ORDER MATTERS: JMH runs param values in
+        // the order given, sequentially inside one forks=0 JVM, so a verdict needs the same pair run both
+        // ways (true,false and false,true) to cancel JIT-profile drift -- the standing bench-order rule.
+        String nibble = System.getProperty("nibble");
+        if (nibble != null && !nibble.isBlank()) opt.param("nibblePrefilter", nibble.split(","));
 
         // -Pprof=gc,stack → attach JMH's built-in profilers. GCProfiler reports the
         // allocation rate (the direct read on whether StepEdits churn is gone); the

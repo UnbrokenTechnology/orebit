@@ -123,6 +123,7 @@ tasks.register<Test>("jmh") {
     if (project.hasProperty("prof")) systemProperty("prof", project.property("prof")!!)
     if (project.hasProperty("scenario")) systemProperty("scenario", project.property("scenario")!!)
     if (project.hasProperty("arm")) systemProperty("arm", project.property("arm")!!)
+    if (project.hasProperty("nibble")) systemProperty("nibble", project.property("nibble")!!)
     testLogging { showStandardStreams = true }
     outputs.upToDateWhen { false }
     doFirst { killLingeringBenchWorker("jmh") }
