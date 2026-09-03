@@ -9,6 +9,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.MovementContext;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerControl;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerView;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
+import com.orebit.mod.worldmodel.pathing.TraversalGrid;
 
 /**
  * Traverse existing ladders / vines / scaffolding (MOVEMENT-DESIGN Tier 1 climb — the first consumer of
@@ -217,6 +218,14 @@ public final class Climb implements Movement {
                 (int) Math.floor(path.ty()),
                 (int) Math.floor(path.tz()));
     }
+
+    /**
+     * A/B switch for the E3 floorGap prefilter on the grab-loop standability guard (INVENTORY §6.4).
+     * Separate from {@link Parkour#NIBBLE_DOWNSCAN} on purpose: these are independent changes with
+     * different risk profiles (this one is a near-pure 2-reads-to-1; Parkour's is a measured trade), and
+     * one shared switch could not tell their effects apart in the A/B.
+     */
+    public static boolean NIBBLE_GUARD = true;
 
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
@@ -558,13 +567,30 @@ public final class Climb implements Movement {
                 // always short-circuited, but BOTH levels were read before it was evaluated. Testing the
                 // node floor first skips the (nx,y-1,nz) resolve entirely whenever it is standable —
                 // the common walkable case — for the same verdict, cell for cell.
-                int pf0 = ctx.packedAt(nx, y, nz);
-                boolean floorStandable = pf0 != MovementContext.UNBUILT
-                        && ctx.standable(ctx.descriptorOf(nx, y, nz, pf0));
-                if (floorStandable) continue;  // walkable — Traverse/Descend own it
-                int pfb = ctx.packedAt(nx, y - 1, nz);
-                if (pfb != MovementContext.UNBUILT
-                        && ctx.standable(ctx.descriptorOf(nx, y - 1, nz, pfb))) continue;
+                // E3 nibble (INVENTORY §6.4): this guard asks "is (nx,y,nz) standable OR (nx,y-1,nz)
+                // standable" -- which is exactly fg <= 1 on floorGapAt(nx, y+1, nz), since floorGap there
+                // is the distance down to the first standable cell. One read answers both levels. Trusted
+                // only when maintained and no path edit intersects the two cells (raw grid read); otherwise
+                // the explicit reads below remain the authority, short-circuited as before.
+                int fgw = TraversalGrid.DEPTH_UNKNOWN;
+                if (NIBBLE_GUARD) {
+                    fgw = ctx.floorGapAt(nx, y + 1, nz);
+                    if (fgw != TraversalGrid.DEPTH_UNKNOWN
+                            && !ctx.editsDisjointFromColumn(nx, y - 1, y, nz)) {
+                        fgw = TraversalGrid.DEPTH_UNKNOWN; // edits in the way — fall back to the real reads
+                    }
+                }
+                if (fgw != TraversalGrid.DEPTH_UNKNOWN) {
+                    if (fgw <= 1) continue;   // walkable at this level or one below — Traverse/Descend own it
+                } else {
+                    int pf0 = ctx.packedAt(nx, y, nz);
+                    boolean floorStandable = pf0 != MovementContext.UNBUILT
+                            && ctx.standable(ctx.descriptorOf(nx, y, nz, pf0));
+                    if (floorStandable) continue;  // walkable — Traverse/Descend own it
+                    int pfb = ctx.packedAt(nx, y - 1, nz);
+                    if (pfb != MovementContext.UNBUILT
+                            && ctx.standable(ctx.descriptorOf(nx, y - 1, nz, pfb))) continue;
+                }
             }
 
             out.accept(nx, y, nz, GRAB_LATERAL_COST);

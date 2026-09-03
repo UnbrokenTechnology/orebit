@@ -10,6 +10,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.MovementContext;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerControl;
 import com.orebit.mod.platform.FallDamage;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
+import com.orebit.mod.worldmodel.pathing.TraversalGrid;
 
 /**
  * Parkour — a running gap jump across {@code g} open columns (MOVEMENT-DESIGN Tier 1 parkour), now with
@@ -584,6 +585,13 @@ public final class Parkour implements Movement {
      */
     public static final double TAKEOFF_LEAD_TICKS = 1.0;
 
+    /**
+     * A/B switch for the E3 floorGap prefilter on the falling down-scan (INVENTORY §6.4). Mutable static in
+     * the house style ({@code BlockPathfinder.IRREVERSIBLE_GUARD}) so the JMH harness can flip it per trial;
+     * one predictable, loop-invariant branch per gap column when on.
+     */
+    public static boolean NIBBLE_DOWNSCAN = true;
+
     private static final int[][] CARDINALS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     @Override
@@ -874,8 +882,30 @@ public final class Parkour implements Movement {
             // lava/water pool has an EMPTY collision shape, so it reads passable and a falling landing under
             // it is still offered, exactly as before.
             if (g >= 1 && g <= fallGapCap && ctx.passable(fd)) {
+                // E3 nibble REJECT (INVENTORY-per-move-cell-reads.md §6.4 — "literally the question the E3
+                // nibble memoizes"). The loop below can only ever emit when some cell in y-1..y-capsDrop is
+                // standable; every other path through it (UNBUILT, !arcPassable, or plain exhaustion) emits
+                // nothing. floorGap memoizes exactly that: the first standable strictly below (cx,y,cz) sits
+                // at y-fg-1, which is inside the window iff fg < capsDrop. So fg >= capsDrop proves the whole
+                // scan is dead and skips up to capsDrop reads per gap column.
+                //
+                // REJECT-ONLY, deliberately. When a landing DOES exist we must still walk the intervening
+                // cells: the loop is not only finding the landing, it is also verifying arcPassable (a vine
+                // or lava below arrests the descent) and accruing descTransit. The standable-based nibble
+                // answers neither, so a "jump straight to the landing" shortcut would be unsound -- and in
+                // that branch the nibble read is a net +1. Whether that trade pays is a measured question;
+                // hence NIBBLE_DOWNSCAN.
+                //
+                // Raw grid read, so trusted only when maintained AND no path edit intersects the column --
+                // the same two-part gate Fall applies to its own floorGap fast path.
+                boolean scanDead = false;
+                if (NIBBLE_DOWNSCAN) {
+                    int fg = ctx.floorGapAt(cx, y, cz);
+                    scanDead = fg != TraversalGrid.DEPTH_UNKNOWN && fg >= capsDrop
+                            && ctx.editsDisjointFromColumn(cx, y - capsDrop, y - 1, cz);
+                }
                 float descTransit = 0f; // descended-cell surcharges, accumulated during detection
-                for (int dr = 1; dr <= capsDrop; dr++) {
+                for (int dr = 1; !scanDead && dr <= capsDrop; dr++) {
                     int fy = y - dr;
                     int pf = ctx.packedAt(cx, fy, cz);
                     if (pf == MovementContext.UNBUILT) break; // unknown below — don't drop into it
