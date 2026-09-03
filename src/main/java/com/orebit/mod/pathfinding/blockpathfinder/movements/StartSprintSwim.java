@@ -92,7 +92,7 @@ public final class StartSprintSwim implements Movement {
     @Override
     public void steer(BotSteering b, SteerView path) {
         b.setSprinting(b.prone() || b.eyesUnderWater());    // see plan()'s drive — same legality gate
-        SteerControl.uprightSwimServo(b, path);
+        SteerControl.diveSwimServo(b, path);   // depth target = ty(), not ty()+SWIM_RIDE
     }
 
     @Override
@@ -115,10 +115,14 @@ public final class StartSprintSwim implements Movement {
                     // `prone()` keeps it held once the pose HAS flipped (dropping sprint would drop the
                     // pose right back out from under the move).
                     b.setSprinting(b.prone() || b.eyesUnderWater());
-                    // The UPRIGHT servo, because the bot is still upright until the pose flips — it station-
-                    // keeps on the initiation column AND owns the sink (holdDepthAt at the planned depth) that
-                    // pushes the head under and makes the bot isUnderWater(), which is what vanilla's
-                    // Entity.updateSwimming actually requires to ENTER the prone pose.
+                    // The DIVE servo (2026-09-03). It station-keeps on the initiation column exactly as the
+                    // upright one did, but its depth set-point is the feet-cell FLOOR rather than the
+                    // SWIM_RIDE height above it. That distinction is the whole move: SWIM_RIDE is derived
+                    // for holding a 0.6-tall PRONE hitbox, and at wy+0.2 a still-STANDING bot's eye rides at
+                    // wy+1.82 — above the surface of any head cell short of amount 8. So the old call held
+                    // the bot at a height where the pose this move waits for could not physically happen,
+                    // and with no failWhen to end it that is a permanent freeze (the (1766,20,1944) flagship
+                    // wedge: 30,000+ ticks, pose STANDING, sprint off). See SteerControl#diveSwimServo.
                     //
                     // Was recenterOnTarget + holdDepth. recenterOnTarget is a pure POSITION P-controller with
                     // an exact-zero deadband: it cannot see velocity, so on water's 4.0-block coast it settles
@@ -126,7 +130,7 @@ public final class StartSprintSwim implements Movement {
                     // overshoot. That is the class-1 defect the ground family was converted away from; the
                     // dive-init is the last swim site that still had it. SUBMERGE_BIAS is 0.0 (identity since
                     // 2026-08-15), so the depth set-point is byte-identical to the call it replaces.
-                    SteerControl.uprightSwimServo(b, v);
+                    SteerControl.diveSwimServo(b, v);
                 })
                 .done(BotSteering::prone);
         return plan;

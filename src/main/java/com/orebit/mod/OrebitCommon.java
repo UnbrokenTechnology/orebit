@@ -312,6 +312,7 @@ public final class OrebitCommon {
         // hard-wall refusal control) — the live follower proof of DESIGN-fence-gates.md §7. Same
         // inert-unless-armed discipline (-Dorebit.gate).
         GateCourse.register(events);
+        SubmergeTruthCourse.register(events);
 
 
         // Headless TRAPDOOR-LADDER-ARC diagnostic (the :fabric:<ver>:runShaft run config): floating stone

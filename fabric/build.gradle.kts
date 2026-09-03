@@ -255,6 +255,18 @@ loom {
             project.findProperty("orebit.ground.drive")?.let { vmArg("-Dorebit.ground.drive=$it") }
             isIdeConfigGenerated = false
         }
+        // Eye-submersion truth harness: a superflat server that arms SubmergeTruthCourse
+        // (-Dorebit.submerge) in its own run dir (run/submerge). Launch:
+        //   ./gradlew :fabric:1.21.11:runSubmerge   (after scripts/run-submerge.ps1 preps the run dir)
+        // Measures, per fluid amount, whether vanilla actually submerges the bot's eyes, against the
+        // amount MovementContext.EYE_SUBMERGE_MIN_AMOUNT makes the planner require.
+        create("submerge") {
+            server()
+            configName = "Orebit Submerge ($minecraft)"
+            runDir = "../../../run/submerge"
+            vmArg("-Dorebit.submerge=true")
+            isIdeConfigGenerated = false
+        }
         // Trapdoor-ladder-arc diagnostic: a superflat server that arms the common-src ShaftCourse hook
         // (-Dorebit.shaft) in its own run dir (run/shaft). Launch: ./gradlew :fabric:1.21.11:runShaft
         // (after scripts/run-shaft.ps1 preps the run dir with a FLAT server.properties + climb-isolating

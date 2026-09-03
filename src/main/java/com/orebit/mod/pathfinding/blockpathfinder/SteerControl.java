@@ -2154,6 +2154,48 @@ public final class SteerControl {
         swimArrive(b, p, 0.0, false, "swim:up", "swim:up:dead");
     }
 
+    /**
+     * The <b>DIVE</b> servo — {@link #uprightSwimServo}'s twin for the one move whose goal is to get UNDER
+     * the surface rather than to cruise along it: the STANDING&rarr;PRONE transition
+     * ({@link com.orebit.mod.pathfinding.blockpathfinder.movements.StartSprintSwim StartSprintSwim}).
+     * Identical in every respect but the depth set-point, which is the waypoint's feet-cell FLOOR
+     * ({@code p.ty()}) instead of the {@link #SWIM_RIDE} height above it — obtained by passing
+     * {@code bias = SWIM_RIDE}, since {@link #swimDepthTarget} is {@code ty() + SWIM_RIDE - bias}.
+     *
+     * <h2>Why the cruise ride height cannot dive (the (1766,20,1944) flagship wedge, 2026-09-03)</h2>
+     * {@code SWIM_RIDE = 0.2} is derived for HOLDING a prone swimmer: at {@code wy+0.2} a 0.6-tall prone
+     * hitbox tops out at {@code wy+0.8}, comfortably inside its own wet cell. But this move runs while the
+     * bot is still STANDING — 1.8 tall, eye at {@code +1.62} — and the two poses' eye heights differ by
+     * about a full block. Held at {@code wy+0.2}, a standing eye sits at {@code wy+1.82}, while the head
+     * cell's surface is {@code (wy+1) + amount/9}. Submersion would need
+     * <pre>  wy+1.82 &lt; wy+1 + amount/9   =&gt;   amount/9 &gt; 0.82   =&gt;   amount = 8 only</pre>
+     * so at any partial head cell the servo was holding the bot at a height where the pose it is waiting
+     * for is <b>physically unreachable</b>. Since {@code done} is {@code prone()} and the sprint that grants
+     * the pose is itself gated on {@code eyesUnderWater()}, the move became a closed loop: it held the bot
+     * dry, forever, and has no {@code failWhen} to end it. Measured: 30,000+ ticks at {@code pose=STANDING},
+     * {@code spr=false}, bobbing 20.035&ndash;20.068 against a 20.2 set-point.
+     *
+     * <p>Aiming at {@code ty()} instead makes the eye {@code wy+1.62} against a surface of
+     * {@code (wy+1) + amount/9}, i.e. submersion whenever {@code amount/9 &gt; 0.62} — {@code amount >= 6},
+     * which is exactly {@link MovementContext#EYE_SUBMERGE_MIN_AMOUNT}. The planner's bar and the servo's
+     * reach now agree by construction; before this they differed by two whole amounts.
+     * Measured on {@code SubmergeTruthCourse}: a bot resting at the cell floor reads {@code isUnderWater()}
+     * true at amounts 8/7/6 and false at 5 and below — the bar the constant already claimed.
+     *
+     * <h2>Undershoot is self-correcting, and that is deliberate</h2>
+     * At amount 6 the margin is only {@code 0.047} ({@code eye wy+1.62} vs {@code surface wy+1.667}), so
+     * over a partial-height floor or another fluid the bot can dip below {@code wy} for a tick rather than
+     * being arrested at {@code wy.000} by a solid block. That is <b>fine and needs no special case</b>
+     * (owner ruling 2026-09-03): {@link #holdDepthAt} decides on the PROJECTED resting height, so a bot
+     * that has sunk past the set-point is already pressing jump to come back, and the dip itself is what
+     * submerges the eyes — the pose flips at the bottom of the excursion and {@code prone()} then latches
+     * sprint on independently of depth. Nothing in this move fails on a wrong-cell tick either: it carries
+     * no {@code failWhen}, and its {@code reached} is re-tested every tick rather than latched.
+     */
+    public static void diveSwimServo(BotSteering b, SteerView p) {
+        swimArrive(b, p, SWIM_RIDE, false, "swim:dive", "swim:dive:dead");
+    }
+
     // groundServo was DELETED here on 2026-08-24 (owner ruling). It was the last non-normalized ground
     // servo: an input-only velocity controller that faced the raw velocity error with no position term,
     // so near a segment end -- where the scheduled speed drops under the residual velocity -- its facing
