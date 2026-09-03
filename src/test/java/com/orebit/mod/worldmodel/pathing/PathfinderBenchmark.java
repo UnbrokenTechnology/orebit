@@ -114,11 +114,22 @@ public class PathfinderBenchmark {
 
     /**
      * A/B arm for the E3 floorGap prefilter wired into {@code Parkour}'s falling down-scan and
-     * {@code Climb}'s standability guard (INVENTORY §6.4). Both flags move together: the question being
-     * measured is "does wiring the nibble to its two waiting consumers pay", and separating them only
-     * matters if the combined arm regresses, which is a follow-up pinned run rather than a 4-way cross
-     * product. JMH runs both arms inside ONE JVM, so they share JIT state -- but they run in sequence, so
-     * a verdict still wants the order counterbalanced across invocations (bench-order-drift rule).
+     * {@code Climb}'s standability guard (INVENTORY §6.4). Four values:
+     * {@code "true"} both on, {@code "false"} both off, {@code "parkour"} / {@code "climb"} isolating one
+     * consumer. {@code true}/{@code false} keep exactly the meaning they had, so the 2026-09-03 suite
+     * numbers stay comparable.
+     *
+     * <p><b>The isolation arms are not optional here, and the reason is specific.</b> The original pairing
+     * assumed a combined arm would answer "does the wiring pay". It cannot, on any fixture that is mostly
+     * OPEN AIR -- which now includes the one fixture Climb's guard can register in at all. {@code LATTICE}
+     * hangs its ladder curtains over a void, so a standing pop there sees deep air on every cardinal and
+     * {@code Parkour}'s reject fires constantly (the TOWER signature, worth -3.7% on its own). A win on
+     * the combined arm would therefore be indistinguishable from Parkour's, and Climb's contribution --
+     * the actual open question -- would be masked by it.
+     *
+     * <p>JMH runs arms inside ONE JVM sequentially, so a verdict still wants the order counterbalanced
+     * across invocations (bench-order-drift rule; see the CLIFFS worked example, where a single order
+     * reported a 9% win that did not exist).
      */
     @Param({"true", "false"})
     private String nibblePrefilter;
@@ -151,9 +162,15 @@ public class PathfinderBenchmark {
         // The per-search INFO logging would dominate timing and flood the run — silence it.
         BlockPathfinder.LOG_TIMING = false;
         Debug.ENABLED = false;
-        boolean np = Boolean.parseBoolean(nibblePrefilter);
-        com.orebit.mod.pathfinding.blockpathfinder.movements.Parkour.NIBBLE_DOWNSCAN = np;
-        com.orebit.mod.pathfinding.blockpathfinder.movements.Climb.NIBBLE_GUARD = np;
+        // "true"/"false" drive both flags (unchanged); "parkour"/"climb" isolate one consumer.
+        boolean armParkour = "true".equals(nibblePrefilter) || "parkour".equals(nibblePrefilter);
+        boolean armClimb = "true".equals(nibblePrefilter) || "climb".equals(nibblePrefilter);
+        if (!armParkour && !armClimb && !"false".equals(nibblePrefilter)) {
+            throw new IllegalArgumentException("nibblePrefilter must be true|false|parkour|climb, got: "
+                    + nibblePrefilter);
+        }
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Parkour.NIBBLE_DOWNSCAN = armParkour;
+        com.orebit.mod.pathfinding.blockpathfinder.movements.Climb.NIBBLE_GUARD = armClimb;
 
         switch (scenario) {
             case "TOWER":
