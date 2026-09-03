@@ -357,6 +357,14 @@ class ClimbableWalkOffStanceTest {
     void risingOnAClimbableHoldsJumpNotSneak() {
         VineBot b = new VineBot().at(61.5, 169.055);
         b.standable = false;                            // (61,168,253) is a vine — nothing to catch it
+        // RISING means vy > 0 (fixture corrected 2026-09-02). The bot used to be declared "rising" while
+        // sitting at vy == 0, which is not a state a climbing bot is ever in: vanilla's climb input drives
+        // +0.2/t, and a bot that is neither climbing nor falling is HOLDING, not rising. The name and the
+        // state now agree, and the assertions below are untouched. (This also lets the RISE branch's
+        // fatal-release guard take its strict `velY <= 0` form -- see SteerControl. The guard is silent
+        // here for the honest reason, a bot moving UP cannot leave the cell downward, rather than by the
+        // accident of an exactly-zero velocity that gravity makes unreachable in play.)
+        b.vy = 0.2;
         // feet cell 169 -> 170, in the +1 frame: sy=170, ty=171. Δy intent = +1, and the bot at 169.055 is
         // genuinely a block short of it ((171-1) - 169.055 = +0.945).
         SteerControl.drive(b, new Seg(61.5, 170.00, 252.5).from(169.00));

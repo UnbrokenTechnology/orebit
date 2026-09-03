@@ -3124,6 +3124,58 @@ public final class SteerControl {
             // +0.945, unambiguously a rise — sat frozen at z=253.700 with sneak held, dm commanded every tick
             // and zero displacement, until the tick budget ran out.
             b.setJumping(true);
+            // KEEP THE ARREST WHILE RELEASING IT WOULD BE FATAL (owner ruling 2026-09-02, the vinebridge
+            // `feet` curtain entry). A jump pressed with the feet less than one slide-tick above the cell
+            // floor CANNOT save them: vanilla sets the climb impulse AFTER the move and tests onClimbable()
+            // at the POST-move position (LivingEntity.handleRelativeFrictionAndCalculateMovement --
+            // `move(...)` then `if ((horizontalCollision || jumping) && onClimbable()) y = 0.2`), so the
+            // move drops the feet out of the climbable first and the +0.2 never fires. Measured on the
+            // `feet` card at botY=151.047: handing the step to this RISE branch released the sneak that had
+            // just arrested it, and the bot free-fell out of a ONE-cell curtain with 0.047 to spare.
+            //
+            // Sneak and jump are not exclusive, which is what makes the guard free -- handleOnClimbable
+            // zeroes only NEGATIVE vertical velocity, so the hold cancels the slide while the jump still
+            // climbs (owner-verified in-game before this landed).
+            //
+            // Each clause is derived, none tuned:
+            //   onClimbable()  -- this branch also serves airborne non-climbable bots (a Fall homing on its
+            //                     landing column), where sneak arrests nothing.
+            //   velY <= 0      -- only a non-rising bot can leave the cell downward this tick. It also costs
+            //                     the 0.3x crouch factor on the lateral half of a diagonal climb, so
+            //                     pressing it on a RISING bot is pure loss -- and a riser is the one state
+            //                     that provably cannot fall out this tick. Deliberately `<=`, not `<`: at
+            //                     exactly zero the bot is HOLDING, gravity applies 0.0784 next tick, and
+            //                     the feet can leave the cell before the jump acts.
+            //                     ClimbableWalkOffStanceTest.risingOnAClimbableHoldsJumpNotSneak still
+            //                     passes, and now for the honest reason -- its bot was declared "rising"
+            //                     at vy == 0 and now carries the +0.2 a climbing bot actually has. The
+            //                     wedge it pins is untouched and is a DIFFERENT state, not a conflict:
+            //                     that one is sneak with NO jump pinning a bot at its height; this is
+            //                     sneak WITH jump, for the two ticks the jump needs a cell to act in.
+            //   0.15           -- the climbable slide clamp (`Math.max(vec3.y, -0.15F)`), i.e. the largest
+            //                     descent one tick can produce. "Within 0.15 of the floor" is exactly
+            //                     "this tick's move could carry me out of the cell".
+            //   !standableBelow -- the same release the HOLD branch below makes, and for the same reason.
+            //                     Leaving the cell is only worth arresting when there is nothing under the
+            //                     box to catch it; and pressing sneak WHILE supported is not merely
+            //                     pointless but harmful, because vanilla's edge-guard
+            //                     (Player.maybeBackOffFromEdge, gated on isStayingOnGroundSurface() ==
+            //                     isShiftKeyDown() AND isAboveGround()) then clamps away exactly the
+            //                     horizontal movement that would carry the box off that support. Note
+            //                     isAboveGround() is NOT onGround-only -- it also passes for an airborne
+            //                     bot with fallDistance < maxUpStep that cannot fall that far, and
+            //                     handleOnClimbable resets fallDistance EVERY tick, so a bot hanging in a
+            //                     curtain while overhanging a ledge satisfies it. That is the documented
+            //                     "frozen at the lip" wedge (Climb §3.3), and without this clause the
+            //                     guard could walk straight into it.
+            // Measured against the feet's OWN cell floor, not `floorY`. Every other test here is framed on
+            // floorY (the TARGET cell) because they ask "have I arrived"; this one asks "could this tick
+            // drop me out of the cell I am hanging in", and on a RISE the target is a cell ABOVE, so floorY
+            // would hold the sneak for the whole ascent instead of the last fraction of one cell.
+            if (b.onClimbable() && !b.standableBelow() && b.velY() <= 0.0
+                    && b.y() - Math.floor(b.y()) < 0.15) {
+                b.setSneak(true);
+            }
         } else if (dy < -RISE_EPS) {
             // -1 — DESCEND. Hold NOTHING and let the drop run… UNLESS this tick would carry the feet BELOW
             // the target cell's floor. Then tap sneak to arrest NOW (owner ruling, 2026-08-03: "tap sneak for
