@@ -100,8 +100,15 @@ public final class ExitWater implements Movement {
             final long dstDesc = ctx.descriptorOf(nx, y + 1, nz, packed);
             if (!ctx.standable(dstDesc)) continue;
 
-            // Landing body: feet + head above that floor.
-            if (!ctx.passable(nx, y + 2, nz) || !ctx.passable(nx, y + 3, nz)) continue;
+            // Landing body: feet + head above that floor — answered for free by the bank floor's own
+            // HEADROOM bits (flagsOf on the packed value already read). The bank is dry standable land, so
+            // walkClear's fluid exclusion cannot bite.
+            // DELIBERATELY NOT APPLIED TO THE SOURCE COLUMN CHECK ABOVE: this node's floor is submerged
+            // (its feet cell is fluid), so HEADROOM there reads NONE regardless of what sits at y+2/y+3 —
+            // substituting the bit would silently refuse every exit.
+            if (!ctx.headroomProves(MovementContext.flagsOf(packed), nx, y + 1, nz,
+                                    MovementContext.HEADROOM_WALK)
+                    && (!ctx.passable(nx, y + 2, nz) || !ctx.passable(nx, y + 3, nz))) continue;
 
             out.accept(nx, y + 1, nz, COST + ctx.floorHazardCost(dstDesc));
         }

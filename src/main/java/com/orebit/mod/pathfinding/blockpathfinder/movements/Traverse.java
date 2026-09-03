@@ -415,8 +415,20 @@ public final class Traverse implements Movement {
             // cell that crept into the run), then the two body cells above it. Same vocabulary as the micro
             // move's requireBodyClear, but read per cell so each step's headroom is verified.
             e.requireFloor(cx, y, cz);
-            e.requireAirToward(cx, y + 1, cz, entryEdge);
-            e.requireAirToward(cx, y + 2, cz, entryEdge);
+            // HEADROOM fast path — closes the gap this class's own Javadoc records: the macro run does not
+            // go through MovementContext.requireBodyClear, so it never reached the zero-read fast path the
+            // micro emit has had since the bit existed, and paid two descriptor reads per step. cellFlags
+            // is already in hand (it is startFlags at k=1, else the flagsAt just read), so the proof costs
+            // NO new read. When it holds, both calls below are PROVABLY no-ops: requireAirToward opens with
+            // `if (ctx.passable(d)) return d;`, HEADROOM's walkClear predicate is bit-identical to
+            // passable(), the return values are discarded here, and a cell carrying a trapdoor/top-slab
+            // never has the HEADROOM flag at all. headroomProves itself carries the edit guards — PLACE via
+            // placesIntersectColumn, BREAK fail-safe (a broken cell read solid pre-edit, so the bit refuses
+            // and the edit-aware fallback runs), plus the near-section-top positional refusal.
+            if (!ctx.headroomProves(cellFlags, cx, y, cz, MovementContext.HEADROOM_WALK)) {
+                e.requireAirToward(cx, y + 1, cz, entryEdge);
+                e.requireAirToward(cx, y + 2, cz, entryEdge);
+            }
             if (!e.valid()) {
                 // Conservative clamp: the first failing step ends the run; everything up to it stayed valid.
                 // The partial edits THIS step folded before failing are dropped by rewinding to the mark,

@@ -152,8 +152,16 @@ public final class WalkOff implements Movement {
                 continue;
             }
 
-            // (#7) landing body: new feet (lx,y) + new head (lx,y+1) must be clear.
-            if (!ctx.passable(lx, y, lz) || !ctx.passable(lx, y + 1, lz)) continue;
+            // (#7) landing body: new feet (lx,y) + new head (lx,y+1) must be clear. Those are floor+1 and
+            // floor+2 of the landing floor (lx,y-1,lz) already read as lp, so its own HEADROOM bits answer
+            // them for FREE — flagsOf is a shift on the resident packed value, and landFlags was already
+            // being derived a few lines down for bodyTransitCost at the very same anchor. This is the
+            // treatment the gap column got at (#3) and the landing body never did.
+            int landFlags = MovementContext.flagsOf(lp);
+            if (!ctx.headroomProves(landFlags, lx, y - 1, lz, MovementContext.HEADROOM_WALK)
+                    && (!ctx.passable(lx, y, lz) || !ctx.passable(lx, y + 1, lz))) {
+                continue;
+            }
 
             // Geometry matched — now the (rare) direction-independent eligibility gate. When the start cell
             // isn't eligible (a legal jump exists, OR the takeoff isn't solid footing) NO direction may
@@ -165,7 +173,6 @@ public final class WalkOff implements Movement {
             // hazard. All flag-gated / read-once — zero extra reads in the all-clear common case (the void
             // honey/soul repro). WalkOff takes no damage from the honey itself (honey is not damaging); its
             // only effect, the wall-slide, is handled in the executor, not the cost.
-            int landFlags = MovementContext.flagsOf(lp);
             float cost = COST
                     + ctx.cellTransitCost(gapDesc) + ctx.cellTransitCost(gapBelow) // gap feet cells
                     + ctx.bodyTransitCost(gapFlags, gx, y, gz)                      // gap head sweep (gx,y+1..y+2)
