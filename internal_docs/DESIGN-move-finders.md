@@ -493,3 +493,33 @@ against the node-core HEAD (SPIRAL's +1.1% is within its run spread):
 | MULTI | 294.6 | 281.2 | −4.6% |
 
 Not yet shipped: everything in §5 onward (the finder taxonomy) — the prism itself needs nothing further.
+
+## 10. The Lateral head sharing — BUILT, MEASURED, REFUTED (2026-09-04, evening)
+
+The §5 finder #1 head layer was built exactly as designed (scratchpad `lateral-head.md`): per-cardinal
+`cardExit / cardFloorDesc / cardFloorFlags / cardWalkProof / cardFeetDesc / cardFeetFlags / cardFloorGap`
+as plain fields ×4, derived once per STANDING pop in `resolveNode`, consumed inside each class's own loop
+(class-major order kept). It removed 42 duplicated predicate evaluations, 8 resolves and 8 descriptor
+lookups per flat pop; expansions byte-identical on all 12 scenarios, JUnit green. One arm per JVM, 2 runs
+each, vs HEAD `e7124c8`:
+
+| scenario | HEAD µs | Lateral µs | Δ |
+|---|---|---|---|
+| FLOOD | 14969.9 | 14893.6 | −0.5% |
+| TOWER | 58.6 | 59.5 | +1.5% |
+| BRIDGE | 37.1 | 38.4 | +3.6% |
+| SPIRAL | 212.8 | 210.5 | −1.1% |
+| QUARRY | 2735.1 | 2749.8 | +0.5% |
+| CLIFFS | 28.1 | 29.7 | **+5.8%** |
+| OPEN | 23.5 | 24.7 | **+5.2%** |
+| SHORT | 14.6 | 15.4 | **+5.3%** |
+| MULTI | 270.1 | 276.1 | +2.2% |
+
+**Verdict: rejected, not landed.** The unconditional prologue (~140 ops for all four cardinals) costs more
+than the duplicated per-class work it replaces on flat ground — every consumer already had the resident
+prism values, so what was left to share was cheap ALU work, and hoisting it made it unconditional. This is
+the prefetch-vs-memo trade of the perf model, and the same lesson as the reverted stencil: **sharing pays
+for READS (a resolve is ~1.3 ns plus the edit layer), not for predicates over already-resident values.**
+The finder taxonomy (§5) therefore stands only as a code-shape proposal; on the numbers, the prism (§4)
+was the whole read-sharing win and the head layer has no wall-clock case at this per-pop cost. Patch kept
+at scratchpad `perf/lateral.patch` for the record.

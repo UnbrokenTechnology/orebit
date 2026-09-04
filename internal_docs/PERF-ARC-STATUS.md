@@ -867,3 +867,7 @@ Two measurement rules this arc established (both now in CLAUDE.md's JMH paragrap
   sits at median 2443 / p90 2899 ns/node. 39% of all searches are <100 expansions (setup-dominated, ~10 µs
   per node as logged). 5 further `FOUND-0wp` lines (start already at goal, 110–305 µs of setup, logged as
   `- ns/node`) were excluded as having no per-node cost.
+
+- **2026-09-04 evening — Lateral head sharing: REFUTED** (DESIGN-move-finders.md §10). Built exactly to
+  design, byte-identical, and +5.2…+5.8% on OPEN/SHORT/CLIFFS, flat on edit-heavy. Not landed. Lesson:
+  sharing pays for reads, not for predicates over resident values.
