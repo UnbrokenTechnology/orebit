@@ -87,7 +87,7 @@ class DoorPassageTest {
         MovementContext mc = new MovementContext(grid, WALK_ONLY);
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);       // step +X from (6,0,6) onto the door floor cell
-        new Traverse().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Traverse().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got, "a WALK_ONLY bot must be offered the step INTO the open doorway (7,0,6)");
         assertFalse(cap.edits, "crossing an already-open door folds NO edit (it is free passage, not a mine)");
@@ -102,7 +102,7 @@ class DoorPassageTest {
         NavGridView air = corridor(null, null);
         MovementContext mcAir = new MovementContext(air, WALK_ONLY);
         Capture airCap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(mcAir, DOOR_X - 1, 0, DOOR_Z, airCap);
+        new Traverse().candidates(mcAir.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, airCap);
 
         assertTrue(airCap.got && !airCap.edits, "the plain-air control cell is a free walk");
         assertEquals(airCap.cost, freeWalkCost(), 1e-4f, "control cost sanity");
@@ -118,7 +118,7 @@ class DoorPassageTest {
         MovementContext mc = new MovementContext(grid, WALK_ONLY);
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Traverse().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertFalse(cap.got, "an open door blocking the ENTRY edge is impassable to a non-breaker — no candidate");
     }
@@ -131,7 +131,7 @@ class DoorPassageTest {
         MovementContext mc = new MovementContext(grid, WALK_ONLY);
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Traverse().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertFalse(cap.got, "a CLOSED door is unchanged in P1 — still non-passable to a bot that can't break it");
     }
@@ -142,7 +142,7 @@ class DoorPassageTest {
         MovementContext mc = new MovementContext(grid, BREAKER);
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Traverse().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got, "a breaker can still pass a CLOSED door");
         assertTrue(cap.edits, "passing a CLOSED door still FOLDS A BREAK (unchanged pre-P1) — P1 didn't free closed doors");
@@ -161,7 +161,7 @@ class DoorPassageTest {
         Capture north = new Capture(DOOR_X, 0, DOOR_Z - 1); // exit N (0,-1)
         Capture south = new Capture(DOOR_X, 0, DOOR_Z + 1); // exit S (0,+1)
         Sinks both = new Sinks(north, south);
-        new Traverse().candidates(mc, DOOR_X, 0, DOOR_Z, both);
+        new Traverse().candidates(mc.resolveNode(DOOR_X, 0, DOOR_Z), DOOR_X, 0, DOOR_Z, both);
 
         assertFalse(north.got, "the open door's panel blocks the NORTH exit — no candidate that way");
         assertTrue(south.got, "the perpendicular open edges stay free — the SOUTH exit is offered");

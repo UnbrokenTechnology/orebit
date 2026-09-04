@@ -280,7 +280,7 @@ class PassThroughHazardTest {
         mc.setMacro(cuboids, SEAM_GOAL.getX(), SEAM_GOAL.getY(), SEAM_GOAL.getZ(), Axes.AXIS_X);
 
         final float[] got = { Float.NaN };
-        new Traverse().candidates(mc, 3, SEAM_FLOOR_Y, 6, new CandidateSink() {
+        new Traverse().candidates(mc.resolveNode(3, SEAM_FLOOR_Y, 6), 3, SEAM_FLOOR_Y, 6, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float cost, EditScratch edits) {
                 if (x == 4 && y == SEAM_FLOOR_Y && z == 6) got[0] = cost;

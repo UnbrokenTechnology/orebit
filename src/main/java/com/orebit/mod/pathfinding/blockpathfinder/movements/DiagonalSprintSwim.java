@@ -158,9 +158,9 @@ public final class DiagonalSprintSwim extends SprintSwim {
         int fy = y + 1; // feet layer of the source node
         // NOT redundant — PRONE does NOT imply wet: dry crawling is reachable (depleted 1-tall hallway,
         // trapdoor crawl). See SprintSwim's gate; owner ruling 2026-09-03.
-        int pFeet = ctx.packedAt(x, fy, z);   // read-once seam (INVENTORY §7.9)
+        int pFeet = ctx.nodeFeetPacked();   // resident since the prologue (zero reads)
         if (pFeet == MovementContext.UNBUILT
-                || !ctx.water(ctx.descriptorOf(x, fy, z, pFeet))) return;
+                || !ctx.water(ctx.nodeFeetDesc())) return;
 
         for (int i = 0; i < MOVES.length; i++) {
             int[] m = MOVES[i];

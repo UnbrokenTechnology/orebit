@@ -126,9 +126,9 @@ public final class Swim implements Movement {
         // lateral dominance gate below. A dry bot — the overwhelming majority of expansions — answers this in
         // ONE section resolve (packedAt, the read-once seam) and falls straight through to the entry scan.
         final int feetY = y + 1;
-        final int feetPacked = ctx.packedAt(x, feetY, z);
+        final int feetPacked = ctx.nodeFeetPacked(); // resident since the prologue (zero reads)
         final boolean wet = feetPacked != MovementContext.UNBUILT
-                && fluid(ctx, ctx.descriptorOf(x, feetY, z, feetPacked));
+                && fluid(ctx, ctx.nodeFeetDesc());
 
         if (wet) {
             // RISE. New feet (x,y+2,z) must be fluid; the new head (x,y+3,z) must be non-solid or the upright

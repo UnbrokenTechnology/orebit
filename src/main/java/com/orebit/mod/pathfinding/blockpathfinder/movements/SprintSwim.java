@@ -107,9 +107,9 @@ public class SprintSwim implements Movement {
         // land is reachable two ways — swim a 1-tall hallway until the water depletes behind you, and
         // the trapdoor crawl — so a prone node's feet cell genuinely may be air. This is a real gate,
         // not a defensive assertion; the earlier "wet by construction" comment was wrong.
-        int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
+        int pFeet = ctx.nodeFeetPacked();   // resident since the prologue (zero reads)
         if (pFeet == MovementContext.UNBUILT
-                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return;
+                || !ctx.water(ctx.nodeFeetDesc())) return;
 
         // Horizontal: a prone step just needs water at the DESTINATION FEET. The cell above may be water
         // (2-deep), solid (a 1-tall underwater gap — a 1×1 hole in a wall, threaded prone), or air (skimming

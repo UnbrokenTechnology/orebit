@@ -88,7 +88,7 @@ class TrapdoorSandwichTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "the sandwich column is offered — both plates fold SET_OPENs (§5 trigger b)");
         assertTrue(cap.edits, "the crossing carries the two SETs");
         assertEquals(FLAT + 2 * TOGGLE, cap.cost, 1e-4f, "flat walk + exactly TWO toggles");
@@ -111,7 +111,7 @@ class TrapdoorSandwichTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "the 10/16 needle slot admits the 0.6 body (§4 stacked-panel soundness)");
         assertFalse(cap.edits, "a live needle slot is crossed FREE");
         assertEquals(FLAT, cap.cost, 1e-4f, "no toggle cost on open parallel panels");
@@ -133,7 +133,7 @@ class TrapdoorSandwichTest {
         NavGridView grid = sandwich(Direction.EAST, false, Direction.SOUTH, false);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertFalse(cap.got, "an along-axis facing opens ACROSS travel — the candidate refuses (§5)");
 
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
@@ -152,7 +152,7 @@ class TrapdoorSandwichTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "same-wall panels leave a 13/16 slot — admitted");
         assertEquals(FLAT + 2 * TOGGLE, cap.cost, 1e-4f, "still exactly TWO toggles");
 

@@ -915,17 +915,19 @@ public final class BlockPathfinder {
             int curMode = nodes.mode[current];
             relaxer.currentMode = curMode; // default dest mode for ordinary (mode-preserving) accepts
             ctx.setMode(curMode);          // surfaced to each movement's candidates() for mode-gating
-            ctx.setNode(cx, cy, cz);       // seeds the lazy mining-stance derivation (diff rebuilt above)
-            // §2b exit-openable verdict for Traverse/Ascend/Descend: registers an intact door (OPEN *or*
-            // CLOSED) or an open trapdoor in the feet cell, plus an open trapdoor panel in the HEAD cell.
-            // This is the ENTIRE shared per-pop prologue and its whole cost: two path-edit-aware descriptor
-            // reads (y+1, y+2). Every movement below re-reads the floor/feet/head itself — candidates()
-            // takes bare ints, so nothing else is shared between them.
             // Read-census pop boundary (ReadCensus — counts only, erased when the instrument is off). Opened
-            // BEFORE the prologue so its two descriptor reads are attributed to the prologue slot rather than
+            // BEFORE the prologue so its three resolves are attributed to the prologue slot rather than
             // to whichever movement happens to run first.
             if (ReadCensus.ENABLED) ReadCensus.beginPop(cx, cy, cz, !pathEdits.isEmpty());
-            ctx.setCurrentDoorEdge(cx, cy, cz);
+            // The ENTIRE shared per-pop prologue and its whole cost: resolve the node's own floor/feet/head
+            // slots ONCE (three packedAt resolves, diff-aware — the overlay/layered state above is set) into
+            // MovementContext's resident node fields (nodeFloorDesc() & co.), seed the lazy mining-stance
+            // derivation from them, and derive the §2b exit-openable verdict for Traverse/Ascend/Descend
+            // (an intact door OPEN *or* CLOSED / an open trapdoor in the feet cell, plus an open trapdoor
+            // panel in the HEAD cell) from the same residents. Every movement below reads its own-cell
+            // takeoff facts from those residents instead of re-resolving them.
+            ctx.setNode(cx, cy, cz);
+            ctx.setCurrentDoorEdge();
             List<Movement> tier1 = MovementRegistry.TIER1;
             for (int mi = 0, mn = tier1.size(); mi < mn; mi++) {
                 relaxer.move = mi;
@@ -1274,6 +1276,7 @@ public final class BlockPathfinder {
                 budgetHit ? "hit expansion budget" : "search exhausted (nowhere left to go)",
                 expansions, bx, by, bz, remaining,
                 bound == null ? " (no corridor)" : "");
+        ctx.resolveNode(bx, by, bz); // the movements read the dead-end's own cells from the residents
         for (Movement m : MovementRegistry.TIER1) {
             StringBuilder sb = new StringBuilder();
             int[] count = {0};

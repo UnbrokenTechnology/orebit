@@ -166,7 +166,7 @@ public final class WalkOff implements Movement {
             // Geometry matched — now the (rare) direction-independent eligibility gate. When the start cell
             // isn't eligible (a legal jump exists, OR the takeoff isn't solid footing) NO direction may
             // emit, so return outright.
-            if (eligible < 0) eligible = eligibleTakeoff(ctx, x, y, z) ? 1 : 0;
+            if (eligible < 0) eligible = eligibleTakeoff(ctx) ? 1 : 0;
             if (eligible == 0) return;
 
             // Cost (design §4): 2·FLAT_COST + per-cell transit over the transited body cells + landing
@@ -200,11 +200,15 @@ public final class WalkOff implements Movement {
      * and WalkOff is only the crosser where a jump can't be made (the anti-hijack guard; {@code reducesJump}
      * is the cheapest read and the honey/soul discriminator, so it is tested first).
      */
-    private static boolean eligibleTakeoff(MovementContext ctx, int x, int y, int z) {
-        if (!ctx.solidFooting(x, y, z)) return false;
-        return ctx.reducesJump(x, y, z)
-                || ctx.noJumpFromBody(x, y, z)
-                || MovementContext.headroom(ctx.flagsAt(x, y, z)) < MovementContext.HEADROOM_JUMP;
+    private static boolean eligibleTakeoff(MovementContext ctx) {
+        // All four tests are on the node's own floor/feet/head cells — resident since the per-pop
+        // prologue (MovementContext.resolveNode), so this is zero reads. Same gates, same order.
+        final long floor = ctx.nodeFloorDesc();
+        if (!ctx.solidFooting(floor, ctx.nodeFeetDesc())) return false;
+        final int flags = ctx.nodeFloorFlags();
+        return ctx.reducesJump(floor)
+                || ctx.noJumpFromBody(flags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())
+                || MovementContext.headroom(flags) < MovementContext.HEADROOM_JUMP;
     }
 
     /**

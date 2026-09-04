@@ -65,9 +65,9 @@ public final class ExitWater implements Movement {
 
         // The bot must actually be afloat: its FEET cell (one above the node's floor cell) has to be fluid.
         final int feetY = y + 1;
-        final int feetPacked = ctx.packedAt(x, feetY, z);
+        final int feetPacked = ctx.nodeFeetPacked(); // resident since the prologue (zero reads)
         if (feetPacked == MovementContext.UNBUILT) return;
-        final long feetDesc = ctx.descriptorOf(x, feetY, z, feetPacked);
+        final long feetDesc = ctx.nodeFeetDesc();
         if (!Swim.fluid(ctx, feetDesc)) return;
 
         // R2: THE BOT MUST BE ABLE TO GAIN HEIGHT AT ALL (owner-measured 2026-09-01 — see

@@ -197,7 +197,7 @@ class ClutchFallTest {
         // safe here because Fall folds no break and the placement gate never consults the mining snapshot.
         ctx.setInventory(new MovementContext.InventoryView(null, false, 0, 0f, 0f, 0f, mask));
         final float[] got = { Float.NaN, Float.NaN };
-        new Fall().candidates(ctx, SX, START_Y, NZ, new CandidateSink() {
+        new Fall().candidates(ctx.resolveNode(SX, START_Y, NZ), SX, START_Y, NZ, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float c, EditScratch edits) {
                 if (x == NX && z == NZ) { got[0] = y; got[1] = c; }

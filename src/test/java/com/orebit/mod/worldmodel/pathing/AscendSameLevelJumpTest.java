@@ -68,7 +68,7 @@ class AscendSameLevelJumpTest {
         // Closed-BOTTOM trapdoor floor (top 3/16) → full stone at the same level: rise(0,16,3) = 13 ∈ (9,20].
         NavGridView grid = lipGrid(plate(), null, null);
         Capture cap = new Capture(SX + 1, 0, Z);
-        new Ascend().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertTrue(cap.got, "the 13/16 plate→full lip is jumped at the same block level");
         assertFalse(cap.edits, "edit-free — a plain jump");
         assertEquals(Ascend.COST, cap.cost, 1e-4f, "priced like the +1 jump arm");
@@ -79,7 +79,7 @@ class AscendSameLevelJumpTest {
         // Carpet floor (top 1/16) → full stone: rise(0,16,1) = 15 ∈ (9,20].
         NavGridView grid = lipGrid(Blocks.WHITE_CARPET.defaultBlockState(), null, null);
         Capture cap = new Capture(SX + 1, 0, Z);
-        new Ascend().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertTrue(cap.got, "the 15/16 carpet→full lip is jumped — the documented carpet-lip pocket exits");
         assertFalse(cap.edits, "edit-free");
         assertEquals(Ascend.COST, cap.cost, 1e-4f, "priced like the +1 jump");
@@ -90,7 +90,7 @@ class AscendSameLevelJumpTest {
         // Stone at (dest, y+3): the jump clearance over the DEST column fails — whole-cell conservative.
         NavGridView grid = lipGrid(plate(), null, Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(SX + 1, 0, Z);
-        new Ascend().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertFalse(cap.got, "no jump under a hard ceiling over the landing column (jump clearance)");
     }
 
@@ -99,7 +99,7 @@ class AscendSameLevelJumpTest {
         // Stone at (takeoff, y+3): the takeoff head-clearance fails — the existing HEADROOM_JUMP pattern.
         NavGridView grid = lipGrid(plate(), Blocks.STONE.defaultBlockState(), null);
         Capture cap = new Capture(SX + 1, 0, Z);
-        new Ascend().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertFalse(cap.got, "no jump under a hard ceiling over the takeoff column");
     }
 
@@ -112,11 +112,11 @@ class AscendSameLevelJumpTest {
         MovementContext mc = new MovementContext(grid, WALK);
 
         Capture jump = new Capture(SX + 1, 0, Z);
-        new Ascend().candidates(mc, SX, 0, Z, jump);
+        new Ascend().candidates(mc.resolveNode(SX, 0, Z), SX, 0, Z, jump);
         assertFalse(jump.got, "a lip within the auto-step budget is NOT the jump arm's (rise 8 ≤ 9)");
 
         Capture walk = new Capture(SX + 1, 0, Z);
-        new Traverse().candidates(mc, SX, 0, Z, walk);
+        new Traverse().candidates(mc.resolveNode(SX, 0, Z), SX, 0, Z, walk);
         assertTrue(walk.got, "Traverse's flat walk still owns the slab→full auto-step");
         assertEquals(Traverse.FLAT_COST, walk.cost, 1e-4f, "an ordinary flat walk");
     }
@@ -127,7 +127,7 @@ class AscendSameLevelJumpTest {
         // the jump arm is the SOLE emitter (no double emission in either band).
         NavGridView grid = lipGrid(plate(), null, null);
         Capture walk = new Capture(SX + 1, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK), SX, 0, Z, walk);
+        new Traverse().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, walk);
         assertFalse(walk.got, "a 13/16 lip is beyond the auto-step — Traverse never emits it");
     }
 

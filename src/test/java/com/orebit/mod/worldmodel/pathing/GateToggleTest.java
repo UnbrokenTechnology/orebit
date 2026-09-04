@@ -231,16 +231,16 @@ class GateToggleTest {
         NavGridView grid = corridor3With(GX + 1, 1, gate(Blocks.OAK_FENCE_GATE, false));
 
         Capture walk = new Capture(GX + 1, 1, Z);
-        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE), GX, 0, Z, walk);
+        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(GX, 0, Z), GX, 0, Z, walk);
         assertFalse(walk.got, "a closed gate is never a step-up landing (topY 24, not standable)");
 
         Capture place = new Capture(GX + 1, 1, Z);
-        new Ascend().candidates(new MovementContext(grid, PLACER_TOGGLE), GX, 0, Z, place);
+        new Ascend().candidates(new MovementContext(grid, PLACER_TOGGLE).resolveNode(GX, 0, Z), GX, 0, Z, place);
         assertFalse(place.got, "the build-a-step arm cannot conjure footing in the occupied gate cell");
 
         NavGridView control = corridor3With(GX + 1, 1, Blocks.STONE.defaultBlockState());
         Capture stone = new Capture(GX + 1, 1, Z);
-        new Ascend().candidates(new MovementContext(control, WALK_TOGGLE), GX, 0, Z, stone);
+        new Ascend().candidates(new MovementContext(control, WALK_TOGGLE).resolveNode(GX, 0, Z), GX, 0, Z, stone);
         assertTrue(stone.got, "the identical scene with a stone ledge emits the ordinary +1 jump");
     }
 
@@ -256,7 +256,7 @@ class GateToggleTest {
     void parkourOverAClosedGateRefuses() {
         NavGridView grid = gapGrid(2, gate(Blocks.OAK_FENCE_GATE, false));
         Capture cap = new Capture(TX + 3, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK_TOGGLE), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertFalse(cap.got, "a closed gate in the gap column blocks the arc (overJumpable: topY 24 > 16)");
     }
 
@@ -264,7 +264,7 @@ class GateToggleTest {
     void parkourOverAnOpenGateLands() {
         NavGridView grid = gapGrid(2, gate(Blocks.OAK_FENCE_GATE, true));
         Capture cap = new Capture(TX + 3, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK_TOGGLE), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertTrue(cap.got, "an open gate is an open gap column — the flat 2-gap arc lands beyond it");
     }
 
@@ -284,13 +284,13 @@ class GateToggleTest {
         MovementContext open = new MovementContext(swimMaze(gate(Blocks.OAK_FENCE_GATE, true)), WALK_TOGGLE);
         open.setMode(MovementContext.MODE_PRONE);
         Capture out = new Capture(GX, 0, WZ);
-        new Surface().candidates(open, 6, 0, WZ, out);
+        new Surface().candidates(open.resolveNode(6, 0, WZ), 6, 0, WZ, out);
         assertTrue(out.got, "the bank crawl-out admits an OPEN gate in the exit feet cell (passable air)");
 
         MovementContext shut = new MovementContext(swimMaze(gate(Blocks.OAK_FENCE_GATE, false)), WALK_TOGGLE);
         shut.setMode(MovementContext.MODE_PRONE);
         Capture blocked = new Capture(GX, 0, WZ);
-        new Surface().candidates(shut, 6, 0, WZ, blocked);
+        new Surface().candidates(shut.resolveNode(6, 0, WZ), 6, 0, WZ, blocked);
         assertFalse(blocked.got, "a CLOSED gate in the exit feet cell refuses the crawl-out (no fold offered)");
     }
 
@@ -299,13 +299,13 @@ class GateToggleTest {
         MovementContext open = new MovementContext(headGateScene(true), WALK_TOGGLE);
         open.setMode(MovementContext.MODE_PRONE);
         Capture up = new Capture(5, 0, WZ);
-        new EndSprintSwim().candidates(open, 5, 0, WZ, up);
+        new EndSprintSwim().candidates(open.resolveNode(5, 0, WZ), 5, 0, WZ, up);
         assertTrue(up.got, "standing up under an OPEN gate head cell fits (passable, pose-fit gate)");
 
         MovementContext shut = new MovementContext(headGateScene(false), WALK_TOGGLE);
         shut.setMode(MovementContext.MODE_PRONE);
         Capture held = new Capture(5, 0, WZ);
-        new EndSprintSwim().candidates(shut, 5, 0, WZ, held);
+        new EndSprintSwim().candidates(shut.resolveNode(5, 0, WZ), 5, 0, WZ, held);
         assertFalse(held.got, "a CLOSED gate head cell fails the pose-fit gate — the bot stays prone");
     }
 

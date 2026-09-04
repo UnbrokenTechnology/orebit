@@ -257,7 +257,7 @@ class RideBubbleColumnTest {
         MovementContext ctx = new MovementContext(grid, BotCaps.DEFAULT);
         ctx.setMode(mode);
         Capture cap = new Capture();
-        MovementRegistry.RIDE_BUBBLE_COLUMN.candidates(ctx, SX, SY, SZ, cap);
+        MovementRegistry.RIDE_BUBBLE_COLUMN.candidates(ctx.resolveNode(SX, SY, SZ), SX, SY, SZ, cap);
         return cap;
     }
 

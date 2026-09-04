@@ -99,7 +99,7 @@ class DiagonalVerticalCandidatesTest {
     private static List<Cand> run(Movement m, NavGridView grid, int x, int y, int z) {
         MovementContext ctx = new MovementContext(grid, BotCaps.DEFAULT);
         List<Cand> out = new ArrayList<>();
-        m.candidates(ctx, x, y, z, new CandidateSink() {
+        m.candidates(ctx.resolveNode(x, y, z), x, y, z, new CandidateSink() {
             @Override
             public void accept(int cx, int cy, int cz, float cost, EditScratch edits) {
                 out.add(new Cand(cx, cy, cz, cost, edits != null));

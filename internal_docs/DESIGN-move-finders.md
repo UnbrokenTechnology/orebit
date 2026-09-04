@@ -1,7 +1,10 @@
 # DESIGN — the read prism and the move finders
 
-**Status: DRAFT, nothing implemented. Awaiting owner ratification of the taxonomy (§5) and one
-measurement (§7.1).**
+**Status: PARTIALLY SHIPPED. The node-invariant core of the prism (§4.2/§4.4) — the popped node's own
+FLOOR / FEET / HEAD cells — SHIPPED 2026-09-04 as `MovementContext.resolveNode` (resident fields, not a
+scratch array; see §9). Expansions byte-identical on all 12 bench scenarios, JUnit 1187/0/0, −2…−9% across
+the suite (FLOOD −4.0%, SPIRAL −8.1%, CLIFFS −9.4%, SHORT −7.0%, MULTI −8.7%). The cardinal ring is NOT
+done; the taxonomy (§5) and the §7.1 measurement still await owner ratification.**
 
 Supersedes the sketch in `PERF-ARC-STATUS.md` §8 ("The Lateral / move-finder refactor"), whose central
 premise this document **refutes** (§3). Authored 2026-09-04 out of the depth-nibble / LongFall arc; every
@@ -422,3 +425,36 @@ changes; those steps carry the course suite as the correctness burden, per §8.
 away, counters armed in the benchmark's untimed sanity dry run, dumped once per scenario. Counting
 resolves per family — the same way that arc counted `scanCells` and `transitCells` — will price each stage
 before it is written, and will catch a "saved reads but got slower" result immediately.
+
+---
+
+## 9. Shipped so far
+
+### 9.1 The node-invariant core (2026-09-04) — "takeoff facts"
+
+`MovementContext.resolveNode(x,y,z)` resolves the popped node's own floor, feet and head cells **once per
+pop** (three `packedAt`) into resident fields — `nodeFloorPacked/Desc/Flags`, `nodeFeetPacked/Desc`,
+`nodeHeadPacked/Desc`. `setNode` calls it; `setCurrentDoorEdge()` and `breakStanceMult` read the
+residents; 17 movements read them instead of re-resolving, via zero-read overloads
+`solidFooting(long,long)`, `noJumpFromBody(int,long,long)`, `bodyTransitLight(int,long,long)`. This is the
+§4.4 representation (values as fields/locals, no scratch array) applied to the node-invariant subset of the
+§4.2 prism. On the canonical flat standing pop the node's own three cells drop from **46 section resolves
+to ~10**.
+
+Expansions byte-identical on all 12 bench scenarios; JUnit 1187/0/0. µs/op, one arm per JVM, 2 runs each,
+against the just-landed edit-overlay HEAD:
+
+| scenario | HEAD `af1725f` | + node core | Δ |
+|---|---|---|---|
+| FLOOD | 17473 | 16773 | −4.0% |
+| TOWER | 63.7 | 62.6 | −1.7% |
+| BRIDGE | 44.6 | 41.8 | −6.2% |
+| SPIRAL | 221.9 | 204.0 | −8.1% |
+| QUARRY | 3059.9 | 2986.6 | −2.4% |
+| CLIFFS | 36.3 | 32.8 | −9.4% |
+| OPEN | 29.5 | 27.2 | −7.6% |
+| SHORT | 18.6 | 17.3 | −7.0% |
+| MULTI | 317.3 | 289.7 | −8.7% |
+
+Not yet shipped: the cardinal ring (the `dy=0/+1/−1` neighbour columns), i.e. the rest of the §4.2 prism,
+and everything in §5 onward.

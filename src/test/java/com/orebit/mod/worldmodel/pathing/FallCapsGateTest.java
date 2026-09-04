@@ -156,14 +156,14 @@ class FallCapsGateTest {
     private static float fallCost(BotCaps caps, Block landing, int landingY) {
         MovementContext ctx = new MovementContext(dropColumn(landing.defaultBlockState(), landingY), caps);
         final float[] got = { Float.NaN };
-        new Fall().candidates(ctx, SX, START_Y, NZ, sink(got, NX, START_Y_ANY, NZ));
+        new Fall().candidates(ctx.resolveNode(SX, START_Y, NZ), SX, START_Y, NZ, sink(got, NX, START_Y_ANY, NZ));
         return got[0];
     }
 
     /** The cost of the +X {@link Traverse} candidate onto the level neighbour, or {@code NaN} if none. */
     private static float traverseCost(NavGridView g, BotCaps caps) {
         final float[] got = { Float.NaN };
-        new Traverse().candidates(new MovementContext(g, caps), SX, START_Y, NZ,
+        new Traverse().candidates(new MovementContext(g, caps).resolveNode(SX, START_Y, NZ), SX, START_Y, NZ,
                 sink(got, NX, START_Y, NZ));
         return got[0];
     }

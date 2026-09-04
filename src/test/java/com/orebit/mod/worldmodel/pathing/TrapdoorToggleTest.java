@@ -197,7 +197,7 @@ class TrapdoorToggleTest {
 
         // Candidate level: the emission is the dy=+1 step onto the CLOSED plate (7,1,Z), at one toggle.
         Capture plate = new Capture(TD_X, 1, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, plate);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, plate);
         assertTrue(plate.got, "the crossing is offered as the step-assist onto the closing plate");
         assertTrue(plate.edits, "it folds an edit — the SET_CLOSED");
         assertEquals(TOGGLE_WALK, plate.cost, 1e-4f, "flat walk + exactly ONE toggle");
@@ -205,7 +205,7 @@ class TrapdoorToggleTest {
         // The flat dy=0 candidate must self-refuse on the post-toggle geometry (the plate bisects the
         // transit cell) — §5's within-candidate re-check.
         Capture flat = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, flat);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, flat);
         assertFalse(flat.got, "the flat crossing self-refuses: closing the panel creates a plate in the feet cell");
 
         // Full search: the walk-only bot crosses by closing the panel and standing the plate node.
@@ -251,11 +251,11 @@ class TrapdoorToggleTest {
 
         // Candidate level: from the pocket, Traverse CANNOT exit (rise 13 > 9) — the jump arm owns it.
         Capture walkOut = new Capture(TD_X + 1, 0, Z);
-        new Traverse().candidates(mc, TD_X, 0, Z, walkOut);
+        new Traverse().candidates(mc.resolveNode(TD_X, 0, Z), TD_X, 0, Z, walkOut);
         assertFalse(walkOut.got, "a 13/16 lip is beyond the auto-step — Traverse never exits the pocket");
 
         Capture jumpOut = new Capture(TD_X + 1, 0, Z);
-        new Ascend().candidates(mc, TD_X, 0, Z, jumpOut);
+        new Ascend().candidates(mc.resolveNode(TD_X, 0, Z), TD_X, 0, Z, jumpOut);
         assertTrue(jumpOut.got, "Ascend's same-level jump arm exits the flush-hatch pocket");
         assertFalse(jumpOut.edits, "the exit is edit-free (a plain jump)");
         assertEquals(Ascend.COST, jumpOut.cost, 1e-4f, "priced like the +1 jump");
@@ -279,7 +279,7 @@ class TrapdoorToggleTest {
         NavGridView grid = hatchStandGrid(Blocks.OAK_TRAPDOOR);
 
         Capture drop = new Capture(TD_X, 0, Z);
-        new MineDown().candidates(new MovementContext(grid, BREAKER_TOGGLE), TD_X, 1, Z, drop);
+        new MineDown().candidates(new MovementContext(grid, BREAKER_TOGGLE).resolveNode(TD_X, 1, Z), TD_X, 1, Z, drop);
         assertTrue(drop.got, "standing on a closed toggleable hatch, MineDown drops through it");
         assertTrue(drop.edits, "the drop folds an edit — the SET_OPEN");
         assertEquals(MineDown.COST + MovementContext.DOOR_TOGGLE_COST, drop.cost, 1e-4f,
@@ -287,14 +287,14 @@ class TrapdoorToggleTest {
 
         // Flag OFF: the toggle arm vanishes — the breaker falls through to the P1 break at mining cost.
         Capture broke = new Capture(TD_X, 0, Z);
-        new MineDown().candidates(new MovementContext(grid, BREAKER_OFF), TD_X, 1, Z, broke);
+        new MineDown().candidates(new MovementContext(grid, BREAKER_OFF).resolveNode(TD_X, 1, Z), TD_X, 1, Z, broke);
         assertTrue(broke.got, "flag OFF: a breaker still mines through its own floor hatch");
         assertTrue(broke.cost > MineDown.COST + MovementContext.DOOR_TOGGLE_COST + 1f,
                 "flag OFF: the crossing is the BREAK price, not the toggle price");
 
         // A walk-only bot never runs MineDown at all (the canBreak top gate — see the class doc).
         Capture walk = new Capture(TD_X, 0, Z);
-        new MineDown().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X, 1, Z, walk);
+        new MineDown().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X, 1, Z), TD_X, 1, Z, walk);
         assertFalse(walk.got, "MineDown's canBreak gate stands: a walk-only bot emits nothing, hatch or not");
     }
 
@@ -308,7 +308,7 @@ class TrapdoorToggleTest {
         NavGridView grid = pillarShaftGrid();
 
         Capture up = new Capture(TD_X, 1, Z);
-        new Pillar().candidates(new MovementContext(grid, PLACER_TOGGLE), TD_X, 0, Z, up);
+        new Pillar().candidates(new MovementContext(grid, PLACER_TOGGLE).resolveNode(TD_X, 0, Z), TD_X, 0, Z, up);
         assertTrue(up.got, "a placer+toggle bot pillars up through its own closed hatch");
         assertTrue(up.edits, "the step folds edits — the footing place AND the hatch SET_OPEN");
         assertEquals(Pillar.COST + MovementContext.PLACE_BASE_COST + MovementContext.DOOR_TOGGLE_COST,
@@ -316,7 +316,7 @@ class TrapdoorToggleTest {
 
         // Flag OFF: no toggle, and a non-breaking placer cannot clear the overhead cell — refused.
         Capture off = new Capture(TD_X, 1, Z);
-        new Pillar().candidates(new MovementContext(grid, PLACER_OFF), TD_X, 0, Z, off);
+        new Pillar().candidates(new MovementContext(grid, PLACER_OFF).resolveNode(TD_X, 0, Z), TD_X, 0, Z, off);
         assertFalse(off.got, "flag OFF: the overhead hatch is a ceiling to a non-breaking placer");
     }
 
@@ -347,7 +347,7 @@ class TrapdoorToggleTest {
 
         // A downstream Traverse stands on it FREE — no new fold, the ordinary standable step-assist.
         Capture cap = new Capture(TD_X, 1, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "a later step stands on the closed plate the earlier fold created");
         assertFalse(cap.edits, "…for free: the geometry is already toggled in the diff");
         assertEquals(Traverse.FLAT_COST, cap.cost, 1e-4f, "an ordinary step-assist, nothing re-toggled");

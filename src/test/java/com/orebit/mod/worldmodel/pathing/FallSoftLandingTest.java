@@ -150,7 +150,7 @@ class FallSoftLandingTest {
         NavGridView g = column(landing.defaultBlockState(), landingY);
         MovementContext ctx = new MovementContext(g, MORTAL);
         final float[] got = { Float.NaN };
-        new Fall().candidates(ctx, SX, START_Y, NZ, new CandidateSink() {
+        new Fall().candidates(ctx.resolveNode(SX, START_Y, NZ), SX, START_Y, NZ, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float cost, EditScratch edits) {
                 if (x == NX && z == NZ) got[0] = cost;

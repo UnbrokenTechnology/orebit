@@ -111,7 +111,7 @@ class ReducedJumpTest {
     private static int countCandidates(Movement move, NavGridView grid) {
         MovementContext ctx = new MovementContext(grid, BotCaps.DEFAULT);
         int[] n = { 0 };
-        move.candidates(ctx, 2, 5, 8, new CandidateSink() {
+        move.candidates(ctx.resolveNode(2, 5, 8), 2, 5, 8, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float cost, EditScratch edits) {
                 n[0]++;

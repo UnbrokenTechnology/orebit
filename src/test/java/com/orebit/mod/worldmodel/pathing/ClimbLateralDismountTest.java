@@ -217,7 +217,7 @@ class ClimbLateralDismountTest {
     private static boolean emits(Movement move, NavGridView grid, int sx, int sy, int tx, int ty) {
         MovementContext ctx = new MovementContext(grid, BotCaps.DEFAULT);
         boolean[] hit = { false };
-        move.candidates(ctx, sx, sy, Z, new CandidateSink() {
+        move.candidates(ctx.resolveNode(sx, sy, Z), sx, sy, Z, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float cost, EditScratch edits) {
                 if (x == tx && y == ty && z == Z) hit[0] = true;
@@ -229,7 +229,7 @@ class ClimbLateralDismountTest {
     private static boolean emits(Movement move, NavGridView grid, int sx, int sy) {
         MovementContext ctx = new MovementContext(grid, BotCaps.DEFAULT);
         int[] n = { 0 };
-        move.candidates(ctx, sx, sy, Z, new CandidateSink() {
+        move.candidates(ctx.resolveNode(sx, sy, Z), sx, sy, Z, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float cost, EditScratch edits) {
                 n[0]++;

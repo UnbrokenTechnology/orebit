@@ -703,3 +703,26 @@ Two measurement rules this arc established (both now in CLAUDE.md's JMH paragrap
 2. **A/B arms run ONE PER JVM.** Flipping a flag inside one `forks=0` JVM pollutes the JIT profile and
    produced a +10…+40% second-arm penalty that looked exactly like a regression. Bench arms are
    `-Poverlay=true|false` / `-Plazy=true|false`, one value per invocation, alternated (A B C C B A).
+
+- **2026-09-04 (later the same day) — per-pop self-column facts SHIPPED.** `MovementContext.resolveNode`
+  resolves the popped node's own floor/feet/head once per pop into resident fields
+  (`nodeFloorPacked/Desc/Flags`, `nodeFeetPacked/Desc`, `nodeHeadPacked/Desc`); 17 movements read them via
+  zero-read overloads instead of re-resolving (46 → ~10 resolves for the node's own three cells on the flat
+  standing pop). The node-invariant core of `DESIGN-move-finders.md` §4.2/§4.4 (its §9 has the detail); the
+  cardinal ring is NOT done. Expansions byte-identical on all 12 scenarios; JUnit 1187/0/0. µs/op, one arm
+  per JVM, 2 runs each, vs the edit-overlay HEAD `af1725f`:
+
+  | scenario | HEAD | + node core | Δ (this stage) | morning baseline | cumulative vs morning |
+  |---|---|---|---|---|---|
+  | FLOOD | 17473 | 16773 | −4.0% | 21028.8 | −20.2% |
+  | TOWER | 63.7 | 62.6 | −1.7% | 68.8 | −9.0% |
+  | BRIDGE | 44.6 | 41.8 | −6.2% | 52.6 | −20.5% |
+  | SPIRAL | 221.9 | 204.0 | −8.1% | 315.3 | −35.3% |
+  | QUARRY | 3059.9 | 2986.6 | −2.4% | 4670.5 | −36.1% |
+  | CLIFFS | 36.3 | 32.8 | −9.4% | 41.4 | −20.8% |
+  | OPEN | 29.5 | 27.2 | −7.6% | 33.8 | −19.5% |
+  | SHORT | 18.6 | 17.3 | −7.0% | 21.3 | −18.8% |
+  | MULTI | 317.3 | 289.7 | −8.7% | 347.7 | −16.7% |
+
+  Cumulative = new ÷ morning-baseline − 1, e.g. FLOOD 16773 / 21028.8 = 0.798 → −20.2%. The two stages
+  compound (1 − 0.179)(1 − 0.040) = 0.788 on FLOOD, within run noise of the directly measured 0.798.

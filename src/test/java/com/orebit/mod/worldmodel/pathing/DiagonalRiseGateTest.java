@@ -66,7 +66,7 @@ class DiagonalRiseGateTest {
         // historically emitted anyway (the plate-flavored instance of the missing gate).
         NavGridView grid = diagGrid(plate(), Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(SX + 1, 0, Z + 1);
-        new Diagonal().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Diagonal().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertFalse(cap.got, "a 13/16 plate→full diagonal lip is beyond the auto-step — refused");
     }
 
@@ -76,7 +76,7 @@ class DiagonalRiseGateTest {
         NavGridView grid = diagGrid(Blocks.SMOOTH_STONE_SLAB.defaultBlockState()
                 .setValue(BlockStateProperties.SLAB_TYPE, SlabType.BOTTOM), Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(SX + 1, 0, Z + 1);
-        new Diagonal().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Diagonal().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertTrue(cap.got, "a slab→full diagonal (rise 8) still walks");
         assertEquals(Diagonal.COST, cap.cost, 1e-4f, "an ordinary clean diagonal — no surcharge");
     }
@@ -86,7 +86,7 @@ class DiagonalRiseGateTest {
         // Full start → plate dest: rise −13 (a step down) — negative lips always pass, unchanged.
         NavGridView grid = diagGrid(Blocks.STONE.defaultBlockState(), plate());
         Capture cap = new Capture(SX + 1, 0, Z + 1);
-        new Diagonal().candidates(new MovementContext(grid, WALK), SX, 0, Z, cap);
+        new Diagonal().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
         assertTrue(cap.got, "a diagonal step DOWN onto a plate floor still walks (negative lip)");
     }
 

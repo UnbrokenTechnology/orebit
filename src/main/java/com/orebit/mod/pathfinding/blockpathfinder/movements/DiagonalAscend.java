@@ -72,11 +72,12 @@ public final class DiagonalAscend implements Movement {
         if (ctx.caps().jumpHeight() < 1) return;
         // F resolved ONCE (descriptor + flags) for every floor-cell gate below — reducesJump /
         // solidFooting / noJumpFromBody / the headroom proof / topY each used to resolve it independently.
-        final long startDesc = ctx.descriptorAt(x, y, z);
+        // Resident since the per-pop prologue (MovementContext.resolveNode) — zero reads for F / feet / head.
+        final long startDesc = ctx.nodeFloorDesc();
         if (ctx.reducesJump(startDesc)) return;    // honey-block floor: the jump apex clears nothing
-        final int srcFlags = ctx.flagsAt(x, y, z);
-        if (ctx.noJumpFromBody(srcFlags, x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off
-        if (!ctx.solidFooting(startDesc, x, y, z)) return;  // R1: no jump launches from climbable stances
+        final int srcFlags = ctx.nodeFloorFlags();
+        if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off
+        if (!ctx.solidFooting(startDesc, ctx.nodeFeetDesc())) return;  // R1: no jump launches from climbable stances
         // Takeoff head-clearance (y+3) as a REFUSAL, not Ascend's requireAir fold (O2): proven by the
         // source HEADROOM_JUMP bit, else read directly — clearance-only, unpriced (Ascend's convention).
         if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)

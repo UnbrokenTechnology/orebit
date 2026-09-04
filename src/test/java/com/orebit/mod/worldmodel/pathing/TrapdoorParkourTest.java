@@ -70,7 +70,7 @@ class TrapdoorParkourTest {
         // Control: the documented flat envelope from a FULL takeoff is gaps 1–3 — the 3-gap jump lands.
         NavGridView grid = gapGrid(Blocks.STONE.defaultBlockState(), 3, Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(TX + 4, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertTrue(cap.got, "a flat 3-gap sprint jump from a full block lands (the documented envelope)");
     }
 
@@ -81,7 +81,7 @@ class TrapdoorParkourTest {
         // is the "takeoff row honours topY=3" pin: only the takeoff block differs from the control above.
         NavGridView grid = gapGrid(plate(), 3, Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(TX + 4, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertFalse(cap.got, "the plate takeoff's derived row refuses the 3-gap the full-block row admits");
     }
 
@@ -95,7 +95,7 @@ class TrapdoorParkourTest {
         // table, or the tile is asking for something else. This pins which.
         NavGridView grid = gapGrid(plate(), 2, Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(TX + 3, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertTrue(cap.got, "flat 2 is the plate row's own maximum -- candidates() must offer it");
     }
 
@@ -113,7 +113,7 @@ class TrapdoorParkourTest {
         // planner cannot take is a broken FIXTURE, not a planner bug.
         NavGridView grid = gapGrid(plate(), 2, Blocks.STONE.defaultBlockState(), 3);
         Capture cap = new Capture(TX + 3, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertFalse(cap.got, "3 body rows leaves no apex head row -- the 2-gap plate jump is refused");
     }
 
@@ -122,7 +122,7 @@ class TrapdoorParkourTest {
         // The plate row is narrowed, not zeroed: a 1-gap jump off the plate still lands.
         NavGridView grid = gapGrid(plate(), 1, Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(TX + 2, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertTrue(cap.got, "a 1-gap jump from the plate takeoff is admitted (row honours, not forbids)");
     }
 
@@ -132,7 +132,7 @@ class TrapdoorParkourTest {
         // as a full-block landing; conservative, §10-deferred landing-row awareness).
         NavGridView grid = gapGrid(Blocks.STONE.defaultBlockState(), 1, plate());
         Capture cap = new Capture(TX + 2, 0, Z);
-        new Parkour().candidates(new MovementContext(grid, WALK), TX, 0, Z, cap);
+        new Parkour().candidates(new MovementContext(grid, WALK).resolveNode(TX, 0, Z), TX, 0, Z, cap);
         assertTrue(cap.got, "a closed-bottom plate is a legal parkour landing");
     }
 
@@ -146,13 +146,13 @@ class TrapdoorParkourTest {
         MovementContext mc = new MovementContext(grid, WALK);
 
         Capture before = new Capture(TX + 2, 0, Z);
-        new Parkour().candidates(mc, TX, 0, Z, before);
+        new Parkour().candidates(mc.resolveNode(TX, 0, Z), TX, 0, Z, before);
         assertFalse(before.got, "an OPEN panel is no takeoff — solidFooting refuses the non-standable cell");
 
         mc.pathEdits().reset();
         mc.pathEdits().add(EditFixtures.doorSetStep(false, BlockPos.asLong(TX, 0, Z)));
         Capture after = new Capture(TX + 2, 0, Z);
-        new Parkour().candidates(mc, TX, 0, Z, after);
+        new Parkour().candidates(mc.resolveNode(TX, 0, Z), TX, 0, Z, after);
         assertTrue(after.got, "after the arriving fold's SET_CLOSED the takeoff reads the plate and jumps");
     }
 

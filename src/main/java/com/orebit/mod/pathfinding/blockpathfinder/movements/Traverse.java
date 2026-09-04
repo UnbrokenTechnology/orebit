@@ -139,8 +139,9 @@ public final class Traverse implements Movement {
         // surface (a slab start is 8/16 lower than a full block). floorSurface, not raw topY — a
         // surface-swim node's water "floor" reads as 16 (feet at the cell boundary), so walking OUT of
         // water onto the bank keeps its historical zero-lip geometry. Read the start descriptor ONCE and
-        // derive both the scalar surface and stair-ness from it (one read per expansion, cache-served).
-        final long startDesc = ctx.descriptorAt(x, y, z);
+        // derive both the scalar surface and stair-ness from it — the node's resident floor descriptor
+        // (MovementContext.resolveNode: zero reads here).
+        final long startDesc = ctx.nodeFloorDesc();
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16; // == floorSurface
         final boolean startStair = ctx.isStair(startDesc); // a stair start's surface is DIRECTIONAL per move
         // NO AUTO-STEP FROM A PRECARIOUS CLIMB STANCE (owner physics, 2026-08-01). Vanilla's auto-step needs

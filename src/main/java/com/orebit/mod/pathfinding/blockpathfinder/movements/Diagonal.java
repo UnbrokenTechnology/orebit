@@ -49,8 +49,8 @@ public final class Diagonal implements Movement {
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a ground walk — only while upright
         // The START surface height (sixteenths) for the rise gate below — floorSurface's convention (a
-        // non-standable float node's floor reads 16), read once per expansion, cache-served.
-        final long startDesc = ctx.descriptorAt(x, y, z);
+        // non-standable float node's floor reads 16) — the node's resident floor descriptor (zero reads).
+        final long startDesc = ctx.nodeFloorDesc();
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
         for (int[] d : DIAGONALS) {
             int nx = x + d[0];

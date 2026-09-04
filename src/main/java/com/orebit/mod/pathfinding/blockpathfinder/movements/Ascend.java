@@ -88,11 +88,12 @@ public final class Ascend implements Movement {
         // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
         // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
         // this same cell independently; they now share one path-edit-aware read.
-        final long startDesc = ctx.descriptorAt(x, y, z);
+        // Resident since the per-pop prologue (MovementContext.resolveNode) — zero reads for F / feet / head.
+        final long startDesc = ctx.nodeFloorDesc();
         if (ctx.reducesJump(startDesc)) return; // honey-block floor: the jump apex clears nothing — can't take off
-        // F's NavFlags word, read ONCE: the cobweb prefilter here and the JUMP headroom proof below.
-        int srcFlags = ctx.flagsAt(x, y, z);
-        if (ctx.noJumpFromBody(srcFlags, x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
+        // F's NavFlags word (resident): the cobweb prefilter here and the JUMP headroom proof below.
+        int srcFlags = ctx.nodeFloorFlags();
+        if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off velocity
         // R1 (NOTES-movement-physics.md §4: "no jump launches from climbable stances — solidFooting floors
         // only"). An Ascend is jump-based, and a jump is physically impossible with the feet INSIDE a
         // climbable: vanilla truncates a grounded jump whose feet start in one back to the 0.2 climb branch,
@@ -114,7 +115,7 @@ public final class Ascend implements Movement {
         // settled). A first attempt to keep the edge alive when the source column continues overhead was ALSO
         // wrong — it exempted Ascend from the very rule above, and the staggered-curtain geometry the owner
         // demonstrated shows the transfer is a climb, not a launch. Reverted to the plain gate.
-        if (!ctx.solidFooting(startDesc, x, y, z)) return;
+        if (!ctx.solidFooting(startDesc, ctx.nodeFeetDesc())) return;
         int uy = y + 1;
 
         // Source facts are the same for all four directions — read once. The bot stands on (x,y,z) so its

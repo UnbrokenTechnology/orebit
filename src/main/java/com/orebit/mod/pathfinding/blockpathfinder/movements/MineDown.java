@@ -157,7 +157,7 @@ public final class MineDown implements Movement {
         int deepKind = e.peekBreakKind(x, y, z);
         float deepMult = deepKind == PathEdits.BROKEN_WATER
                 ? MovementContext.SUBMERGED_MINING_MULT : 1f;
-        long shaftDesc = ctx.descriptorAt(x, y, z);
+        long shaftDesc = ctx.nodeFloorDesc(); // the node's own floor cell, resident since the prologue
         float moveCost = COST + ctx.breakCost(shaftDesc, deepMult);
         // A lava-flooding shaft's per-step price is DOMINATED by the lava-exposure term (class doc "Lava
         // exposure"): a level-1 BROKEN_LAVA verdict chains lava down the whole shaft exactly as water

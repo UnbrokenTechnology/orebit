@@ -374,7 +374,7 @@ class DiagonalSprintSwimTest {
     private static Capture expand(MovementContext ctx, int mode) {
         ctx.setMode(mode);
         Capture cap = new Capture();
-        MovementRegistry.DIAGONAL_SPRINT_SWIM.candidates(ctx, NX, NY, NZ, cap);
+        MovementRegistry.DIAGONAL_SPRINT_SWIM.candidates(ctx.resolveNode(NX, NY, NZ), NX, NY, NZ, cap);
         return cap;
     }
 

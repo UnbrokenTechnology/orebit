@@ -88,7 +88,7 @@ class DoorToggleTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Traverse().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got, "a walk-only+toggle bot IS offered the step into the closed doorway — it opens the door");
         assertTrue(cap.edits, "the crossing folds an edit (the door SET_OPEN), not a free walk");
@@ -104,7 +104,7 @@ class DoorToggleTest {
         MovementContext mc = new MovementContext(grid, BREAKER_TOGGLE);
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Traverse().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got && cap.edits, "the breaker crosses the closed door");
         assertEquals(TOGGLE_WALK, cap.cost, 1e-4f,
@@ -121,12 +121,12 @@ class DoorToggleTest {
 
         // Walk-only + toggle: an iron door is redstone-only, so no SET is offered → impassable (unchanged).
         Capture walk = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 0, DOOR_Z, walk);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, walk);
         assertFalse(walk.got, "an iron door is not hand-toggleable — a walk-only bot cannot pass it, flag or not");
 
         // Breaker + toggle: falls through to the P1 break fold (mines it), NOT a toggle.
         Capture brk = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(new MovementContext(grid, BREAKER_TOGGLE), DOOR_X - 1, 0, DOOR_Z, brk);
+        new Traverse().candidates(new MovementContext(grid, BREAKER_TOGGLE).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, brk);
         assertTrue(brk.got && brk.edits, "a breaker still passes the iron door — by mining it (P1 break fold)");
         assertTrue(Math.abs(brk.cost - TOGGLE_WALK) > 1e-3f,
                 "the iron-door crossing is a BREAK, not a toggle — its cost is not the toggle cost");
@@ -141,11 +141,11 @@ class DoorToggleTest {
         NavGridView grid = doorGrid(Blocks.OAK_DOOR, Direction.EAST, false, DoorHingeSide.LEFT);
 
         Capture walk = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_OFF), DOOR_X - 1, 0, DOOR_Z, walk);
+        new Traverse().candidates(new MovementContext(grid, WALK_OFF).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, walk);
         assertFalse(walk.got, "flag OFF: a closed wooden door is unchanged from Phase A — a wall to a non-breaker");
 
         Capture brk = new Capture(DOOR_X, 0, DOOR_Z);
-        new Traverse().candidates(new MovementContext(grid, BREAKER_OFF), DOOR_X - 1, 0, DOOR_Z, brk);
+        new Traverse().candidates(new MovementContext(grid, BREAKER_OFF).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, brk);
         assertTrue(brk.got && brk.edits, "flag OFF: a breaker still MINES the closed door (P1 break fold) — no toggle");
         assertTrue(Math.abs(brk.cost - TOGGLE_WALK) > 1e-3f, "flag OFF: the crossing is a break, never a toggle");
     }

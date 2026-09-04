@@ -148,7 +148,7 @@ class SprintSwimEyeSubmersionTest {
         MovementContext ctx = new MovementContext(grid, BotCaps.DEFAULT);
         ctx.setMode(MovementContext.MODE_STANDING);
         Capture cap = new Capture();
-        MovementRegistry.START_SPRINT_SWIM.candidates(ctx, NX, NY, NZ, cap);
+        MovementRegistry.START_SPRINT_SWIM.candidates(ctx.resolveNode(NX, NY, NZ), NX, NY, NZ, cap);
         return cap;
     }
 

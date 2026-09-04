@@ -29,9 +29,9 @@ public final class StartSprintSwim implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // already prone (or other) — nothing to start
-        int pFeet = ctx.packedAt(x, y + 1, z);   // read-once seam (INVENTORY §7.9)
+        int pFeet = ctx.nodeFeetPacked();   // resident since the prologue (zero reads)
         if (pFeet == MovementContext.UNBUILT
-                || !ctx.water(ctx.descriptorOf(x, y + 1, z, pFeet))) return; // must be in water (feet wet) to swim
+                || !ctx.water(ctx.nodeFeetDesc())) return; // must be in water (feet wet) to swim
 
         // (1) Already fully submerged here → go prone IN PLACE. (Mostly the start cell when a replan fires
         //     mid-dive; an ordinary STANDING node can't be fully submerged, since walking/swimming only ever

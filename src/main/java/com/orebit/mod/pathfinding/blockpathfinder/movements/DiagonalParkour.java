@@ -163,12 +163,13 @@ public final class DiagonalParkour implements Movement {
         // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
         // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
         // this same cell independently; they now share one path-edit-aware read.
-        final long floorDesc = ctx.descriptorAt(x, y, z);
+        // Resident since the per-pop prologue (MovementContext.resolveNode) — zero reads for F / feet / head.
+        final long floorDesc = ctx.nodeFloorDesc();
         if (ctx.reducesJump(floorDesc)) return; // honey-block floor: the reduced jump apex clears no gap
-        // F's NavFlags word, read ONCE: the cobweb prefilter, the JUMP headroom proof and the occ bucket.
-        int srcFlags = ctx.flagsAt(x, y, z);
-        if (ctx.noJumpFromBody(srcFlags, x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
-        if (!ctx.solidFooting(floorDesc, x, y, z)) return; // solid ground only — a vine/ladder/scaffolding takeoff is a
+        // F's NavFlags word (resident): the cobweb prefilter, the JUMP headroom proof and the occ bucket.
+        int srcFlags = ctx.nodeFloorFlags();
+        if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off velocity
+        if (!ctx.solidFooting(floorDesc, ctx.nodeFeetDesc())) return; // solid ground only — a vine/ladder/scaffolding takeoff is a
         // CLIMBING state (no horizontal launch), not a ground jump (cardinal Parkour's exact gate).
 
         // Takeoff head-clearance (source y+3) — direction-independent, proven once (cardinal Parkour's
@@ -186,7 +187,7 @@ public final class DiagonalParkour implements Movement {
         // (slab / stair edge) folds into the effective Δy. The buckets are direction-independent (hoist);
         // the surface height is directional only for a stair (its high half faces one edge).
         final int gsfBucket = ctx.isSlow(floorDesc) ? 1 : 0;
-        final int occBucket = ctx.bodyTransitLight(srcFlags, x, y, z) ? 1 : 0;
+        final int occBucket = ctx.bodyTransitLight(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc()) ? 1 : 0;
         final boolean stair = ctx.isStair(floorDesc);
         final int uniformDiag = stair ? -1
                 : ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(ctx.floorSurface(floorDesc))]

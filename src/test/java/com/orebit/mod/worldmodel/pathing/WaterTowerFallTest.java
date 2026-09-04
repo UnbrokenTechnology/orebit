@@ -108,7 +108,7 @@ class WaterTowerFallTest {
     private static int fallLandingY(int waterDepth) {
         MovementContext ctx = new MovementContext(tower(waterDepth), BotCaps.DEFAULT);
         final int[] got = { Integer.MIN_VALUE };
-        new Fall().candidates(ctx, PX, TOP, PZ, new CandidateSink() {
+        new Fall().candidates(ctx.resolveNode(PX, TOP, PZ), PX, TOP, PZ, new CandidateSink() {
             @Override
             public void accept(int x, int y, int z, float cost, EditScratch edits) {
                 if (x == WX && z == WZ) got[0] = y;

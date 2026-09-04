@@ -92,7 +92,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "plate → plate flat walk under the 2-tall ceiling is ADMITTED (t=3 skips the head cell)");
         assertFalse(cap.edits, "the admit is FREE — no break, no SET");
         assertEquals(FLAT, cap.cost, 1e-4f, "an ordinary flat walk cost — nothing surcharged");
@@ -115,7 +115,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "walking under a flush closed-TOP hatch is ADMITTED (ceiling band 13 ≥ 13)");
         assertFalse(cap.edits, "no edit folded — the flush plate clears the body top");
         assertEquals(FLAT, cap.cost, 1e-4f);
@@ -139,7 +139,7 @@ class TrapdoorClearanceTest {
         NavGridView grid = plateHallwayWith(TD_X, 1, td(Blocks.IRON_TRAPDOOR, Direction.NORTH, false, Half.TOP));
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertFalse(cap.got, "the 1.625 double-plate gap REFUSES a standing crossing (no crouch mode in v1)");
 
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
@@ -154,7 +154,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "a toggleable bisecting plate folds SET_OPEN and admits (§5 trigger b)");
         assertTrue(cap.edits, "the crossing carries the SET_OPEN");
         assertEquals(TOGGLE_WALK, cap.cost, 1e-4f, "flat walk + exactly ONE toggle");
@@ -167,7 +167,7 @@ class TrapdoorClearanceTest {
 
         // Kill-switch: flag OFF → no fold, the plate is a wall again.
         Capture off = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_OFF), TD_X - 1, 0, Z, off);
+        new Traverse().candidates(new MovementContext(grid, WALK_OFF).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, off);
         assertFalse(off.got, "doors.toggle OFF: trigger (b) never fires");
     }
 
@@ -178,7 +178,7 @@ class TrapdoorClearanceTest {
         NavGridView grid = plateHallwayWith(TD_X, 1, td(Blocks.OAK_TRAPDOOR, Direction.EAST, false, Half.TOP));
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertFalse(cap.got, "an along-axis facing opens ACROSS travel — trigger (b) refuses (§5)");
 
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
@@ -196,7 +196,7 @@ class TrapdoorClearanceTest {
         NavGridView grid = corridorWith(TD_X, 1, td(Blocks.IRON_TRAPDOOR, Direction.NORTH, false, Half.TOP));
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertFalse(cap.got, "a closed-TOP plate at chest height bisects the lower body cell — REFUSED");
 
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
@@ -210,7 +210,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "the toggleable chest-height plate folds SET_OPEN and admits (§5 trigger b)");
         assertEquals(TOGGLE_WALK, cap.cost, 1e-4f, "flat walk + exactly ONE toggle");
 
@@ -233,7 +233,7 @@ class TrapdoorClearanceTest {
         NavGridView grid = corridorWith(TD_X, 2, td(Blocks.IRON_TRAPDOOR, Direction.NORTH, false, Half.BOTTOM));
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertFalse(cap.got, "a closed-BOTTOM plate across the head space bisects the body — REFUSED");
 
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
@@ -247,7 +247,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "the toggleable head plate folds SET_OPEN and admits (§5 trigger b)");
         assertEquals(TOGGLE_WALK, cap.cost, 1e-4f, "flat walk + exactly ONE toggle");
 
@@ -269,7 +269,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "slab floor under a top-slab ceiling is ADMITTED (band 8 ≥ 5 — 2.0 ≥ 1.8 real gap)");
         assertFalse(cap.edits, "free admit — no break folded");
 
@@ -290,7 +290,7 @@ class TrapdoorClearanceTest {
                 Blocks.SMOOTH_STONE_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP));
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE), TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertFalse(cap.got, "a top slab over a full floor leaves 1.5 blocks — REFUSED (8 < 13)");
 
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
@@ -310,7 +310,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "an open panel parallel to travel is body-passable — the crossing is ADMITTED");
         assertFalse(cap.edits, "crossed FREE — no SET, no break");
         assertEquals(FLAT, cap.cost, 1e-4f, "no toggle cost on a parallel panel");
@@ -335,7 +335,7 @@ class TrapdoorClearanceTest {
         MovementContext mc = new MovementContext(grid, WALK_TOGGLE);
 
         Capture cap = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(mc, TD_X - 1, 0, Z, cap);
+        new Traverse().candidates(mc.resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, cap);
         assertTrue(cap.got, "crossing the panel's blocked face is offered — via the SET fold");
         assertTrue(cap.edits, "the crossing folds an edit (the trapdoor SET_CLOSED)");
         assertEquals(TOGGLE_WALK, cap.cost, 1e-4f,
@@ -362,7 +362,7 @@ class TrapdoorClearanceTest {
 
         // doors.toggle OFF: the fold vanishes and the panel is a wall (byte-identity kill-switch).
         Capture off = new Capture(TD_X, 0, Z);
-        new Traverse().candidates(new MovementContext(grid, WALK_OFF), TD_X - 1, 0, Z, off);
+        new Traverse().candidates(new MovementContext(grid, WALK_OFF).resolveNode(TD_X - 1, 0, Z), TD_X - 1, 0, Z, off);
         assertFalse(off.got, "flag OFF: no SET is offered — the blocked panel face is a wall to a walker");
     }
 

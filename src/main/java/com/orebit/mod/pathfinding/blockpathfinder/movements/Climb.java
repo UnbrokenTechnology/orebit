@@ -233,8 +233,8 @@ public final class Climb implements Movement {
 
         // The node's feet cell (x,y+1,z): climbable ⇒ the bot is ON the climb surface, and the two vertical
         // rules below apply. Read-once; UNBUILT reads as "not on a climb."
-        int pf = ctx.packedAt(x, y + 1, z);
-        long selfFeetD = pf == MovementContext.UNBUILT ? 0L : ctx.descriptorOf(x, y + 1, z, pf);
+        int pf = ctx.nodeFeetPacked(); // resident since the prologue (zero reads)
+        long selfFeetD = pf == MovementContext.UNBUILT ? 0L : ctx.nodeFeetDesc();
         boolean onClimb = pf != MovementContext.UNBUILT && ctx.isClimbable(selfFeetD);
         if (!onClimb && pf != MovementContext.UNBUILT && NavBlock.openTrapdoor(selfFeetD)) {
             // Trapdoor-climbable stance (DESIGN-trapdoor-ladder-climb.md §3): feet inside an OPEN trapdoor
@@ -242,23 +242,19 @@ public final class Climb implements Movement {
             // bot exactly as a rung would, so the vertical rules apply unchanged (climb-down re-enters the
             // ladder; the mouth's own top-out fires from here onto the rim). ONE extra floor-cell read,
             // taken only behind the almost-always-false openTrapdoor bit test.
-            int pfl = ctx.packedAt(x, y, z);
+            int pfl = ctx.nodeFloorPacked();
             onClimb = pfl != MovementContext.UNBUILT
-                    && ctx.trapdoorClimbable(selfFeetD, ctx.descriptorOf(x, y, z, pfl));
+                    && ctx.trapdoorClimbable(selfFeetD, ctx.nodeFloorDesc());
         }
 
-        // The node's own FLOOR cell (x,y,z), read once inside the climb branch below and reused by the HANG
-        // test after it; `selfFloorBuilt` records whether that read happened (and found the cell built).
-        long selfFloorD = 0L;
-        boolean selfFloorBuilt = false;
         if (onClimb) {
             // Climb up: the climb rule is a precondition on the cell the FEET ARE IN, never on the cell they
             // ENTER (owner ruling 2026-08-01, manual proof). While onClimbable, jump drives vy=+0.2 and keeps
             // driving it every tick the feet are still inside — so the bot rises out of the column's top cell
             // into whatever passable cell sits above it. Two distinct emissions, one node:
-            int p2 = ctx.packedAt(x, y + 2, z);
+            int p2 = ctx.nodeHeadPacked();
             if (p2 != MovementContext.UNBUILT) {
-                long d2 = ctx.descriptorOf(x, y + 2, z, p2);
+                long d2 = ctx.nodeHeadDesc();
                 if (ctx.isClimbable(d2) || ctx.trapdoorClimbable(d2, selfFeetD)) {
                     // (1) CONTINUE the surface — the new feet cell is climbable too (a rung, or an OPEN
                     // trapdoor MOUTH over this rung: DESIGN-trapdoor-ladder-climb.md §3 — the below cell of
@@ -355,11 +351,9 @@ public final class Climb implements Movement {
 
             // Climb down: the cell the feet descend into (x,y,z) continues the surface, OR is passable with
             // standable ground under it — the dismount-at-base step.
-            int p0 = ctx.packedAt(x, y, z);
+            int p0 = ctx.nodeFloorPacked();
             if (p0 != MovementContext.UNBUILT) {
-                long d0 = ctx.descriptorOf(x, y, z, p0);
-                selfFloorD = d0;
-                selfFloorBuilt = true;
+                long d0 = ctx.nodeFloorDesc();
                 if (ctx.isClimbable(d0)) {
                     out.accept(x, y - 1, z, CLIMB_DOWN_COST);
                 } else if (ctx.passable(d0)) {
@@ -372,9 +366,9 @@ public final class Climb implements Movement {
             }
         } else if (pf != MovementContext.UNBUILT && ctx.passable(selfFeetD)) {
             // Grounded-stance vertical edges (the feet cell is OPEN, not climbable): §3.3 + §3.5.
-            int p0 = ctx.packedAt(x, y, z);
+            int p0 = ctx.nodeFloorPacked();
             if (p0 != MovementContext.UNBUILT) {
-                long d0 = ctx.descriptorOf(x, y, z, p0);
+                long d0 = ctx.nodeFloorDesc();
                 if (ctx.parkourLandable(d0)) {
                     // §3.3 jump-grab: from real FULL-FACED footing, a grounded 0.42 jump lifts the feet
                     // across ONE air cell into a climbable at (y+2); feet cross +1.0 on rise tick 3 and
@@ -397,9 +391,9 @@ public final class Climb implements Movement {
                     // already-ruled-out move.) The passable-non-climb feet cell is load-bearing too: a
                     // grounded jump STARTED inside a climbable is truncated to the 0.2 climb by vanilla.
                     // (y+3) is jump clearance — a ceiling at y+4 still leaves the feet reaching ~+1.2.
-                    int p2 = ctx.packedAt(x, y + 2, z);
+                    int p2 = ctx.nodeHeadPacked();
                     if (p2 != MovementContext.UNBUILT
-                            && ctx.isClimbable(ctx.descriptorOf(x, y + 2, z, p2))) {
+                            && ctx.isClimbable(ctx.nodeHeadDesc())) {
                         int p3 = ctx.packedAt(x, y + 3, z);
                         if (p3 != MovementContext.UNBUILT
                                 && ctx.passableOrClimbable(ctx.descriptorOf(x, y + 3, z, p3))) {
@@ -480,10 +474,9 @@ public final class Climb implements Movement {
         // Resolved once per node, and only for climb nodes (the && short-circuits) — a vine's own cell is not
         // standable (empty shape) and neither is a ladder's plate (NARROW_TOP), so both read as hangs; a
         // SCAFFOLD deck does not, correctly, because standing on it a plain Traverse already walks off.
-        // Read-once: the climb branch above already resolved (x,y,z) when it was built; the descriptorAt
-        // fallback keeps the UNBUILT semantics (a live read / AIR where packedAt reported UNBUILT).
-        boolean hanging = onClimb
-                && !(selfFloorBuilt ? ctx.standable(selfFloorD) : ctx.standable(ctx.descriptorAt(x, y, z)));
+        // The node's resident floor descriptor (zero reads), which keeps the UNBUILT semantics itself (it
+        // IS descriptorAt's live-read / AIR answer where the packed slot reported UNBUILT).
+        boolean hanging = onClimb && !ctx.standable(ctx.nodeFloorDesc());
 
         // Grab (entry): step sideways into an adjacent climb column at feet level. The destination floor
         // (nx,y,nz) may be air — vanilla climbing holds the bot (the Swim non-solid-floor precedent) — so

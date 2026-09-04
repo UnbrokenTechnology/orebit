@@ -209,6 +209,16 @@ public final class MovementContext {
      * §7.1). Only the floor half is supplied: the FEET test below is a different cell and is still read
      * here, so this saves exactly the one duplicate resolve of {@code (x,y,z)} and nothing else.
      */
+    public boolean solidFooting(long floorDesc, long feetDesc) {
+        if (!parkourLandable(floorDesc)) return false;
+        return !NavBlock.isClimbable(feetDesc);
+    }
+
+    /**
+     * {@link #solidFooting(int, int, int)} with the FLOOR descriptor in hand but the FEET cell still read
+     * here (the pre-resident read-once form). Prefer {@link #solidFooting(long, long)} with the node's
+     * resident {@link #nodeFeetDesc()} — same two tests, zero reads.
+     */
     public boolean solidFooting(long d, int x, int y, int z) {
         // FLOOR: a real, FULL-FACED support. There are exactly two physical reasons a jump can't launch
         // (owner ruling 2026-08-01) — no solid ground under you, or a climbable occupying your FEET cell
@@ -329,6 +339,15 @@ public final class MovementContext {
                 || NavBlock.transitSlow(descriptorAt(x, y + 2, z)) == NavBlock.TRANSIT_HEAVY;
     }
 
+    /** {@link #noJumpFromBody(int, int, int)} with the floor flags AND both body descriptors resident
+     *  ({@link #nodeFloorFlags()} / {@link #nodeFeetDesc()} / {@link #nodeHeadDesc()}) — same prefilter,
+     *  same two tests, zero reads. */
+    public boolean noJumpFromBody(int flags, long feetDesc, long headDesc) {
+        if (!NavFlags.slowTransit(flags)) return false;
+        return NavBlock.transitSlow(feetDesc) == NavBlock.TRANSIT_HEAVY
+                || NavBlock.transitSlow(headDesc) == NavBlock.TRANSIT_HEAVY;
+    }
+
     /**
      * Whether the bot's TAKEOFF BODY space over floor {@code (x,y,z)} — the feet cell {@code (x,y+1,z)} and
      * head cell {@code (x,y+2,z)} — holds a {@link NavBlock#TRANSIT_LIGHT LIGHT through-slow} block (sweet
@@ -354,6 +373,14 @@ public final class MovementContext {
         if (!NavFlags.slowTransit(flags)) return false;
         return NavBlock.transitSlow(descriptorAt(x, y + 1, z)) == NavBlock.TRANSIT_LIGHT
                 || NavBlock.transitSlow(descriptorAt(x, y + 2, z)) == NavBlock.TRANSIT_LIGHT;
+    }
+
+    /** {@link #bodyTransitLight(int, int, int)} with the floor flags AND both body descriptors resident —
+     *  same prefilter, same two tests, zero reads. */
+    public boolean bodyTransitLight(int flags, long feetDesc, long headDesc) {
+        if (!NavFlags.slowTransit(flags)) return false;
+        return NavBlock.transitSlow(feetDesc) == NavBlock.TRANSIT_LIGHT
+                || NavBlock.transitSlow(headDesc) == NavBlock.TRANSIT_LIGHT;
     }
 
     /**
@@ -507,12 +534,23 @@ public final class MovementContext {
     private int currentMode = MODE_STANDING;
 
     /**
-     * The node currently being expanded (its FLOOR cell — feet {@code y+1}, head {@code y+2}), seeded per
-     * pop by {@link BlockPathfinder} via {@link #setNode} alongside {@link #setMode}. Consumed only by the
-     * lazy {@link #breakStanceMult() mining-stance} derivation, so a context that never sees {@code setNode}
-     * (grid-less tests, cold diagnostics) keeps the neutral stance below.
+     * The node currently being expanded (its FLOOR cell {@code (x,y,z)} — feet {@code y+1}, head {@code
+     * y+2}), held as its OWN three cells, resolved ONCE per pop by {@link #resolveNode} — the "takeoff
+     * facts" layer (DESIGN-move-finders.md §4.2): every movement's prologue used to re-resolve the FLOOR
+     * {@code (x,y,z)}, FEET {@code (x,y+1,z)} and HEAD {@code (x,y+2,z)} cells independently (46
+     * resolves per canonical pop, INVENTORY-per-move-cell-reads.md §3.1). Plain fields, PRIVATE-set:
+     * only the per-pop prologue ({@link #setNode} / {@link #resolveNode}) writes them, and the search
+     * runs that prologue AFTER the pop's {@link PathEdits} diff rebuild + overlay apply, so the values are
+     * exactly what {@link #packedAt} / {@link #flagsAt} / {@link #descriptorAt} would return for the
+     * same cell during that pop (edit layering and the UNBUILT semantics included — §4.5 trap 1: the
+     * descriptor slot falls back to {@code descriptorAt}'s live-read/AIR answer where the packed slot is
+     * {@link #UNBUILT}, never to a {@code descriptorOf} of an unbuilt slot). The lazy {@link
+     * #breakStanceMult() mining-stance} derivation reads the floor/head residents too, so a context that
+     * never sees {@link #setNode} (grid-less tests, cold diagnostics) keeps the neutral stance below.
      */
-    private int nodeX, nodeY, nodeZ;
+    private int nodeFloorPacked = UNBUILT, nodeFeetPacked = UNBUILT, nodeHeadPacked = UNBUILT;
+    private long nodeFloorDesc, nodeFeetDesc, nodeHeadDesc;
+    private int nodeFloorFlags;
     /**
      * Lazily-computed vanilla mining-stance multiplier for breaks folded from the current node (see
      * {@link #breakStanceMult()}). {@code stanceKnown} starts TRUE with the neutral 1× so un-seeded
@@ -601,15 +639,56 @@ public final class MovementContext {
     /**
      * Seed the node (FLOOR cell) about to be expanded — called once per popped node by
      * {@link BlockPathfinder} beside {@link #setMode}, AFTER the per-pop {@link PathEdits} rebuild (the
-     * stance reads are diff-aware). Invalidates the lazy {@link #breakStanceMult() mining-stance} so it is
-     * re-derived at most once per pop, and only on the (rare) pops that fold a break.
+     * resident reads are diff-aware). {@link #resolveNode Resolves} the node's own floor/feet/head cells
+     * into the residents every movement reads, and invalidates the lazy {@link #breakStanceMult()
+     * mining-stance} so it is re-derived (from those residents, zero reads) at most once per pop, and only
+     * on the (rare) pops that fold a break.
      */
     public void setNode(int x, int y, int z) {
-        nodeX = x;
-        nodeY = y;
-        nodeZ = z;
+        resolveNode(x, y, z);
         stanceKnown = false;
     }
+
+    /**
+     * Resolve the node's OWN three cells (FLOOR {@code (x,y,z)}, FEET {@code (x,y+1,z)}, HEAD {@code
+     * (x,y+2,z)}) into the resident {@link #nodeFloorDesc()}-family fields — ONCE per pop, before any
+     * movement runs (the search reaches it through {@link #setNode}; a direct {@code candidates} caller —
+     * tests, diagnostics — calls it itself, hence the fluent return). Three section resolves ({@link
+     * #packedAt} per cell); flags derive from the packed slot exactly as {@link #flagsAt} does ({@code 0}
+     * where unbuilt), and the descriptor is {@link #descriptorOf} on a BUILT slot (bit-identical to
+     * {@link #descriptorAt} there under both read paths — same navtype→descriptor table, same diff fold)
+     * or {@link #descriptorAt} itself where the slot is {@link #UNBUILT} (the live-read/AIR fallback).
+     * Must run AFTER the pop's diff rebuild / overlay apply / {@link #setLayered}: the residents are a
+     * snapshot of that read state, which nothing mutates until the next pop.
+     */
+    public MovementContext resolveNode(int x, int y, int z) {
+        int p = packedAt(x, y, z);
+        nodeFloorPacked = p;
+        nodeFloorFlags = p == UNBUILT ? 0 : flagsOf(p);
+        nodeFloorDesc = p == UNBUILT ? descriptorAt(x, y, z) : descriptorOf(x, y, z, p);
+        p = packedAt(x, y + 1, z);
+        nodeFeetPacked = p;
+        nodeFeetDesc = p == UNBUILT ? descriptorAt(x, y + 1, z) : descriptorOf(x, y + 1, z, p);
+        p = packedAt(x, y + 2, z);
+        nodeHeadPacked = p;
+        nodeHeadDesc = p == UNBUILT ? descriptorAt(x, y + 2, z) : descriptorOf(x, y + 2, z, p);
+        return this;
+    }
+
+    /** The current node's FLOOR cell {@code (x,y,z)} packed slot ({@link #UNBUILT} if unbuilt) — see {@link #resolveNode}. */
+    public int nodeFloorPacked() { return nodeFloorPacked; }
+    /** The current node's FLOOR cell descriptor, as {@link #descriptorAt} would return it — see {@link #resolveNode}. */
+    public long nodeFloorDesc() { return nodeFloorDesc; }
+    /** The current node's FLOOR cell {@link NavFlags} word, as {@link #flagsAt} would return it (0 unbuilt). */
+    public int nodeFloorFlags() { return nodeFloorFlags; }
+    /** The current node's FEET cell {@code (x,y+1,z)} packed slot ({@link #UNBUILT} if unbuilt). */
+    public int nodeFeetPacked() { return nodeFeetPacked; }
+    /** The current node's FEET cell descriptor, as {@link #descriptorAt} would return it. */
+    public long nodeFeetDesc() { return nodeFeetDesc; }
+    /** The current node's HEAD cell {@code (x,y+2,z)} packed slot ({@link #UNBUILT} if unbuilt). */
+    public int nodeHeadPacked() { return nodeHeadPacked; }
+    /** The current node's HEAD cell descriptor, as {@link #descriptorAt} would return it. */
+    public long nodeHeadDesc() { return nodeHeadDesc; }
 
     /** The blocked-edge ordinal of an intact open door in the current node's feet cell, or {@link #EDGE_NONE}. */
     public int currentDoorEdge() {
@@ -635,7 +714,17 @@ public final class MovementContext {
      * applied to the cell the bot's head occupies), A/B-benched with the §8 cleanup.
      */
     public void setCurrentDoorEdge(int x, int y, int z) {
-        long feet = descriptorAt(x, y + 1, z);
+        resolveNode(x, y, z);
+        setCurrentDoorEdge();
+    }
+
+    /**
+     * {@link #setCurrentDoorEdge(int, int, int)} from the RESIDENT feet/head descriptors ({@link
+     * #resolveNode} — the search's per-pop form, after {@link #setNode}): the same two derivations, zero
+     * grid reads.
+     */
+    public void setCurrentDoorEdge() {
+        long feet = nodeFeetDesc;
         // State-agnostic: ANY intact door in the feet cell registers its blocked edge (doorBlockedEdge already
         // encodes open/closed); an OPEN trapdoor registers its panel face (always a cardinal when open — a
         // closed trapdoor's UP/DOWN face never constrains a horizontal exit and no standing node carries one
@@ -649,7 +738,7 @@ public final class MovementContext {
         // HEAD cell (y+2): only an OPEN trapdoor panel registers (see currentHeadEdge — a door's upper half
         // is covered by the feet registration, and any other occupant is a §4 clearance matter). The
         // half/floor-top soundness gates run per candidate on the rare edge match, not here.
-        long head = descriptorAt(x, y + 2, z);
+        long head = nodeHeadDesc;
         currentHeadEdge = NavBlock.openTrapdoor(head) ? NavBlock.trapdoorBlockedFace(head) : EDGE_NONE;
     }
 
@@ -2175,8 +2264,9 @@ public final class MovementContext {
      */
     float breakStanceMult() {
         if (!stanceKnown) {
-            float m = standable(descriptorAt(nodeX, nodeY, nodeZ)) ? 1f : UNGROUNDED_MINING_MULT;
-            if (water(descriptorAt(nodeX, nodeY + 2, nodeZ))) {
+            // Zero reads: the node's floor/head descriptors are resident since setNode (resolveNode).
+            float m = standable(nodeFloorDesc) ? 1f : UNGROUNDED_MINING_MULT;
+            if (water(nodeHeadDesc)) {
                 m *= SUBMERGED_MINING_MULT;
             }
             stanceMult = m;

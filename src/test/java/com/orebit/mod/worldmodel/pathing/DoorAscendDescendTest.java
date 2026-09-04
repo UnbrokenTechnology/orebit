@@ -106,7 +106,7 @@ class DoorAscendDescendTest {
                 "fixture sanity: closed facing SOUTH blocks NORTH (⊥ the climb axis)");
 
         Capture cap = new Capture(DOOR_X, 1, DOOR_Z);
-        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 0, DOOR_Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got, "a walk-only bot Ascends through a non-blocking offset door — it is a free passage");
         assertTrue(!cap.edits, "no edit: a non-blocking door is walked past, never toggled or broken");
@@ -122,7 +122,7 @@ class DoorAscendDescendTest {
                 "fixture sanity: closed facing EAST blocks WEST (the climb entry edge)");
 
         Capture cap = new Capture(DOOR_X, 1, DOOR_Z);
-        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 0, DOOR_Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got && cap.edits, "the walk-only bot Ascends by OPENING the blocking offset door");
         assertEquals(TOGGLE_ASCEND, cap.cost, 1e-4f, "cost == Ascend + ONE door toggle (≈6), never a smash");
@@ -139,7 +139,7 @@ class DoorAscendDescendTest {
         assertEquals(1, mc.currentDoorEdge(), "fixture sanity: the feet door blocks EAST (the exit edge)");
 
         Capture cap = new Capture(DOOR_X, 1, DOOR_Z);
-        new Ascend().candidates(mc, DOOR_X - 1, 0, DOOR_Z, cap);
+        new Ascend().candidates(mc.resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got && cap.edits, "the bot Ascends OUT of the doorway by toggling the panel clear");
         assertEquals(TOGGLE_ASCEND, cap.cost, 1e-4f, "cost == Ascend + ONE exit toggle");
@@ -150,7 +150,7 @@ class DoorAscendDescendTest {
         // Regression control: an ordinary Ascend (raised floor, NO door) is still a free jump-up candidate.
         NavGridView grid = ascendDoorGrid(null, null, false, null); // null block ⇒ no door placed (plain step)
         Capture cap = new Capture(DOOR_X, 1, DOOR_Z);
-        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 0, DOOR_Z, cap);
+        new Ascend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 0, DOOR_Z), DOOR_X - 1, 0, DOOR_Z, cap);
 
         assertTrue(cap.got && !cap.edits, "a plain Ascend onto a clear step is still offered, edit-free");
         assertEquals(FREE_ASCEND, cap.cost, 1e-4f, "a no-door Ascend costs exactly a plain Ascend");
@@ -168,7 +168,7 @@ class DoorAscendDescendTest {
                 "fixture sanity: closed facing SOUTH blocks NORTH (⊥ the descent axis)");
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Descend().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 1, DOOR_Z, cap);
+        new Descend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 1, DOOR_Z), DOOR_X - 1, 1, DOOR_Z, cap);
 
         assertTrue(cap.got, "a walk-only bot Descends through a non-blocking offset door — a free passage");
         assertTrue(!cap.edits, "no edit: a non-blocking door is walked past, never toggled or broken");
@@ -183,7 +183,7 @@ class DoorAscendDescendTest {
                 "fixture sanity: closed facing EAST blocks WEST (the descent entry edge)");
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Descend().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 1, DOOR_Z, cap);
+        new Descend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 1, DOOR_Z), DOOR_X - 1, 1, DOOR_Z, cap);
 
         assertTrue(cap.got && cap.edits, "the walk-only bot Descends by OPENING the blocking offset door");
         assertEquals(TOGGLE_DESCEND, cap.cost, 1e-4f, "cost == Descend + ONE door toggle (≈6), never a smash");
@@ -199,7 +199,7 @@ class DoorAscendDescendTest {
         assertEquals(1, mc.currentDoorEdge(), "fixture sanity: the feet door blocks EAST (the exit edge)");
 
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Descend().candidates(mc, DOOR_X - 1, 1, DOOR_Z, cap);
+        new Descend().candidates(mc.resolveNode(DOOR_X - 1, 1, DOOR_Z), DOOR_X - 1, 1, DOOR_Z, cap);
 
         assertTrue(cap.got && cap.edits, "the bot Descends OUT of the doorway by toggling the panel clear");
         assertEquals(TOGGLE_DESCEND, cap.cost, 1e-4f, "cost == Descend + ONE exit toggle");
@@ -209,7 +209,7 @@ class DoorAscendDescendTest {
     void plainDescendWithNoDoorIsUnchanged() {
         NavGridView grid = descendDoorGrid(null, null, false, null); // no door — a plain step down
         Capture cap = new Capture(DOOR_X, 0, DOOR_Z);
-        new Descend().candidates(new MovementContext(grid, WALK_TOGGLE), DOOR_X - 1, 1, DOOR_Z, cap);
+        new Descend().candidates(new MovementContext(grid, WALK_TOGGLE).resolveNode(DOOR_X - 1, 1, DOOR_Z), DOOR_X - 1, 1, DOOR_Z, cap);
 
         assertTrue(cap.got && !cap.edits, "a plain Descend onto a clear step is still offered, edit-free");
         assertEquals(FREE_DESCEND, cap.cost, 1e-4f, "a no-door Descend costs exactly a plain Descend");

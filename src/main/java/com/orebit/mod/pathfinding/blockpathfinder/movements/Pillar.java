@@ -95,14 +95,15 @@ public final class Pillar implements Movement {
         // F resolved ONCE for every floor-cell predicate below (INVENTORY-per-move-cell-reads.md
         // §7.1). reducesJump / solidFooting / isSlow / isStair / floorSurface each used to resolve
         // this same cell independently; they now share one path-edit-aware read.
-        final long startFloorDesc = ctx.descriptorAt(x, y, z);
+        // Resident since the per-pop prologue (MovementContext.resolveNode) — zero reads for F / feet / head.
+        final long startFloorDesc = ctx.nodeFloorDesc();
         if (ctx.reducesJump(startFloorDesc)) return; // honey-block floor: the jump apex clears nothing — can't pillar off
-        if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
+        if (ctx.noJumpFromBody(ctx.nodeFloorFlags(), ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off velocity
 
         int ny = y + 1; // new floor = the bot's current feet cell
-        int packed = ctx.packedAt(x, ny, z);
+        int packed = ctx.nodeFeetPacked();
         if (packed == MovementContext.UNBUILT) return;
-        long floorDesc = ctx.descriptorOf(x, ny, z, packed);
+        long floorDesc = ctx.nodeFeetDesc();
         // Must be an open cell to place into; if it's already standable this isn't a pillar.
         if (!ctx.openForPlace(floorDesc)) return;
 

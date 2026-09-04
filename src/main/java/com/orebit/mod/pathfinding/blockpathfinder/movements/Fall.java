@@ -319,12 +319,12 @@ public final class Fall implements Movement {
         // damage measured FROM the hang (fallDistance restarts at the arrest). No walk-off base
         // (base = 0) and no step-off body (flags = 0 → bodyTransitCost's zero-read prefilter) — the body
         // cells ARE the hang column, already priced as transit.
-        int pSelf = ctx.packedAt(x, y + 1, z);
+        int pSelf = ctx.nodeFeetPacked(); // resident since the prologue (zero reads)
         if (pSelf != MovementContext.UNBUILT
-                && ctx.hangable(ctx.descriptorOf(x, y + 1, z, pSelf))) {
-            int pFloor = ctx.packedAt(x, y, z);
+                && ctx.hangable(ctx.nodeFeetDesc())) {
+            int pFloor = ctx.nodeFloorPacked();
             if (pFloor != MovementContext.UNBUILT) {
-                long dFloor = ctx.descriptorOf(x, y, z, pFloor);
+                long dFloor = ctx.nodeFloorDesc();
                 if (ctx.passable(dFloor) && !ctx.isClimbable(dFloor)) {
                     releaseDrop(ctx, out, x, y, z, safeFall, maxFall, hpCost);
                 }
