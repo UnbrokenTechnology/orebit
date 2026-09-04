@@ -426,6 +426,16 @@ public final class NavBlock {
     private static int navtypeCount = 0;
     // BlockState -> navtype index. Built once at init; consulted per palette entry (not per block).
     private static final Map<BlockState, Short> STATE_TO_NAVTYPE = new HashMap<>();
+    // Primitive descriptor -> navtype reverse table, the boxing-free twin of DESCRIPTOR_TO_NAVTYPE, for the
+    // per-pop edit-overlay apply (BlockPathfinder / EditOverlay): a path-edited cell's descriptor has to be
+    // turned back into a resident navtype on the hot path, and a HashMap<Long,..> get boxes its key. Open
+    // addressing over 8192 slots (navtypes are capped at 1024 by the grid's 10-bit field, so load stays
+    // <= 1/8); -1 marks an empty slot. Declared -- and filled -- BEFORE the table-building static init below,
+    // so intern() can register every descriptor from the very first one.
+    private static final int REV_MASK = 8191;
+    private static final long[] REV_KEYS = new long[REV_MASK + 1];
+    private static final short[] REV_VALS = new short[REV_MASK + 1];
+    static { java.util.Arrays.fill(REV_VALS, (short) -1); }
 
     /** A conservative "solid full cube" descriptor used when a block's geometry query throws. */
     private static final long SOLID_FALLBACK = withDerived(
@@ -479,7 +489,44 @@ public final class NavBlock {
         short navtype = (short) navtypeCount;
         descriptors[navtypeCount++] = descriptor;
         DESCRIPTOR_TO_NAVTYPE.put(descriptor, navtype);
+        revPut(descriptor, navtype);
         return navtype;
+    }
+
+    /** Murmur3 64-bit finalizer -> reverse-table slot (the same mixer the pathfinder's maps use). */
+    private static int revSlot(long d) {
+        d ^= d >>> 33;
+        d *= 0xff51afd7ed558ccdL;
+        d ^= d >>> 33;
+        d *= 0xc4ceb9fe1a85ec53L;
+        d ^= d >>> 33;
+        return (int) d & REV_MASK;
+    }
+
+    private static void revPut(long descriptor, short navtype) {
+        int s = revSlot(descriptor);
+        while (REV_VALS[s] != -1) {
+            if (REV_KEYS[s] == descriptor) { REV_VALS[s] = navtype; return; }
+            s = (s + 1) & REV_MASK;
+        }
+        REV_KEYS[s] = descriptor;
+        REV_VALS[s] = navtype;
+    }
+
+    /**
+     * The navtype index whose {@link #descriptor} is exactly {@code descriptor}, or {@code -1} if no such
+     * navtype was ever interned -- the boxing-free reverse of {@link #descriptor(short)}. Hot-path safe
+     * (one mixer + a short probe chain over a primitive table); used by the pathfinder's per-pop edit
+     * overlay to write a planned edit's geometry into a resident grid copy as a navtype.
+     */
+    public static short navtypeOf(long descriptor) {
+        int s = revSlot(descriptor);
+        for (;;) {
+            short v = REV_VALS[s];
+            if (v == -1) return -1;
+            if (REV_KEYS[s] == descriptor) return v;
+            s = (s + 1) & REV_MASK;
+        }
     }
 
     /** Compute the packed descriptor for one block state. */

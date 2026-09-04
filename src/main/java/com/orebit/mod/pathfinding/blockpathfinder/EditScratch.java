@@ -402,8 +402,11 @@ public final class EditScratch {
      * @return whether the break was folded ({@code false} = refused by the gravity gate)
      */
     private boolean addBreak(int x, int y, int z) {
-        if (!mayEdit(x, y, z)) return false;
-        byte kind = fluidVerdict(x, y, z);
+        // The cell's NavFlags word feeds BOTH the gravity gate (mayEdit's whole body) and the funnel's tier-0b
+        // early-out — one resolve, threaded, instead of two of the same cell.
+        int flags = ctx.flagsAt(x, y, z);
+        if (NavFlags.risksGravity(flags)) return false;
+        byte kind = fluidVerdict(x, y, z, flags);
         if (breakCount == breaks.length) {
             breaks = Arrays.copyOf(breaks, breaks.length * 2);
             breakKind = Arrays.copyOf(breakKind, breaks.length);
@@ -506,6 +509,22 @@ public final class EditScratch {
         // Tier 0b — the flag early-out at the BROKEN cell (cell-centred; committed state only).
         if (!NavFlags.hasFluidNeighbor(ctx.flagsAt(x, y, z))) return (byte) PathEdits.BROKEN;
 
+        return lateralFluidVerdict(x, y, z);
+    }
+
+    /** {@link #fluidVerdict(int, int, int)} with the broken cell's {@link NavFlags} word already read
+     *  (read-once form — {@link #addBreak} reads it for the gravity gate first); tier 0a's above-cell read is
+     *  deliberately still made here, through the scratch, and still before the flag test. */
+    private byte fluidVerdict(int x, int y, int z, int flags) {
+        long above = scratchDescriptorAt(x, y + 1, z);
+        if (NavBlock.isSwimmableWater(above)) return (byte) PathEdits.BROKEN_WATER;
+        if (NavBlock.isSwimmableLava(above)) return (byte) PathEdits.BROKEN_LAVA;
+        if (!NavFlags.hasFluidNeighbor(flags)) return (byte) PathEdits.BROKEN;
+        return lateralFluidVerdict(x, y, z);
+    }
+
+    /** Tiers 1–2 of {@link #fluidVerdict}: the lateral funnel, reached only past the tier-0 early-outs. */
+    private byte lateralFluidVerdict(int x, int y, int z) {
         // Tiers 1–2 — the lateral funnel, first fluid verdict in LAT (SIX-lateral) order wins.
         for (int i = 0; i < 4; i++) {
             int wx = x + LAT_DX[i], wz = z + LAT_DZ[i];
@@ -761,11 +780,25 @@ public final class EditScratch {
         if (!valid) return;
         long fd = ctx.descriptorAt(fx, fy, fz);
         if (ctx.standable(fd)) return;
+        requireFootingOn(fx, fy, fz, fd, ctx.flagsAt(fx, fy, fz), sx, sy, sz);
+    }
+
+    /**
+     * {@link #requireFootingOn(int, int, int, int, int, int)} with the FOOTING cell's descriptor {@code fd}
+     * and {@link NavFlags} word {@code fFlags} already in hand (read-once form — Ascend's build arm holds
+     * both from its {@code packedAt} of the destination). The footing's gravity gate is evaluated ONCE here
+     * on {@code fFlags}; the footing's own fold then goes through {@link #foldPlace}, which is the gated
+     * {@link #addPlace} minus a re-read of the very verdict just taken. The SUPPORT cell is still read and
+     * still gated through {@link #addPlace} — it is a different cell.
+     */
+    public void requireFootingOn(int fx, int fy, int fz, long fd, int fFlags, int sx, int sy, int sz) {
+        if (!valid) return;
+        if (ctx.standable(fd)) return;
         // The FOOTING cell is pre-checked (rather than left to addPlace's own gate) so that a refused
         // footing can never leave a stray SUPPORT folded on the two-placement arm below.
-        if (!mayEdit(fx, fy, fz)) { valid = false; return; }
+        if (NavFlags.risksGravity(fFlags)) { valid = false; return; }
         if (ctx.placeable(fx, fy, fz, fd)) { // footing already has a face — one placement
-            addPlace(fx, fy, fz);
+            foldPlace(fx, fy, fz);
             return;
         }
         // No face of the footing's own: place a support beneath it, then the footing rests on it. The
@@ -775,7 +808,7 @@ public final class EditScratch {
         // The SUPPORT cell carries its own gate through addPlace — closing the last ungated place in the
         // codebase (its flags were never read by any frame under the old floor-framed bit).
         if (ctx.openForPlace(fd) && ctx.placeable(sx, sy, sz, sd) && addPlace(sx, sy, sz)) {
-            addPlace(fx, fy, fz);
+            foldPlace(fx, fy, fz);
         } else {
             valid = false;
         }
@@ -790,10 +823,17 @@ public final class EditScratch {
      */
     private boolean addPlace(int x, int y, int z) {
         if (!mayEdit(x, y, z)) return false;
+        foldPlace(x, y, z);
+        return true;
+    }
+
+    /** The fold half of {@link #addPlace}, for a caller that has ALREADY evaluated {@link #mayEdit}'s verdict
+     *  at this exact cell in this same pop (the gate reads committed grid flags only, so it cannot change
+     *  between the two points) — never call without that verdict in hand. */
+    private void foldPlace(int x, int y, int z) {
         places = push(places, placeCount, x, y, z);
         placeCount++;
         extraCost += ctx.placeCost(x, y, z); // real ticks-to-place (+ inventory premium when consuming) — 1d
-        return true;
     }
 
     /**

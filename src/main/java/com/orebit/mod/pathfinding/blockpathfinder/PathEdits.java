@@ -131,22 +131,77 @@ public final class PathEdits {
     private int pMinX = Integer.MAX_VALUE, pMinY = Integer.MAX_VALUE, pMinZ = Integer.MAX_VALUE;
     private int pMaxX = Integer.MIN_VALUE, pMaxY = Integer.MIN_VALUE, pMaxZ = Integer.MIN_VALUE;
 
+    // ---- Deferred indexing (the per-pop rebuild is now O(cells) box arithmetic, not O(cells) hashing) ---
+    // With the edit overlay (EditOverlay / NavGridView.overlayWrite) serving the movements' reads, the hash
+    // table below is consulted by only two consumers per pop -- the cuboid view's edit shrink and the
+    // per-read fallback -- and on most pops by neither. So add()/addSnapshot() no longer hash: they append
+    // the step to a pending list and maintain the two bounding boxes (which headroomProves /
+    // editsDisjointFromColumn / the extractor read every pop), and the table + dense list are materialised
+    // by ensureIndexed() on the first kindAt / editAt / editCount of the pop -- replaying the pending steps
+    // in the SAME order with the SAME first-seen-wins fold, so an indexed diff is byte-identical to the
+    // eagerly-built one. Measured motivation: markIfAbsent was 12.8% of a FLOOD pop with ~18 cells/pop.
+    private StepEdits[] pendingSteps = new StepEdits[64];
+    private int pendingCount;
+    private EditSnapshot pendingSnapshot;
+    private int pendingCells;     // total cells across the pending steps (duplicates included); 0 == empty
+    private boolean indexed = true;
+    /** A/B switch: {@code true} defers the hash fold to the first consumer of the pop (the design above);
+     *  {@code false} folds eagerly in {@link #add}/{@link #addSnapshot} as before. Byte-identical either way. */
+    public static boolean LAZY_INDEX = true;
+
     /** Clear for a fresh node expansion (keeps the table's capacity for reuse). */
     public void reset() {
         if (size != 0) {
             Arrays.fill(kinds, (byte) NONE);
             size = 0;
+        }
+        if (pendingCells != 0) {
             minX = minY = minZ = Integer.MAX_VALUE;
             maxX = maxY = maxZ = Integer.MIN_VALUE;
             hasPlaces = false;
             pMinX = pMinY = pMinZ = Integer.MAX_VALUE;
             pMaxX = pMaxY = pMaxZ = Integer.MIN_VALUE;
+            pendingCount = 0;
+            pendingSnapshot = null;
+            pendingCells = 0;
         }
+        indexed = true;
     }
 
     /** True when no edits are recorded — the caller skips the diff lookup entirely (the common case). */
     public boolean isEmpty() {
-        return size == 0;
+        return pendingCells == 0;
+    }
+
+    /** Grow the all-edits box by one cell (what markIfAbsent's first claim did; idempotent on repeats). */
+    private void growBox(long pos) {
+        int cx = BlockPos.getX(pos), cy = BlockPos.getY(pos), cz = BlockPos.getZ(pos);
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+        if (cz < minZ) minZ = cz;
+        if (cz > maxZ) maxZ = cz;
+    }
+
+    /** Materialise the hash table + dense list from the pending steps (first-seen-wins, pending order). */
+    private void ensureIndexed() {
+        if (indexed) return;
+        for (int p = 0; p < pendingCount; p++) {
+            StepEdits se = pendingSteps[p];
+            for (int i = 0, n = se.placeCount(); i < n; i++) markIfAbsent(se.placeAt(i), (byte) PLACED);
+            for (int i = 0, n = se.breakCount(); i < n; i++) markIfAbsent(se.breakAt(i), se.breakKindAt(i));
+            for (int i = 0, n = se.doorSetCount(); i < n; i++)
+                markIfAbsent(se.doorSetAt(i), (byte) (se.doorSetOpenAt(i) ? SET_OPEN : SET_CLOSED));
+        }
+        EditSnapshot sn = pendingSnapshot;
+        if (sn != null) {
+            for (int i = 0, n = sn.placeCount(); i < n; i++) markIfAbsent(sn.placeAt(i), (byte) PLACED);
+            for (int i = 0, n = sn.breakCount(); i < n; i++) markIfAbsent(sn.breakAt(i), sn.breakKindAt(i));
+            for (int i = 0, n = sn.doorSetCount(); i < n; i++)
+                markIfAbsent(sn.doorSetAt(i), (byte) (sn.doorSetOpenAt(i) ? SET_OPEN : SET_CLOSED));
+        }
+        indexed = true;
     }
 
     /** Grow the PLACE-only box by one placed cell (called by the two place folds; packed BlockPos). */
@@ -186,24 +241,38 @@ public final class PathEdits {
     public int editMaxZ() { return maxZ; }
 
     /** Number of edited cells — the bound for {@link #editAt} iteration. */
-    public int editCount() { return size; }
+    public int editCount() { ensureIndexed(); return size; }
 
     /**
      * The {@code i}-th edited cell (packed {@code BlockPos.asLong}), in insertion order, {@code 0 <= i <
      * editCount()}. Every listed cell has a non-{@link #NONE} kind (the list is fed only when a cell is
      * first claimed), so an "is any edit inside this box" consumer needs no per-entry {@link #kindAt} call.
      */
-    public long editAt(int i) { return editList[i]; }
+    public long editAt(int i) { ensureIndexed(); return editList[i]; }
 
     /** Fold one edge's edits in (first-seen-wins; call while walking node → start). */
     public void add(StepEdits se) {
         if (se == null) return;
+        int np = se.placeCount(), nb = se.breakCount(), nd = se.doorSetCount();
+        int cells = np + nb + nd;
+        if (cells == 0) return; // a clutch-only edge folds no geometry (ClutchModel §Landing)
+        if (pendingCount == pendingSteps.length) pendingSteps = Arrays.copyOf(pendingSteps, pendingCount << 1);
+        pendingSteps[pendingCount++] = se;
+        pendingCells += cells;
+        if (!LAZY_INDEX) { foldStep(se); return; }
+        indexed = false;
+        for (int i = 0; i < np; i++) { long c = se.placeAt(i); growPlaceBox(c); growBox(c); }
+        for (int i = 0; i < nb; i++) growBox(se.breakAt(i));
+        for (int i = 0; i < nd; i++) growBox(se.doorSetAt(i));
+    }
+
+    /** The eager fold of one step (first-seen-wins; markIfAbsent grows the all-edits box itself). */
+    private void foldStep(StepEdits se) {
         for (int i = 0, n = se.placeCount(); i < n; i++) {
             growPlaceBox(se.placeAt(i));
             markIfAbsent(se.placeAt(i), (byte) PLACED);
         }
-        for (int i = 0, n = se.breakCount(); i < n; i++)
-            markIfAbsent(se.breakAt(i), se.breakKindAt(i)); // the fold verdict IS the stored kind (§6)
+        for (int i = 0, n = se.breakCount(); i < n; i++) markIfAbsent(se.breakAt(i), se.breakKindAt(i));
         for (int i = 0, n = se.doorSetCount(); i < n; i++)
             markIfAbsent(se.doorSetAt(i), (byte) (se.doorSetOpenAt(i) ? SET_OPEN : SET_CLOSED));
     }
@@ -217,14 +286,21 @@ public final class PathEdits {
      */
     public void addSnapshot(EditSnapshot s) {
         if (s == null) return;
-        for (int i = 0, n = s.placeCount(); i < n; i++) {
-            growPlaceBox(s.placeAt(i));
-            markIfAbsent(s.placeAt(i), (byte) PLACED);
+        int np = s.placeCount(), nb = s.breakCount(), nd = s.doorSetCount();
+        int cells = np + nb + nd;
+        if (cells == 0) return;
+        pendingSnapshot = s;
+        pendingCells += cells;
+        if (!LAZY_INDEX) {
+            for (int i = 0; i < np; i++) { growPlaceBox(s.placeAt(i)); markIfAbsent(s.placeAt(i), (byte) PLACED); }
+            for (int i = 0; i < nb; i++) markIfAbsent(s.breakAt(i), s.breakKindAt(i));
+            for (int i = 0; i < nd; i++) markIfAbsent(s.doorSetAt(i), (byte) (s.doorSetOpenAt(i) ? SET_OPEN : SET_CLOSED));
+            return;
         }
-        for (int i = 0, n = s.breakCount(); i < n; i++)
-            markIfAbsent(s.breakAt(i), s.breakKindAt(i)); // the fold verdict IS the stored kind (§6)
-        for (int i = 0, n = s.doorSetCount(); i < n; i++)
-            markIfAbsent(s.doorSetAt(i), (byte) (s.doorSetOpenAt(i) ? SET_OPEN : SET_CLOSED));
+        indexed = false;
+        for (int i = 0; i < np; i++) { long c = s.placeAt(i); growPlaceBox(c); growBox(c); }
+        for (int i = 0; i < nb; i++) growBox(s.breakAt(i));
+        for (int i = 0; i < nd; i++) growBox(s.doorSetAt(i));
     }
 
     /**
@@ -235,7 +311,7 @@ public final class PathEdits {
      * x,y,z))} for in-box cells, and to {@link #NONE} (the same answer) for out-of-box ones.
      */
     public int kindAt(int x, int y, int z) {
-        if (size == 0) return NONE;
+        if (pendingCells == 0) return NONE;
         if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) return NONE;
         return kindAt(BlockPos.asLong(x, y, z));
     }
@@ -253,7 +329,8 @@ public final class PathEdits {
 
     /** The planned edit kind at a packed-{@code BlockPos.asLong} cell, or {@link #NONE}. */
     public int kindAt(long pos) {
-        if (size == 0) return NONE;
+        if (pendingCells == 0) return NONE;
+        ensureIndexed();
         int slot = slotFor(pos);
         for (;;) {
             byte k = kinds[slot];

@@ -70,6 +70,8 @@ public final class NavGridView {
     // custom open-addressed maps elsewhere were built to avoid — docs/Optimizations/04_custom_hash_map.md).
     private long cacheChunkKey = Long.MIN_VALUE; // sentinel: nothing cached yet
     private NavSection[] cacheSections;          // sections for cacheChunkKey (null = that chunk isn't built)
+    private int cacheSlot = -1;                  // ccKeys/ccVals slot of the cached chunk (-1 = saturation fallback)
+    private short[][] cacheArrays;               // the cached chunk's per-section READ arrays (see ccArrays)
 
     // Behind the single slot: a per-search open-addressed long→sections cache, so a chunk key is boxed at
     // most ONCE per distinct chunk (its cold miss) and every later crossing back to it is a primitive array
@@ -82,6 +84,38 @@ public final class NavGridView {
     private static final NavSection[] CC_UNBUILT = new NavSection[0]; // negative-cache sentinel: chunk not built
     private final long[] ccKeys = new long[CC_CAP];
     private final NavSection[][] ccVals = new NavSection[CC_CAP][]; // null slot = cold (never looked up)
+    // Per cached chunk, the per-section READ array the fine reads index (slotAt): the section's live packed
+    // short[] (TraversalGrid.raw()) -- or, once the search has written an edit into that section, its
+    // private overlay copy. Built once per distinct chunk in lookupSlot's cold path (null entry = unbuilt
+    // section; null slot = unbuilt chunk), so a read is "chunk slot -> section array -> cell" with no
+    // NavSection/TraversalGrid indirection and NO overlay test at all: attaching an overlay swaps the array
+    // pointer, and clearOverlays swaps the live one back.
+    private final short[][][] ccArrays = new short[CC_CAP][][];
+
+    // ---- Per-search EDIT OVERLAY (the read side of the pathfinder's PathEdits diff) --------------------
+    // The block-A* prices each node against the world AS THE PATH WILL HAVE EDITED IT (placed pillar blocks,
+    // dug cells, toggled doors). Historically every fine read layered that diff itself -- a PathEdits.kindAt
+    // hash probe per descriptor read, ~290 per pop, on top of the section resolve. Instead the search now
+    // WRITES each pop's diff into private copies of the touched sections' packed arrays (overlayWrite) and
+    // undoes the writes before the next pop (the caller keeps the undo record from lastOverlayArray/
+    // lastOverlayIndex). The copy is installed as that section's READ array in ccArrays, so
+    // packedAt/flagsAt/descriptorAt are the same two dependent loads whether or not a section carries an
+    // overlay -- the overlay costs the read path nothing. Per-search and per-view: the live NavSection is
+    // never touched (planner-pool threads share it), the copies come from a per-thread pool, and
+    // clearOverlays() restores the live arrays and returns the copies at search end. Only the navtype bits
+    // are ever rewritten -- flags stay the live, unpatched ones, exactly as the per-read fold left them.
+    // The bulk seams (sectionRawAt, depthRawAt, runUpAt, floorGapAt, built, livePackedAt) deliberately keep
+    // reading the LIVE grid through cacheSections: their consumers (the cuboid extractor, the depth nibble)
+    // reconcile edits their own way, so layering here would change what they see.
+    private short[][][] ccOverlay;               // parallel to ccVals: which sections hold a copy; allocated on the first write
+    private short[] lastOverlayArr;              // the overlay array + index the last overlayWrite touched
+    private int lastOverlayIdx;
+    /** {@link #overlayWrite} result: the cell's chunk fell off the per-search chunk cache (saturation), so
+     *  no overlay can be attached -- the caller must fall back to per-read layering for this pop. */
+    public static final int OVERLAY_UNSUPPORTED = -2;
+    private static final int SECTION_CELLS = 4096;
+    private static final ThreadLocal<java.util.ArrayDeque<short[]>> OVERLAY_POOL =
+            ThreadLocal.withInitial(java.util.ArrayDeque::new);
 
     public NavGridView(ServerLevel level) {
         // Flush barrier (PERF-DESIGN-navgrid-edit-batching.md §4.4): every sync block search constructs
@@ -147,13 +181,32 @@ public final class NavGridView {
     }
 
     /**
+     * The whole packed slot at world cell {@code (x,y,z)} through this search's edit overlay -- the value
+     * every fine read ({@link #packedAt}, {@link #flagsAt}, {@link #descriptorAt}) is built on -- or
+     * {@link #UNBUILT}. One chunk-key compare, then two dependent loads ({@link #ccArrays} row -> section
+     * array -> cell). Whether the section's array is the live grid or this search's overlay copy is decided
+     * when the array pointer is installed, never here: there is no overlay field load and no overlay branch.
+     */
+    private int slotAt(int x, int y, int z) {
+        int sectionIndex = (y - minY) >> 4;
+        if (sectionIndex < 0) return UNBUILT;
+        long chunkKey = NavStore.key(x >> 4, z >> 4);
+        if (chunkKey != cacheChunkKey) refill(chunkKey);
+        short[][] arrs = cacheArrays;
+        if (arrs == null || sectionIndex >= arrs.length) return UNBUILT;
+        short[] a = arrs[sectionIndex];
+        if (a == null) return UNBUILT;
+        return a[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] & 0xFFFF;
+    }
+
+    /**
      * The precomputed {@link NavFlags} neighbour-property bitmask at world cell {@code (x,y,z)} (high 6
      * bits of the resident grid), or {@code 0} where that chunk's nav data isn't built — gate with
      * {@link #built} first if "unbuilt vs. genuinely flagless" matters.
      */
     public int flagsAt(int x, int y, int z) {
-        NavSection section = sectionAt(x, y, z);
-        return section == null ? 0 : section.getFlags(x & 15, y & 15, z & 15);
+        int p = slotAt(x, y, z);
+        return p == UNBUILT ? 0 : TraversalGrid.flagsOf(p);
     }
 
     /**
@@ -167,6 +220,16 @@ public final class NavGridView {
      * a probe past the loaded radius is reported as unbuilt rather than read live.
      */
     public int packedAt(int x, int y, int z) {
+        return slotAt(x, y, z);
+    }
+
+    /**
+     * The packed slot of world cell {@code (x,y,z)} from the LIVE grid, ignoring this search's edit overlay
+     * (or {@link #UNBUILT}) -- for the consumers that reconcile path edits themselves and must therefore see
+     * the same un-layered grid their bulk scans read: the cuboid extractor's seed navtype, and the overlay
+     * apply's own base read for a toggled openable.
+     */
+    public int livePackedAt(int x, int y, int z) {
         NavSection section = sectionAt(x, y, z);
         return section == null ? UNBUILT : section.getPacked(x & 15, y & 15, z & 15);
     }
@@ -181,9 +244,9 @@ public final class NavGridView {
      * returns real geometry.
      */
     public long descriptorAt(int x, int y, int z) {
-        NavSection section = sectionAt(x, y, z);
-        if (section != null) {
-            return NavBlock.descriptor((short) section.getNavtype(x & 15, y & 15, z & 15));
+        int p = slotAt(x, y, z);
+        if (p != UNBUILT) {
+            return NavBlock.descriptor((short) TraversalGrid.navtypeOf(p));
         }
         // Synthetic/bounded view (no live world — the HPA* leaf-cost mini-pathfind over a single section, or
         // a headless benchmark): there is no level to fall back to, so report AIR for any out-of-built probe.
@@ -263,45 +326,150 @@ public final class NavGridView {
         int sectionIndex = (y - minY) >> 4;
         if (sectionIndex < 0) return null;
         long chunkKey = NavStore.key(x >> 4, z >> 4);
-        NavSection[] sections;
-        if (chunkKey == cacheChunkKey) {
-            sections = cacheSections;
-        } else {
-            sections = lookupChunk(chunkKey);
-            cacheChunkKey = chunkKey;
-            cacheSections = sections;
-        }
+        if (chunkKey != cacheChunkKey) refill(chunkKey);
+        NavSection[] sections = cacheSections;
         if (sections == null || sectionIndex >= sections.length) return null;
         return sections[sectionIndex];
     }
 
+    /** Point the single-slot cache at {@code chunkKey}: sections, cache slot and that chunk's read arrays. */
+    private void refill(long chunkKey) {
+        int slot = lookupSlot(chunkKey);
+        cacheChunkKey = chunkKey;
+        cacheSlot = slot;
+        if (slot >= 0) {
+            NavSection[] v = ccVals[slot];
+            cacheSections = v == CC_UNBUILT ? null : v;
+            cacheArrays = ccArrays[slot];
+        } else {
+            // Cache saturated: direct lookup, and no read-array row (nor overlay) can be attached -- the fine
+            // reads fall back to the live NavSection indirection below.
+            NavSection[] v = chunks == null ? null : chunks.get(chunkKey);
+            cacheSections = v;
+            cacheArrays = v == null ? null : liveArrays(v);
+        }
+    }
+
+    /** The per-section live read arrays of {@code sections} ({@code null} where a section is unbuilt). */
+    private static short[][] liveArrays(NavSection[] sections) {
+        short[][] arrs = new short[sections.length][];
+        for (int i = 0; i < sections.length; i++) {
+            NavSection s = sections[i];
+            arrs[i] = s == null ? null : s.getTraversalGrid().raw();
+        }
+        return arrs;
+    }
+
     /**
-     * Resolve a chunk's sections through the per-search cache: a primitive-keyed open-addressed lookup that
-     * boxes the long key (one {@code chunks.get}) only on a chunk's first touch, then serves every later
-     * crossing back to it from {@link #ccKeys}/{@link #ccVals} with no allocation. {@code null} is a real
-     * cached value (chunk unbuilt), distinguished from an empty slot by the {@link #CC_UNBUILT} sentinel.
+     * Resolve a chunk's sections through the per-search cache and return its SLOT: a primitive-keyed
+     * open-addressed lookup that boxes the long key (one {@code chunks.get}) only on a chunk's first touch,
+     * then serves every later crossing back to it from {@link #ccKeys}/{@link #ccVals} with no allocation.
+     * {@code null} is a real cached value (chunk unbuilt), distinguished from an empty slot by the
+     * {@link #CC_UNBUILT} sentinel. Returns {@code -1} when the cache is saturated (the caller then degrades
+     * to a direct, boxing store lookup and can attach no overlay).
      */
-    private NavSection[] lookupChunk(long key) {
+    private int lookupSlot(long key) {
         int slot = chunkSlot(key);
         // Bound the probe to the cache capacity. Normally a slot is found long before this (the cache is sized
-        // well above the distinct-chunk count of a single bounded search). But a saturated cache — a single
+        // well above the distinct-chunk count of a single bounded search). But a saturated cache -- a single
         // unbounded search touching > CC_CAP distinct chunks (a very long open-ground walk), or a view reused
-        // across many searches — would otherwise loop forever here: every slot is full and the key isn't
+        // across many searches -- would otherwise loop forever here: every slot is full and the key isn't
         // present. On saturation, fall back to a direct (boxing) store lookup: slow-but-correct, never a hang.
         // (Production builds a fresh view per pathfind and the HPA* corridor bound keeps a windowed search to a
         // handful of chunks, so this fallback should not fire on the live path.)
         for (int probes = 0; probes < CC_CAP; probes++) {
             NavSection[] v = ccVals[slot];
-            if (v == null) { // cold slot — box once, resolve from the store, and cache (even a null result)
+            if (v == null) { // cold slot: box once, resolve from the store, and cache (even a null result)
                 NavSection[] sections = chunks == null ? null : chunks.get(key);
                 ccKeys[slot] = key;
                 ccVals[slot] = sections == null ? CC_UNBUILT : sections;
-                return sections;
+                // The read-array row, built once per distinct chunk per search (~sections.length refs).
+                ccArrays[slot] = sections == null ? null : liveArrays(sections);
+                return slot;
             }
-            if (ccKeys[slot] == key) return v == CC_UNBUILT ? null : v;
+            if (ccKeys[slot] == key) return slot;
             slot = (slot + 1) & CC_MASK;
         }
-        return chunks == null ? null : chunks.get(key); // cache saturated — degrade to a direct lookup
+        return -1;
+    }
+
+    // ---- Edit overlay writes (the pathfinder's per-pop apply / undo) -------------------------------------
+
+    /**
+     * Write {@code navtype} into this search's overlay copy of the section covering {@code (x,y,z)},
+     * creating the copy (from the live packed array) on the section's first edit. Only the navtype bits
+     * change; the slot's flag bits are kept. Returns the slot's PREVIOUS packed value ({@code 0..65535}) --
+     * the caller's undo record, restored by writing it back through {@link #lastOverlayArray}/{@link
+     * #lastOverlayIndex} -- or {@link #UNBUILT} if the cell has no built section (nothing to overlay) or
+     * {@link #OVERLAY_UNSUPPORTED} if its chunk fell off the per-search cache. A negative result means the
+     * caller must serve this pop's reads through per-read layering instead.
+     */
+    public int overlayWrite(int x, int y, int z, int navtype) {
+        int sectionIndex = (y - minY) >> 4;
+        if (sectionIndex < 0) return UNBUILT;
+        long chunkKey = NavStore.key(x >> 4, z >> 4);
+        if (chunkKey != cacheChunkKey) refill(chunkKey);
+        NavSection[] sections = cacheSections;
+        if (sections == null || sectionIndex >= sections.length || sections[sectionIndex] == null) return UNBUILT;
+        int slot = cacheSlot;
+        if (slot < 0) return OVERLAY_UNSUPPORTED;
+        if (ccOverlay == null) ccOverlay = new short[CC_CAP][][];
+        short[][] overlays = ccOverlay[slot];
+        if (overlays == null) {
+            overlays = new short[sections.length][];
+            ccOverlay[slot] = overlays;
+        }
+        short[] o = overlays[sectionIndex];
+        if (o == null) {
+            java.util.ArrayDeque<short[]> pool = OVERLAY_POOL.get();
+            o = pool.isEmpty() ? new short[SECTION_CELLS] : pool.pop();
+            System.arraycopy(sections[sectionIndex].getTraversalGrid().raw(), 0, o, 0, SECTION_CELLS);
+            overlays[sectionIndex] = o;
+            ccArrays[slot][sectionIndex] = o; // install as the section's READ array (cacheArrays IS this row)
+        }
+        int idx = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+        int prev = o[idx] & 0xFFFF;
+        o[idx] = (short) ((prev & ~TraversalGrid.NAVTYPE_MASK) | (navtype & TraversalGrid.NAVTYPE_MASK));
+        lastOverlayArr = o;
+        lastOverlayIdx = idx;
+        return prev;
+    }
+
+    /** The overlay array the last {@link #overlayWrite} wrote into (valid only after a non-negative result). */
+    public short[] lastOverlayArray() {
+        return lastOverlayArr;
+    }
+
+    /** The index within {@link #lastOverlayArray} the last {@link #overlayWrite} wrote. */
+    public int lastOverlayIndex() {
+        return lastOverlayIdx;
+    }
+
+    /**
+     * Drop every overlay this view holds, returning the section copies to the per-thread pool. The search
+     * calls it at start (a reused view must not carry a previous search's overlays) and at end. The caller
+     * must have undone its pending writes first -- after this the overlay arrays may be handed to another
+     * search on this thread.
+     */
+    public void clearOverlays() {
+        short[][][] all = ccOverlay;
+        if (all == null) return;
+        java.util.ArrayDeque<short[]> pool = OVERLAY_POOL.get();
+        for (int i = 0; i < all.length; i++) {
+            short[][] overlays = all[i];
+            if (overlays == null) continue;
+            NavSection[] sections = ccVals[i];
+            short[][] arrs = ccArrays[i];
+            for (int j = 0; j < overlays.length; j++) {
+                if (overlays[j] != null) {
+                    arrs[j] = sections[j].getTraversalGrid().raw(); // the live array is the read array again
+                    pool.push(overlays[j]);
+                    overlays[j] = null;
+                }
+            }
+            all[i] = null;
+        }
+        lastOverlayArr = null;
     }
 
     /** Murmur3 64-bit finalizer → cache slot; spreads the structured chunk keys so probe chains stay short. */

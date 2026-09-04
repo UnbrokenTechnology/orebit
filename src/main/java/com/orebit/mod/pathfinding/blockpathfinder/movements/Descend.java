@@ -103,7 +103,7 @@ public final class Descend implements Movement {
                 if (ctx.trapdoorSetFloors(dstDesc)) {
                     floorDesc = e.requireFloorOrToggle(nx, dy, nz);
                 } else {
-                    e.requireFloor(nx, dy, nz);
+                    e.requireFloor(nx, dy, nz, dstDesc); // read-once: dstDesc IS this cell's descriptor
                 }
             }
             // The step-off transit (nx, y..y+2, nz) is the dest floor's body column; clear it through the

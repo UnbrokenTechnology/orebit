@@ -70,18 +70,20 @@ public final class DiagonalAscend implements Movement {
         // Hoisted takeoff gates — Ascend's set verbatim (a diagonal jump-up launches the same jump).
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // jump-up — only while upright
         if (ctx.caps().jumpHeight() < 1) return;
-        if (ctx.reducesJump(x, y, z)) return;    // honey-block floor: the jump apex clears nothing
-        if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off
-        if (!ctx.solidFooting(x, y, z)) return;  // R1: no jump launches from climbable stances
+        // F resolved ONCE (descriptor + flags) for every floor-cell gate below — reducesJump /
+        // solidFooting / noJumpFromBody / the headroom proof / topY each used to resolve it independently.
+        final long startDesc = ctx.descriptorAt(x, y, z);
+        if (ctx.reducesJump(startDesc)) return;    // honey-block floor: the jump apex clears nothing
+        final int srcFlags = ctx.flagsAt(x, y, z);
+        if (ctx.noJumpFromBody(srcFlags, x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off
+        if (!ctx.solidFooting(startDesc, x, y, z)) return;  // R1: no jump launches from climbable stances
         // Takeoff head-clearance (y+3) as a REFUSAL, not Ascend's requireAir fold (O2): proven by the
         // source HEADROOM_JUMP bit, else read directly — clearance-only, unpriced (Ascend's convention).
-        final int srcFlags = ctx.flagsAt(x, y, z);
         if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)
                 && !ctx.passable(x, y + 3, z)) {
             return;
         }
         final int uy = y + 1;
-        final long startDesc = ctx.descriptorAt(x, y, z);
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
 
         for (int[] d : DIAGONALS) {

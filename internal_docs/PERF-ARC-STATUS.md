@@ -676,3 +676,30 @@ profiles); the `nibblePrefilter` @Param drives both together, and a 4-way split 
   conservative, loses routes, and would not remove the down-scan anyway (the landing still has to be
   located to emit a node).
 - Autotest config pins `pathing.async=false` and `pathing.syncSearchBudgetNodes=40000`.
+
+## 13. 2026-09-04 — the edit overlay, deferred diff index, free wins: SHIPPED
+
+Core commit `perf(pathfinder): edit overlay + deferred diff index + nine read-once conversions`. Full design,
+mechanism and the four-arm table: `DESIGN-edit-overlay.md` (§3 mechanism, §5.4 results, §6 free wins).
+Each pop writes its `PathEdits` diff into per-search overlay copies of the touched section arrays
+(`NavGridView.overlayWrite`), so movement reads are raw array reads with no per-read `kindAt` probe;
+`PathEdits` indexes lazily; nine intra-movement read-once conversions ride along. Expansions byte-identical
+in every arm; JUnit 1187/0/0.
+
+D (everything) vs the pre-arc baseline, µs/op means, one arm per JVM, 2 runs each:
+
+| FLOOD | TOWER | BRIDGE | SPIRAL | QUARRY | CLIFFS | OPEN | SHORT | MULTI |
+|---|---|---|---|---|---|---|---|---|
+| −17.9% | −7.4% | −16.5% | −30.6% | −34.6% | −14.5% | −12.7% | −14.5% | −15.9% |
+
+Decomposed: the branch-free read path alone −7…−10% on plain terrain (two dependent loads instead of four);
+overlay + deferred index −8% FLOOD / −16% SPIRAL / −24% QUARRY with no plain-terrain regression; free wins
+−2…−5% everywhere.
+
+Two measurement rules this arc established (both now in CLAUDE.md's JMH paragraph):
+
+1. **JFR needs `-XX:+DebugNonSafepoints`** — without it, self time is booked to the wrong inlined method
+   (the §2.2 misattribution in `DESIGN-edit-overlay.md`). `-Pprof` now sets it.
+2. **A/B arms run ONE PER JVM.** Flipping a flag inside one `forks=0` JVM pollutes the JIT profile and
+   produced a +10…+40% second-arm penalty that looked exactly like a regression. Bench arms are
+   `-Poverlay=true|false` / `-Plazy=true|false`, one value per invocation, alternated (A B C C B A).

@@ -90,7 +90,9 @@ public final class Ascend implements Movement {
         // this same cell independently; they now share one path-edit-aware read.
         final long startDesc = ctx.descriptorAt(x, y, z);
         if (ctx.reducesJump(startDesc)) return; // honey-block floor: the jump apex clears nothing — can't take off
-        if (ctx.noJumpFromBody(x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
+        // F's NavFlags word, read ONCE: the cobweb prefilter here and the JUMP headroom proof below.
+        int srcFlags = ctx.flagsAt(x, y, z);
+        if (ctx.noJumpFromBody(srcFlags, x, y, z)) return; // cobweb body cell: the stuck multiplier kills take-off velocity
         // R1 (NOTES-movement-physics.md §4: "no jump launches from climbable stances — solidFooting floors
         // only"). An Ascend is jump-based, and a jump is physically impossible with the feet INSIDE a
         // climbable: vanilla truncates a grounded jump whose feet start in one back to the 0.2 climb branch,
@@ -117,7 +119,6 @@ public final class Ascend implements Movement {
 
         // Source facts are the same for all four directions — read once. The bot stands on (x,y,z) so its
         // feet/head are clear; HEADROOM == JUMP iff the takeoff head-clearance (y+3) is also clear.
-        int srcFlags = ctx.flagsAt(x, y, z);
         boolean srcClear = ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP);
         // The START surface height (sixteenths) — a partial start (slab, top 8) eats into the jump
         // budget: every rise below is measured from THIS surface (MovementContext.rise). Read the start
@@ -213,7 +214,8 @@ public final class Ascend implements Movement {
                 // or 2 places; invalid if the bot can't place, or if placing at the footing or the support
                 // would drop a gravity block (the fold-sited RISKS_GRAVITY gate — now covering the SUPPORT
                 // cell too, which no frame ever read before).
-                e.requireFootingOn(nx, uy, nz, nx, y, nz);
+                // Read-once: the footing IS the dest cell, whose descriptor + flags are already in hand.
+                e.requireFootingOn(nx, uy, nz, dstDesc, dstFlags, nx, y, nz);
             }
             // The takeoff head-clearance (source y+3) and the landing body (feet+head) must be clear; cells
             // the HEADROOM bit can't prove are read and — when allowed — folded into a break-set (dig up). The

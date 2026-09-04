@@ -256,6 +256,14 @@ public final class BlockPathfinder {
      */
     public static boolean MACRO_MOVES = true;
 
+    /**
+     * A/B switch for the per-search EDIT OVERLAY ({@link EditOverlay}): {@code true} writes each pop's
+     * {@link PathEdits} diff into the grid view's overlay copies so movement reads are raw grid reads;
+     * {@code false} is the historical per-read {@code kindAt} fold, byte-identical in every search result.
+     * Bench-only knob (the {@code PathfinderBenchmark} {@code editOverlay} param); leave {@code true}.
+     */
+    public static boolean EDIT_OVERLAY = true;
+
     // NOTE (E1/E2, 2026-07): a per-pop edit-bbox relevance gate was implemented, measured, and DELETED
     // per protocol (design doc deleted post-refutation; rationale in docs/Optimizations/08_measure_everything.md):
     // a counter probe put the envelope-disjoint pop
@@ -816,6 +824,11 @@ public final class BlockPathfinder {
         nodes.reset();
         final EditPool editPool = EDIT_POOL.get();
         editPool.reset();
+        // Per-search edit overlay (see EditOverlay / NavGridView.overlayWrite): each pop writes its diff INTO
+        // overlay copies of the touched sections so the movements' reads are raw array reads; begin() also
+        // drops any overlays a reused view may still carry.
+        final EditOverlay overlay = OVERLAY.get();
+        overlay.begin(grid);
         final float hWeight = caps.greedyWeight() >= 1.0f ? caps.greedyWeight() : BotCaps.DEFAULT_GREEDY_WEIGHT;
         Relaxer relaxer = new Relaxer(nodes, editPool, sx, sy, sz, gx, gy, gz, confineBound, forced, hWeight,
                 regionField);
@@ -841,6 +854,7 @@ public final class BlockPathfinder {
         int bestRow = startRow;     // row of the closest-approach node — the partial-path target on budget exhaustion
         boolean budgetHit = false;
 
+        try {
         while (nodes.heapSize > 0) {
             int current = nodes.pop();
 
@@ -877,9 +891,14 @@ public final class BlockPathfinder {
             // search has produced any edit, so plain follows pay nothing.
             PathEdits pathEdits = ctx.pathEdits();
             pathEdits.reset();
+            overlay.restore(); // undo the previous pop's overlay writes (reverse order) before this pop's
             if (relaxer.anyEdits) {
                 for (int n = current; n != -1; n = nodes.parent[n]) {
-                    pathEdits.add(nodes.edits[n]);
+                    StepEdits e = nodes.edits[n];
+                    if (e != null) {
+                        pathEdits.add(e);
+                        overlay.pushRow(e); // collected current->root; applied root->current (last-wins == first-seen-wins)
+                    }
                 }
             }
             // Splice baseline seed (DESIGN-background-pathfinding.md §7): appended AFTER the chain walk so
@@ -887,6 +906,9 @@ public final class BlockPathfinder {
             // baseline before it has produced any edit of its own. Null (every non-spliced search) = one
             // perfectly-predicted compare per pop.
             if (baseline != null) pathEdits.addSnapshot(baseline);
+            // Write the diff into the grid view's overlay so every read below is a raw grid read; the per-read
+            // layered fold (MovementContext.layered) is the fallback for a diff the overlay cannot represent.
+            ctx.setLayered(!pathEdits.isEmpty() && (!EDIT_OVERLAY || !overlay.apply(grid, baseline)));
 
             relaxer.current = current;
             relaxer.currentG = nodes.g[current];
@@ -911,6 +933,13 @@ public final class BlockPathfinder {
                 tier1.get(mi).candidates(ctx, cx, cy, cz, relaxer);
             }
             if (ReadCensus.ENABLED) ReadCensus.endPop();
+        }
+        } finally {
+            // Undo the last pop's writes and hand the section copies back; the post-search diagnostic reads
+            // (explainFailure re-runs the best node's candidates) keep seeing the last diff through the
+            // per-read fold, exactly as before the overlay existed.
+            overlay.end(grid);
+            ctx.setLayered(true);
         }
 
         // Defensive close + the per-search tally. Today every opened pop is closed by the loop's own endPop
@@ -1017,6 +1046,9 @@ public final class BlockPathfinder {
      * cell against the open set, tagging the edge with the movement currently expanding so the plan can
      * carry the chosen move per step.
      */
+    /** Per-thread edit overlay scratch (undo record + chain stack) -- see {@link EditOverlay}. */
+    private static final ThreadLocal<EditOverlay> OVERLAY = ThreadLocal.withInitial(EditOverlay::new);
+
     private static final class Relaxer implements CandidateSink {
         private final Nodes nodes;
         private final EditPool editPool; // per-search arena for accepted edges' StepEdits (no per-edge alloc)

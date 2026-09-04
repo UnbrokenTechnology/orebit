@@ -46,6 +46,11 @@ public class BenchmarkRunnerTest {
         // ways (true,false and false,true) to cancel JIT-profile drift -- the standing bench-order rule.
         String nibble = System.getProperty("nibble");
         if (nibble != null && !nibble.isBlank()) opt.param("nibblePrefilter", nibble.split(","));
+        // -Poverlay=true,false pins the edit-overlay A/B arm (same order rule).
+        String overlay = System.getProperty("overlay");
+        if (overlay != null && !overlay.isBlank()) opt.param("editOverlay", overlay.split(","));
+        String lazy = System.getProperty("lazy");
+        if (lazy != null && !lazy.isBlank()) opt.param("lazyIndex", lazy.split(","));
 
         // -Pprof=gc,stack → attach JMH's built-in profilers. GCProfiler reports the
         // allocation rate (the direct read on whether StepEdits churn is gone); the

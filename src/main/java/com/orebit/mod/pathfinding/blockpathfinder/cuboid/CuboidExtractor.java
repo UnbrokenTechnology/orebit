@@ -94,7 +94,11 @@ public final class CuboidExtractor {
             out.invalidate();
             return;
         }
-        int startPacked = grid.packedAt(sx, sy, sz);
+        // LIVE slot, not the overlay-layered packedAt: the extractor's bulk scans read the raw section arrays
+        // (sectionRawAt), which never carry path edits, and applyEditShrink reconciles the edits afterwards --
+        // so the seed navtype must come from the same un-layered grid or an edited start cell would grow a
+        // cuboid of the WRONG material (a pillar top would seed cobblestone against an air bulk scan).
+        int startPacked = grid.livePackedAt(sx, sy, sz);
         if (startPacked == NavGridView.UNBUILT) {
             out.invalidate();
             return;

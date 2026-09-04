@@ -262,6 +262,16 @@ public final class MovementContext {
     }
 
     /**
+     * {@link #canJumpFrom(int, int, int)} with BOTH cells already in hand (read-once form, §7.1): {@code
+     * feetDesc} is the FEET cell {@code (x,y+1,z)} and {@code floorDesc} the FLOOR cell {@code (x,y,z)},
+     * each read the same path-edit-aware way {@code descriptorAt} would. Same two tests, zero grid reads.
+     */
+    public boolean canJumpFrom(long feetDesc, long floorDesc) {
+        if (NavBlock.isClimbable(feetDesc)) return false;
+        return !(NavBlock.isClimbable(floorDesc) && !NavBlock.isStandable(floorDesc));
+    }
+
+    /**
      * Whether the TAKEOFF FLOOR cell {@code (x,y,z)} — the standable cell a jump move launches FROM, the
      * same cell {@link #floorSurface} reads — is a {@link NavBlock#reducesJump REDUCED-JUMP} floor (honey
      * block, jump factor 0.5): the jump apex there (~0.384 blocks) clears nothing, so every jump-takeoff
@@ -308,7 +318,13 @@ public final class MovementContext {
      * reducesJump}.
      */
     public boolean noJumpFromBody(int x, int y, int z) {
-        if (!NavFlags.slowTransit(flagsAt(x, y, z))) return false;
+        return noJumpFromBody(flagsAt(x, y, z), x, y, z);
+    }
+
+    /** {@link #noJumpFromBody(int, int, int)} with the floor cell's {@link NavFlags} word {@code flags}
+     *  already read (read-once form, §7.1) — the two body descriptors are still read on the rare prefilter hit. */
+    public boolean noJumpFromBody(int flags, int x, int y, int z) {
+        if (!NavFlags.slowTransit(flags)) return false;
         return NavBlock.transitSlow(descriptorAt(x, y + 1, z)) == NavBlock.TRANSIT_HEAVY
                 || NavBlock.transitSlow(descriptorAt(x, y + 2, z)) == NavBlock.TRANSIT_HEAVY;
     }
@@ -329,7 +345,13 @@ public final class MovementContext {
      * refused the HEAVY (cobweb) case before any jump move consults this, so a set prefilter here is LIGHT.
      */
     public boolean bodyTransitLight(int x, int y, int z) {
-        if (!NavFlags.slowTransit(flagsAt(x, y, z))) return false;
+        return bodyTransitLight(flagsAt(x, y, z), x, y, z);
+    }
+
+    /** {@link #bodyTransitLight(int, int, int)} with the floor cell's {@link NavFlags} word {@code flags}
+     *  already read (read-once form, §7.1) — same prefilter, same rare body reads, one resolve fewer. */
+    public boolean bodyTransitLight(int flags, int x, int y, int z) {
+        if (!NavFlags.slowTransit(flags)) return false;
         return NavBlock.transitSlow(descriptorAt(x, y + 1, z)) == NavBlock.TRANSIT_LIGHT
                 || NavBlock.transitSlow(descriptorAt(x, y + 2, z)) == NavBlock.TRANSIT_LIGHT;
     }
@@ -1017,6 +1039,31 @@ public final class MovementContext {
         this.inventory = inventory;
     }
 
+    // ---- Edit-overlay mode switch ----------------------------------------------------------------------
+    // The per-pop PathEdits diff reaches a movement's reads one of two ways. NORMAL (layered == false): the
+    // search has written the diff INTO the grid view's per-search overlay copies of the touched sections
+    // (EditOverlay), so descriptorAt/descriptorOf are raw grid reads that already show the planned
+    // cobblestone/air/water/lava/toggled-openable -- no per-read PathEdits.kindAt probe at all (that probe
+    // was 37-41% of an edit-heavy search's CPU, purely by call count: ~290 probes per pop, 86-99% of them
+    // bounding-box rejects). LAYERED (layered == true): the historical per-read kindAt fold, kept for the
+    // pops whose diff the overlay cannot represent (an edit on an unbuilt section, a toggled-openable
+    // descriptor with no interned navtype, a saturated chunk cache) and for post-search diagnostic reads.
+    // Both paths return byte-identical descriptors; the switch is one predictable branch per read. Defaults
+    // to LAYERED so a context used outside the search loop (tests, the HPA* leaf mini-searches' own reads,
+    // diagnostics) folds its diff per read exactly as before; only the search flips it off, per pop, after
+    // the overlay apply succeeded.
+    private boolean layered = true;
+
+    /** Select the read path for the current pop -- see {@link #layered}. Set by the search per pop. */
+    public void setLayered(boolean layered) {
+        this.layered = layered;
+    }
+
+    /** Whether reads currently layer the diff per read (true) or trust the grid's edit overlay (false). */
+    public boolean layered() {
+        return layered;
+    }
+
     /** The wired inventory feasibility snapshot, or {@code null} when none was supplied (caps-only mode). */
     public InventoryView inventory() {
         return inventory;
@@ -1039,7 +1086,7 @@ public final class MovementContext {
     public long descriptorAt(int x, int y, int z) {
         if (ReadCensus.ENABLED) ReadCensus.readDescriptorAt(x, y, z,
                 ReadCensus.editOutcome(pathEdits, x, y, z, pathEdits.kindAt(x, y, z)));
-        if (!pathEdits.isEmpty()) {
+        if (layered) {
             int kind = pathEdits.kindAt(x, y, z);
             if (kind == PathEdits.PLACED) return PLACED_DESC;
             if (kind == PathEdits.BROKEN) return AIR_DESC;
@@ -1085,7 +1132,7 @@ public final class MovementContext {
     public long descriptorOf(int x, int y, int z, int packed) {
         if (ReadCensus.ENABLED) ReadCensus.readDescriptorOf(x, y, z,
                 ReadCensus.editOutcome(pathEdits, x, y, z, pathEdits.kindAt(x, y, z)));
-        if (!pathEdits.isEmpty()) {
+        if (layered) {
             int kind = pathEdits.kindAt(x, y, z);
             if (kind == PathEdits.PLACED) return PLACED_DESC;
             if (kind == PathEdits.BROKEN) return AIR_DESC;
@@ -1391,7 +1438,12 @@ public final class MovementContext {
      * two movements must never compete for one geometry.
      */
     public boolean climbableFloorAt(int x, int y, int z) {
-        final long floor = descriptorAt(x, y, z);
+        return climbableFloorAt(descriptorAt(x, y, z), x, y, z);
+    }
+
+    /** {@link #climbableFloorAt(int, int, int)} with the FLOOR cell {@code (x,y,z)}'s descriptor already in
+     *  hand (read-once form, §7.1); the feet cell above is still read, and only past the floor test. */
+    public boolean climbableFloorAt(long floor, int x, int y, int z) {
         if (!NavBlock.isClimbable(floor) || NavBlock.isStandable(floor)) return false;
         return !NavBlock.isClimbable(descriptorAt(x, y + 1, z));
     }

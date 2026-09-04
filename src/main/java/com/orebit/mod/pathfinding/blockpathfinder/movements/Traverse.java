@@ -320,7 +320,7 @@ public final class Traverse implements Movement {
             // and emitting a Traverse there would race two movements for one geometry. No floor is
             // required or placed: the climbable IS the footing, for as long as the follower holds jump
             // (see the steer's dip-recovery rule).
-            if (built && !standable && ctx.climbableFloorAt(nx, y, nz)) {
+            if (built && !standable && ctx.climbableFloorAt(pd, nx, y, nz)) { // §7.5: pd already read above
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
                 if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);

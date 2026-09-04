@@ -134,6 +134,20 @@ public class PathfinderBenchmark {
     @Param({"true", "false"})
     private String nibblePrefilter;
 
+    /**
+     * The per-search edit-overlay A/B arm ({@code BlockPathfinder.EDIT_OVERLAY}): {@code true} = each pop's
+     * diff is written into the grid view's overlay so reads are raw; {@code false} = the historical per-read
+     * {@code kindAt} fold. Search results are byte-identical either way (same expansions, same plans), so
+     * the wall-clock delta is the whole verdict. Pinned with {@code -Poverlay=true,false} (and the reverse
+     * order, per the bench-order rule); default is a single ON arm so the suite does not double.
+     */
+    @Param({"true"})
+    private String editOverlay;
+
+    /** The deferred-diff-index A/B arm ({@code PathEdits.LAZY_INDEX}); pinned with {@code -Plazy=}. */
+    @Param({"true"})
+    private String lazyIndex;
+
     private NavGridView grid;
     private BlockPos start;
     private BlockPos goal;
@@ -166,6 +180,8 @@ public class PathfinderBenchmark {
         // them; "nofall" additionally disables Fall's fast path -- the nibble's ORIGINAL consumer, which is
         // ON in every other arm. So Fall is isolated by comparing "false" against "nofall", and the nibble
         // AS A WHOLE by comparing "true" against "nofall".
+        BlockPathfinder.EDIT_OVERLAY = Boolean.parseBoolean(editOverlay);
+        com.orebit.mod.pathfinding.blockpathfinder.PathEdits.LAZY_INDEX = Boolean.parseBoolean(lazyIndex);
         boolean armNoFall = "nofall".equals(nibblePrefilter);
         boolean armParkour = "true".equals(nibblePrefilter) || "parkour".equals(nibblePrefilter);
         boolean armClimb = "true".equals(nibblePrefilter) || "climb".equals(nibblePrefilter);

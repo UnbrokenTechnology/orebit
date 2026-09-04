@@ -191,15 +191,17 @@ public final class Swim implements Movement {
             // above the surface keeps the scan going; the first fluid cell is the entry. Hitting a solid cell
             // first means there is no fluid reachable straight down this column.
             for (int wf = feetY; wf >= feetY - MAX_SINK; wf--) {
-                if (!ctx.built(nx, wf, nz)) break;          // unknown column — don't path into it
-                long fd = ctx.descriptorAt(nx, wf, nz);
+                int fp = ctx.packedAt(nx, wf, nz);         // read-once: one resolve for built + descriptor
+                if (fp == MovementContext.UNBUILT) break;   // unknown column — don't path into it
+                long fd = ctx.descriptorOf(nx, wf, nz, fp);
                 if (fluid(ctx, fd)) {
                     // The head cell decides FIT and PRICE, not admissibility (§3.2). Fluid head → the bot is
                     // fully submerged and swims at the slower submerged rate; air head → the surface paddle;
                     // SOLID head → the upright pose does not fit and the column is capped for this move (a
                     // 1-tall submerged gap is SprintSwim's prone job), so stop scanning it.
-                    if (!ctx.built(nx, wf + 1, nz)) break;
-                    long hd = ctx.descriptorAt(nx, wf + 1, nz);
+                    int hp = ctx.packedAt(nx, wf + 1, nz);
+                    if (hp == MovementContext.UNBUILT) break;
+                    long hd = ctx.descriptorOf(nx, wf + 1, nz, hp);
                     boolean headFluid = fluid(ctx, hd);
                     if (!headFluid && !ctx.passable(hd)) break;
                     // THE WALK-OUT CLEARANCE GATE (owner rule 2026-08-20): "we shouldn't emit a step-down
@@ -219,8 +221,9 @@ public final class Swim implements Movement {
                     // blocked walk-out) rather than `continue`ing; an UNBUILT one is a conservative refusal
                     // of the column, mirroring the `!ctx.built(...) break` idiom above.
                     if (wf < feetY && !startSubmerged) {
-                        if (!ctx.built(nx, feetY + 1, nz)) break;
-                        long wd = ctx.descriptorAt(nx, feetY + 1, nz);
+                        int wp = ctx.packedAt(nx, feetY + 1, nz);
+                        if (wp == MovementContext.UNBUILT) break;
+                        long wd = ctx.descriptorOf(nx, feetY + 1, nz, wp);
                         if (!fluid(ctx, wd) && !ctx.passable(wd)) break;
                     }
                     out.accept(nx, wf - 1, nz, cellCost(ctx, fd, headFluid ? SUBMERGED_COST : COST));
@@ -277,16 +280,22 @@ public final class Swim implements Movement {
      * behaviour change beyond what §5.3 ratified, so it waits for a ruling.
      */
     private static boolean lateralSprintDominates(MovementContext ctx, int x, int y, int z) {
+        // Read-once (packedAt + descriptorOf): each `built` + `water` pair used to resolve its cell twice.
         final int proneFeetY;
-        if (ctx.built(x, y + 2, z) && ctx.water(x, y + 2, z)) {
+        int hp = ctx.packedAt(x, y + 2, z);
+        if (hp != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(x, y + 2, z, hp))) {
             proneFeetY = y + 1;                 // already 2-deep: StartSprintSwim (1) goes prone in place
-        } else if (ctx.built(x, y, z) && ctx.water(x, y, z)) {
-            proneFeetY = y;                     // treading deep water: StartSprintSwim (2) dives one cell
         } else {
-            return false;                       // nowhere to initiate — never suppress
+            int fp = ctx.packedAt(x, y, z);
+            if (fp != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(x, y, z, fp))) {
+                proneFeetY = y;                 // treading deep water: StartSprintSwim (2) dives one cell
+            } else {
+                return false;                   // nowhere to initiate — never suppress
+            }
         }
         for (int[] d : CARDINALS) {
-            if (ctx.built(x + d[0], proneFeetY, z + d[1]) && ctx.water(x + d[0], proneFeetY, z + d[1])) {
+            int np = ctx.packedAt(x + d[0], proneFeetY, z + d[1]);
+            if (np != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(x + d[0], proneFeetY, z + d[1], np))) {
                 return true;
             }
         }

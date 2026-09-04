@@ -111,7 +111,8 @@ public final class Pillar implements Movement {
         // the floorSurface gate below is a HEIGHT test whose 16-sentinel makes a vine floor read as a full
         // cube (Parkour.java names the same trap). NOT solidFooting: that would also refuse the water
         // floor and delete the flooded-shaft swim-pillar the sentinel deliberately exempts.
-        if (!ctx.canJumpFrom(x, y, z)) return;
+        // Read-once: the FEET cell (x,ny,z) is floorDesc, the FLOOR cell (x,y,z) is startFloorDesc.
+        if (!ctx.canJumpFrom(floorDesc, startFloorDesc)) return;
 
         // FULL-height start surface required (canon: heights in sixteenths, jump rise = JUMP_RISE = 20).
         // Pillaring places a full cube into the bot's own feet cell, whose top is 32 − startSurface above
@@ -132,7 +133,7 @@ public final class Pillar implements Movement {
         if (!BlockPathfinder.MACRO_MOVES || cuboids == null || ctx.macroAxis() != Axes.AXIS_Y) {
             EditScratch e = ctx.edits().reset();
             // Place the footing, supported by the floor below (the bot's current floor — solid by invariant).
-            e.requireFloor(x, ny, z);
+            e.requireFloor(x, ny, z, floorDesc); // read-once: floorDesc IS this cell's descriptor
             // Takeoff head-clearance: the new head cell must be clear — air, an OPEN hatch's wall panel, or
             // a toggleable CLOSED hatch swung open with a folded SET_OPEN (DESIGN-trapdoors.md §5: the
             // opened panel hugs a wall, clear for the 0.6 shaft; either half — its blocked face is always

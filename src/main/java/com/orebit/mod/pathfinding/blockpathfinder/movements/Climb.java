@@ -247,6 +247,10 @@ public final class Climb implements Movement {
                     && ctx.trapdoorClimbable(selfFeetD, ctx.descriptorOf(x, y, z, pfl));
         }
 
+        // The node's own FLOOR cell (x,y,z), read once inside the climb branch below and reused by the HANG
+        // test after it; `selfFloorBuilt` records whether that read happened (and found the cell built).
+        long selfFloorD = 0L;
+        boolean selfFloorBuilt = false;
         if (onClimb) {
             // Climb up: the climb rule is a precondition on the cell the FEET ARE IN, never on the cell they
             // ENTER (owner ruling 2026-08-01, manual proof). While onClimbable, jump drives vy=+0.2 and keeps
@@ -354,6 +358,8 @@ public final class Climb implements Movement {
             int p0 = ctx.packedAt(x, y, z);
             if (p0 != MovementContext.UNBUILT) {
                 long d0 = ctx.descriptorOf(x, y, z, p0);
+                selfFloorD = d0;
+                selfFloorBuilt = true;
                 if (ctx.isClimbable(d0)) {
                     out.accept(x, y - 1, z, CLIMB_DOWN_COST);
                 } else if (ctx.passable(d0)) {
@@ -474,7 +480,10 @@ public final class Climb implements Movement {
         // Resolved once per node, and only for climb nodes (the && short-circuits) — a vine's own cell is not
         // standable (empty shape) and neither is a ladder's plate (NARROW_TOP), so both read as hangs; a
         // SCAFFOLD deck does not, correctly, because standing on it a plain Traverse already walks off.
-        boolean hanging = onClimb && !ctx.standable(ctx.descriptorAt(x, y, z));
+        // Read-once: the climb branch above already resolved (x,y,z) when it was built; the descriptorAt
+        // fallback keeps the UNBUILT semantics (a live read / AIR where packedAt reported UNBUILT).
+        boolean hanging = onClimb
+                && !(selfFloorBuilt ? ctx.standable(selfFloorD) : ctx.standable(ctx.descriptorAt(x, y, z)));
 
         // Grab (entry): step sideways into an adjacent climb column at feet level. The destination floor
         // (nx,y,nz) may be air — vanilla climbing holds the bot (the Swim non-solid-floor precedent) — so
