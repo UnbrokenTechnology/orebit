@@ -25,9 +25,11 @@ offsets account for **61% of all read calls** at ≥97.9% pop coverage.
 
 So the fix has two layers, and they are one arc rather than two:
 
-- **The PRISM** — resolve those 15 cells once per pop into a small resident scratch, and have movements
-  read the scratch. This is a pure caching layer: it changes no emission, so expansion counts stay
-  byte-identical and it is fully A/B-able.
+- **The PRISM** — resolve those 15 cells once per pop and have movements read the resolved values instead
+  of re-resolving. This is a pure caching layer: it changes no emission, so expansion counts stay
+  byte-identical and it is fully A/B-able. **How the values are represented is a first-class design
+  question, not an implementation detail** — see §4.4, which argues for register-resident locals over a
+  heap scratch and constrains the finder's method shape as a result.
 - **The FINDERS** — regroup the 21 movements by *probe geometry* so that consuming the prism (and the few
   cells outside it) is natural rather than bolted on. This is a code-shape change that makes the prism's
   win reachable for the reads the prism does not cover.
@@ -182,7 +184,63 @@ of which is a zero-read bit test once its cells are resident.
 cells span `dy = 0..+2` and `dx,dz = ±1`, so a typical fill is **1 section resolve** (worst case 4 chunk ×
 2 section, when the pop sits on both a chunk and a 16-row boundary).
 
-### 4.4 Two traps
+### 4.4 Representation: REGISTERS, not a scratch array (owner, 2026-09-04)
+
+**The naive framing — "fill a scratch array, movements read the scratch" — undersells the prism and may
+barely beat the status quo.** The NavGrid is already L1-resident by design (a section is a `short[4096]`,
+the descriptor table is ~4–5 KB), so a scratch that is merely *another L1 array* trades one L1 load for
+another. The owner's target is the prism living in **CPU registers**, which is a different order of win.
+
+**What the prism actually removes.** Not memory latency — the READ PATH. One `descriptorAt` is a range
+check, a chunk-cache probe (open-addressed `long` key), a section resolve, an array index, and then the
+`PathEdits` bbox test plus possibly a hash probe. *Any* representation removes that, which is why the
+prism is worth doing regardless. Registers remove the remaining load on top.
+
+**The ceiling, stated honestly.** x86-64 has ~14 usable general-purpose registers, so **15 longs cannot be
+simultaneously register-resident**. They never need to be, and this is the useful refinement:
+
+- the **node-invariant core** — F, feet, head, and the flags word — is live across the whole pop (4 values);
+- the **per-direction cells** are live only within one loop iteration and are naturally register-allocated;
+- the only place a wide set is genuinely co-live is the diagonal corner test, which wants the cardinal and
+  diagonal floors together.
+
+**Target the live SET, not the cell count.**
+
+**The mechanism is inlining, not the parameter list.** Values get register-allocated because they are SSA
+locals in an inlined frame. Passing them as arguments helps only insofar as the callee inlines: x86-64
+passes ~6 integer arguments in registers before spilling to stack, and HotSpot stops inlining a hot callee
+past `FreqInlineSize` (~325 bytecodes). So a single monolithic finder method that folds
+Traverse+Ascend+Descend+Fall into one body **would defeat the goal** — it blows the inline budget, at which
+point the values fall back to the calling convention and the stack.
+
+**Consequence for §5's taxonomy — this constrains the code shape:**
+
+1. A finder is a **thin outer method**: resolve the section once, materialise the prism into **locals**.
+2. Each arm is a **small separate method taking only the subset it needs** (3–5 longs), so every call site
+   stays inside the register-passing window and inside the inline budget.
+3. Prefer `static` arm methods over virtual dispatch on a `Movement` instance — escape analysis and
+   scalar replacement do not survive a megamorphic virtual call, and 21 `Movement` implementors is exactly
+   the shape that makes a call site megamorphic. **This is a second, independent reason the finder split
+   helps: it collapses many virtual call sites into a few monomorphic ones.**
+
+**The edit-walk saving is real but small on average.** §3.4 of `PERF-ARC-STATUS.md`: 81.1% of reads see an
+empty diff, 15.9% bbox-reject, only 3.0% reach the hash probe, and only 15.4% of pops carry edits at all.
+So "the scratch avoids walking the edits repeatedly" is worth little on flagship terrain and a lot on
+FLOOD. Do not let it carry the argument.
+
+**And this is precisely the class of change the project's perf model says can flip.** CLAUDE.md's
+performance section records that the system sits near the CPU↔memory balance point and that "obvious wins"
+routinely regress — the Hilbert-curve indexing that was 2–3× slower, the neighbour-prefetch stencil that
+regressed +7…+26% across all scenarios by adding one bounds branch to every read. A prism fill is a
+*prefetch stencil by another name*, and the reverted one failed because it paid on every read whether or
+not the value was reused. The prism's defence is that the census says the reuse is 5.09× — but that defence
+is an argument, not a measurement, and §8 stages it accordingly.
+
+**So representation must be A/B'd SEPARATELY from the prism's existence** (§8, stages 2 and 3): same
+paired-interleaved protocol, and `SHORT`/`MULTI` are the guards that catch a per-search fill cost that the
+big scenarios hide.
+
+### 4.5 Two traps
 
 1. **`descriptorAt` and `packedAt` are not interchangeable.** `descriptorAt` falls back to a **live block
    read** outside the built grid; `packedAt` returns `UNBUILT`. Movements rely on the difference (Fall's
@@ -337,8 +395,9 @@ is a bigger and separate problem. Revisit after a clean census.
 |---|---|---|
 | 0 | §6 free wins | resolve count down; wall clock ≥ flat; suite green |
 | 1 | land census (§7.1) | a trustworthy `dy=−1` number; `POP_HIST` widened |
-| 2 | the prism (§4), consumed by NOTHING — filled and asserted against live reads | fill cost ≤ 3 resolves/pop; **expansions byte-identical**; suite green |
+| 2 | the prism (§4), consumed by NOTHING — filled and asserted cell-by-cell against live reads | fill cost ≤ 3 resolves/pop; **expansions byte-identical**; `SHORT`/`MULTI` flat (this is the pure-cost stage, and the reverted prefetch stencil failed exactly here); suite green |
 | 3 | movements read the prism, one family at a time | resolves/pop drops toward 146 − 142 ≈ 15 + tail; expansions still byte-identical |
+| 3b | **representation** (§4.4): heap scratch → locals-and-small-arm-methods | measured SEPARATELY from stage 3, same protocol; check the JIT actually inlines (`-XX:+PrintInlining` on the bench worker) before trusting a null result |
 | 4 | finder #1 Lateral, then #2 Diagonal, then #3 Gap, then #4 Vertical | per-family; **emission set and order preserved** |
 | 5 | Climb-lateral into Lateral (§7.2) | separate measurement |
 
