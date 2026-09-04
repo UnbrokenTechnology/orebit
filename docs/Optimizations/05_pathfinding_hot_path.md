@@ -1,3 +1,5 @@
+*Status: ADOPTED — ~8,000 → ~700 ns per node all-in on the build-heavy search; the per-read box test was later superseded (see the note in the box-reject section).*
+
 A Minecraft server runs at 20 ticks per second. That gives it exactly **50
 milliseconds** to do *everything* a tick requires — move every mob, run every
 hopper, grow every crop, simulate every falling block, and answer every player —
@@ -354,6 +356,10 @@ A **17% cut** on the build-heavy search, and — because an edit-free walk never
 the branch at all — *nothing* lost on an ordinary follow. The lesson rhymes with the
 allocation one: a hidden cost was hiding in a structure we'd written off as cheap, and
 it took the *right* profiler — one watching CPU, not bytes — to see it.
+
+*(That per-read box test was later removed outright: the planned edits are now written into a
+private copy of the map before each pop, so a read never asks the diff at all —
+[chapter 19](19_overlaying_the_edits.md) tells that story.)*
 
 ## Why this is the difference
 

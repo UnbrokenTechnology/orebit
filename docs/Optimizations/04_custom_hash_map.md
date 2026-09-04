@@ -1,3 +1,5 @@
+*Status: ADOPTED — the open-addressed `long`-keyed map underpins the allocation-free search; no boxing, no per-entry objects.*
+
 All over Orebit's hottest code, the same little question keeps coming up: *given
 a block position, what do I know about it?* The pathfinder asks "have I visited
 this cell, and what row of my search table is it in?" The planned-edits tracker

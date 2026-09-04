@@ -1,3 +1,5 @@
+*Status: ADOPTED — a ten-thousand-node cone collapsed to about forty nodes; both freeze bugs fixed.*
+
 In the [chapter on fewer nodes](06_fewer_nodes.md) we taught the search to stop
 wandering — a greedy heuristic and a straight-line tie-break that beeline it
 toward the goal. It works beautifully on open ground. And then you ask the bot to

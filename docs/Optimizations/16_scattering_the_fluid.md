@@ -1,4 +1,5 @@
 # Scattering the Fluid
+*Status: ADOPTED — −32.3% on the cave column, −42.2% on the surface; the gather kept alive as the oracle.*
 
 The [last chapter](15_batching_the_repairs.md) was about repairing the navigation grid
 cheaply after the world changes. This one goes one step earlier, to *building* it in the
@@ -266,3 +267,7 @@ Which is the durable part. The predicate was a hypothesis about Minecraft and it
 "Compute a dilation from its sources, not at its destinations; fold it into a sweep you are
 already running; keep the gather as the oracle and the repair authority" was a statement
 about *shape*, and shapes survive their contents.
+
+The [next chapter](17_splitting_the_fall.md) applies the same test in the other direction —
+keep a design's reasoning, build it, and let the fixtures overrule it — to a fall-scan
+redesign that was built, measured and refuted in a single night.

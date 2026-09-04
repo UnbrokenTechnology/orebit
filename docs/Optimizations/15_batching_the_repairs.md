@@ -1,4 +1,5 @@
 # Batching the Repairs
+*Status: ADOPTED — −56.5% on a piston row, −99.8% on an extend-and-retract pulse; the identity test overruled the reviewed design.*
 
 Every chapter so far has been about *reading* the navigation grid fast, or searching over
 it fast. This one is about *repairing* it — and about an optimization whose own design

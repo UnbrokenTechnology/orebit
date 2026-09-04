@@ -1,3 +1,5 @@
+*Status: ADOPTED — object pools and scratch pads are the standing pattern on every hot path in this series.*
+
 The single most effective thing Orebit does to stay fast on its hot paths is also
 the simplest to state: **don't allocate memory you could reuse instead.** This
 page is about two flavors of that idea — *object pools* and *scratch pads* — but

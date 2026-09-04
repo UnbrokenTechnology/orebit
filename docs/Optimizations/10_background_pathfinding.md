@@ -1,4 +1,5 @@
 # Off the Tick Thread
+*Status: ADOPTED — first search 21.8 → 0.67 ms with warm-up; complex-path tick time 8–16 → ~3 ms off the tick thread.*
 
 Every optimization so far has gone after the search *itself* — fewer nodes, fewer
 nanoseconds per node, no allocation. This chapter is the first that leaves the algorithm

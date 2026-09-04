@@ -1,4 +1,5 @@
 # Catching the Spike
+*Status: ADOPTED, with an open caveat — the spike is bounded, not removed: the flush budget is not honoured (see the last section).*
 
 With the [saved map](13_persisting_the_map.md) in place, the real test was a long walk: send the bot
 three thousand blocks into terrain it had explored a session earlier, then send it home through ground

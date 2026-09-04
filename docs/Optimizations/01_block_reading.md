@@ -1,3 +1,5 @@
+*Status: ADOPTED — a block read from ~3,000,000 ns to 6.7 ns; the palette type-switch and sequential scan are the live build path.*
+
 The standard way to read data about a block in MineCraft is like so:
 
 ```

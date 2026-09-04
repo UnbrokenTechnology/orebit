@@ -1,3 +1,5 @@
+*Status: ADOPTED — runUp −30…−36% on cuboid-bearing shapes; floorGap −3…−5% then, re-read in the postscript as an open-air rejector; the field stays.*
+
 The [last chapter](08_measure_everything.md) was about trusting your instruments over
 your own reasoning. This one puts that to work from the very first step. Before changing
 a line, we pointed a profiler at the search — a CPU profile that samples the running
@@ -126,3 +128,20 @@ obviously free. The cold-start guard caught it at **+4–7%**: the table's reset
 its *capacity*, not its live entries, so every small search paid 28 KB of pointless
 clearing. Reverted on the spot. Once again the guard scenarios — not the reasoning —
 decided which changes lived.
+
+## Postscript (2026-09-04)
+
+The nibble was re-measured a year on, job by job, under the tighter protocol of
+[chapter 18](18_measure_everything_again.md) — one arm per JVM, both orders — and the
+picture above needs two corrections. First, the Fall half is an **open-air rejector, not
+a cliff optimizer**: the only real effect is TOWER's −3.7%, where the pillar cone is deep
+air and the "no floor within reach" answer fires on every pop. The CLIFFS figure in the
+floorGap table was a run-order artifact — whichever arm ran second cost about 9.6% more,
+and the nibble itself was worth −0.4% there — because terraced cliffs never ask the
+question the nibble answers cheaply. Second, of the field's four bits, the coordinate
+(the exact 1–13 distance) has never won anywhere; the two one-bit answers ("a floor is
+directly below" and "no floor within the window") carry the whole effect. Two further
+consumers wired since — a downward scan in Parkour and a guard in Climb — measured about
+zero. The field still pays −4.5…−6.5% on fall-heavy fixtures against +1…+1.4% on the
+cold-start guard, and it stays. [Chapter 17](17_splitting_the_fall.md) has the
+measurements, and the design that was built to replace the scan and refuted by them.

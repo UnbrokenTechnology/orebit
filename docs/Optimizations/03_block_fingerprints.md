@@ -1,3 +1,5 @@
+*Status: ADOPTED — the packed 64-bit descriptor is the live block model; the 6 sturdy-face bits inside it were REFUTED and reclaimed.*
+
 In the [chapter on reading blocks](01_block_reading.md) we got the cost of reading a
 single block down to a handful of nanoseconds. But a pathfinder doesn't ask about
 a block *once* — it asks the same handful of questions about the same cells over

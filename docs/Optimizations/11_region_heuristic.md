@@ -1,4 +1,5 @@
 # Teaching the Block Search the Map
+*Status: ADOPTED — the region tier's cost-to-goal feeds the block heuristic; the virtual goal node ships with it.*
 
 Everything up to here has been about A\*: making each node cheap, visiting fewer of
 them, jumping whole runs at once, moving the search off the tick. Put together, they took

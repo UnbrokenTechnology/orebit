@@ -198,7 +198,12 @@ several rounds of measured optimization — the
 [hot-path](Optimizations/05_pathfinding_hot_path.md),
 [fewer-nodes](Optimizations/06_fewer_nodes.md),
 [macro-movement](Optimizations/07_cuboid_macro_movements.md), and
-[depth-nibble](Optimizations/09_depth_nibbles.md) chapters tell that story in full.
+[depth-nibble](Optimizations/09_depth_nibbles.md) chapters tell that story in full, and the
+[edit-overlay](Optimizations/19_overlaying_the_edits.md),
+[prism](Optimizations/20_the_prism.md),
+[doomed-candidate](Optimizations/21_the_doomed_candidate.md) and
+[dispatch](Optimizations/22_straightening_the_dispatch.md) chapters carry it through the
+2026-09 hot-path arc.
 (Even the *first* search after boot is covered: the server warms the pathfinder up on
 synthetic terrain at startup — `pathing.warmup` — so no player pays the JIT compiler's
 one-time ~22 ms bill.) By default it runs **[off the server tick entirely](Optimizations/10_background_pathfinding.md)**,

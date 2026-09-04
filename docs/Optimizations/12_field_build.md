@@ -1,4 +1,5 @@
 # Paying for the Map
+*Status: MIXED — three fixes kept, one measured flat and reverted; −81% end to end on the full search.*
 
 [The last chapter](11_region_heuristic.md) ended in a good place: the block search reads a
 cost-to-goal field computed from the region map, and stops flooding walls it can't see

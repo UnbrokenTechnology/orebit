@@ -37,6 +37,12 @@ nav:
       - Catching the Spike: Optimizations/14_catching_the_spike.md
       - Batching the Repairs: Optimizations/15_batching_the_repairs.md
       - Scattering the Fluid: Optimizations/16_scattering_the_fluid.md
+      - Splitting the Fall: Optimizations/17_splitting_the_fall.md
+      - Measure Everything, Again: Optimizations/18_measure_everything_again.md
+      - Overlaying the Edits: Optimizations/19_overlaying_the_edits.md
+      - The Prism: Optimizations/20_the_prism.md
+      - The Doomed Candidate: Optimizations/21_the_doomed_candidate.md
+      - Straightening the Dispatch: Optimizations/22_straightening_the_dispatch.md
 theme:
   name: material
   icon:

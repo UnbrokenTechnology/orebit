@@ -1,3 +1,5 @@
+*Status: MIXED — one of six kept (adaptive edit scanning, −40% edit-heavy); five reverted, two by the guards.*
+
 Every chapter so far has ended with a bigger number: 6× here, 77% there, a
 ten-thousand-node cone collapsed to forty. It would be easy to walk away thinking
 optimization works like that — have idea, apply idea, collect speedup.
@@ -230,6 +232,11 @@ guards clean. Kept.
 | Hybrid chunk cache | faster hot lookups | **+3.6% on SHORT** | reverted — guard veto |
 | Edit-diff probe gate | skip a redundant hash probe | flat (p = 0.000) | reverted |
 | Adaptive edit scanning | fix a measured hot spot | **−40% edit-heavy** | **kept** |
+
+*(On the heap-key row: a different packing of the same heap — the tie-breaker folded into the
+score rather than the row index — later shipped inside a four-change bundle, and
+[chapter 22](22_straightening_the_dispatch.md) is careful about what that does and does not
+say about this verdict.)*
 
 One survivor in six, and the one that survived was the one that started from a
 profiler reading instead of a plausible theory. That's the honest shape of

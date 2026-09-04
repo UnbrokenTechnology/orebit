@@ -54,3 +54,29 @@ They read best in order — each chapter builds on the ones before it:
     around — every fluid source tells its neighbours, folded into a pass already running —
     took a third off cave terrain and over 40% off the surface, fixed a cross-chunk
     correctness bug on the way, and kept the slow version alive on purpose as its oracle.
+17. [Splitting the Fall](17_splitting_the_fall.md) — the depth nibble re-measured job by
+    job (its four-bit coordinate never won), a design that stopped running the fall scan
+    instead of cheapening it, and the seven fixtures that refuted it — one −82% win against
+    +4…+53% everywhere else, a premium knob that blew a cliff search up 250×, and the cap
+    that would have won for free but costs a capability the suite cannot see.
+18. [Measure Everything, Again](18_measure_everything_again.md) — three instruments that
+    lied in one week: a CPU profiler that booked 37% to the wrong line, an A/B that ran both
+    arms in one JVM and invented a +10…+40% regression, and a read census in which 84% of
+    the pops came from 29 searches that failed.
+19. [Overlaying the Edits](19_overlaying_the_edits.md) — stop asking the planned-edit diff
+    on every cell read: write the diff into a private copy of the map before the pop and
+    undo it after; the first attempt regressed plain terrain +14…+19% for one extra branch
+    per read, and the fix left the read path shorter than it started — −18…−35% on
+    edit-heavy searches.
+20. [The Prism](20_the_prism.md) — the pathfinder read its own floor cell twenty times a
+    pop; fifteen cells resolved once into registers, not a scratch, cut a flat pop from 176
+    resolves to ~60 and plain terrain by a quarter — and the one sharing idea that hoisted
+    predicates instead of reads measured +5% and was thrown out.
+21. [The Doomed Candidate](21_the_doomed_candidate.md) — three quarters of the candidates a
+    flood emits lose the relax comparison after paying their full price; ask the destination
+    row first, exactly, and skip the tail — −7% on the flood, with Fall and Parkour declined
+    for reasons worth reading.
+22. [Straightening the Dispatch](22_straightening_the_dispatch.md) — chapter 1's
+    megamorphic-dispatch lesson applied to the search loop itself, plus a diagnostic that had
+    been polluting the production type profile; and the arc's close: 40k-node floods measured at
+    55–63 ms in the live game, against a recollected ~100–150 ms before the arc.

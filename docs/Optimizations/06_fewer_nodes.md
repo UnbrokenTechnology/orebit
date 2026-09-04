@@ -1,3 +1,5 @@
+*Status: ADOPTED — 53 nodes examined for a 53-step path, from a ten-thousand-node give-up.*
+
 Our bot could not cross an open field.
 
 Point it at a goal a thousand-odd blocks away over flat ground and the search would

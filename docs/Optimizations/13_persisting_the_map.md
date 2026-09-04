@@ -1,4 +1,5 @@
 # Persisting the Map
+*Status: MIXED — sharded, raw, run-length persistence kept (15× on the load that hurt); the object pool REFUTED.*
 
 The [region tier](11_region_heuristic.md) gives the bot a coarse map of the whole world it has
 explored — cheap to plan across, expensive to *build*, because building it means loading chunks
