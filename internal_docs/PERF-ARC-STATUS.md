@@ -366,6 +366,79 @@ is false and breaks price at ~0 (why CLIFFS and SHORELINE are walk-only). Baking
 would move. A mining-cost fixture needs that handled first — per-trial set/restore, or an accepted
 re-baseline.
 
+### 6.2c Per-JOB attribution, and the arc's conclusion (2026-09-03)
+
+The nibble was being defended as one number. It is three questions, and they do not cost the same:
+
+| job | branch | question | bits |
+|---|---|---|---|
+| 1 | `fg == 0` | "is `(nx,y-1,nz)` standable?" | **1** |
+| 2 | `0 < fg < 14` | *where* is the first standable (a coordinate) | **4** |
+| 3 | `fg == 14` | "no standable within 14 below?" | **1** |
+
+Measured against an all-off baseline, four arms per JVM, order reversed:
+
+| fixture | job 1 | job 2 (**4 bits**) | job 3 |
+|---|---|---|---|
+| GAPS | +1.30% | +0.67% | **−13.31%** |
+| FLOOD | +0.46% | −1.15% | **−2.74%** |
+| TOWER | −0.28% | −1.40% | −1.52% |
+| CLIFFS | **−3.41%** | +0.66% | +0.94% |
+| PLUNGE | −1.34% | −0.68% | **−6.16%** |
+| CUSHION | −0.39% | +1.44% | **−4.90%** |
+
+**Job 2 has never won anywhere, and provably cannot do the one thing that would justify it.** The
+softness gate is `(depth − safeFall) × m > (maxFall − safeFall)`; job 2 fires only for `fg < 14`, so the
+worst case is `(14−3)×1.0 = 11` against a budget of `13`. Eleven is never greater than thirteen, and
+`m < 1` only widens it — a hard landing inside the nibble window is ALWAYS accepted. Every lethal reject
+sits at `fg ≥ 14`, which is job 3. Job 2 only removes a duplicate `packedAt` pass over cells the transit
+verify re-reads anyway.
+
+**Job 3 decays as columns deepen** — −6.16% on PLUNGE's 20-deep drop, −4.90% on CUSHION's 40-deep one. It
+skips a fixed 14, so its value falls as a fraction of the column: a one-shot skip is the wrong shape.
+
+CUSHION's job-2 `+1.44%` is NOT recorded as a cost — its branch is unreachable on those columns, so no
+mechanism produces it; with ~4% within-arm spread and a `forks=0` shared JVM it reads as code layout.
+
+**Conclusion: the nibble optimises the wrong thing.** The scan should not be made cheaper, it should not
+be RUN. That is `DESIGN-longfall.md`, which supersedes the deleted `DESIGN-air-nodes.md`: bound `Fall` at
+3 (the provably-zero-damage region), defer every deeper scan behind a `MODE_FALLING` air node at `y-4`
+that only pays when POPPED, and emission drops to a fixed 4 reads — at which point there is nothing left
+for the nibble to cheapen and all four bits are free.
+
+### 6.2d Coverage fixtures added by this arc
+
+| scenario | commit | shape | expansions | why |
+|---|---|---|---|---|
+| `LATTICE` | `9b55485` | ladder-curtain tube over a void | 767 | the ONLY fixture with a climbable |
+| `GAPS` | `9b55485` | island field, serpentine barriers | 337 | Parkour's EMIT path, not just its reject |
+| `QUARRY` | `9b55485` | plain + chasm + mesa, place-only | 2159 | expensive moves beside a cheap field |
+| `PLUNGE` | `4393808` | 1-wide ridge, 20-deep HARD drop, mortal | 230 | the refused deep fall (phase 2 + gate) |
+| `CUSHION` | `0dceb0b` | same ridge, 40-deep drop onto HAY | 230 | the ACCEPTED deep fall (+ verify walk) |
+
+Two fixture-design findings worth keeping: **GAPS needed the heuristic to be WRONG, not merely
+detoured** (a plain field beelines at 22 expansions; a diagonal wall across the start→goal line only
+reached 34, because going around a band is still monotone in `h`; alternating single openings took it to
+337). And **QUARRY's route is not the naive one** — it bridges 2 chasm cells then PARKOURS the gap-3
+remainder, then takes 2 place-carrying `Ascend`s + 9 `Pillar`s, so cheap and expensive moves genuinely
+compete.
+
+### 6.2e Defects found while measuring (none fixed)
+
+- **`isGoal` is mode-blind** (`BlockPathfinder:1170`) — coordinates only. Harmless today; a blocker for
+  any air-node design, and fixed as part of `DESIGN-longfall.md` stage 1.
+- **Pre-existing slime landings are emitted uncapped, and the arrival test is vertical-blind.**
+  `settled()` is satisfied by `grounded()`, true on the touch tick; `Movement.deliverable` projects only
+  `velX`/`velZ`. So the bounce advances the cursor and the successor's lateral entry envelope is violated.
+  `ClutchModel.PREFERENCE` excludes slime for exactly this bounce, while `Fall` accepts the same block as
+  a natural landing at any depth — the two should agree. Owner-spotted; needs an in-game repro before it
+  is called a wedge.
+- **`IMMUNE_FALL = 4096`** claims to be "sized to the tallest world column"; the world is 384 tall, and
+  `SOFT_SCAN_LIMIT = 384` in the same file uses the right number for the same purpose.
+- **`DEFAULT_MAX_FALL = 16` is policy, not a nibble artifact** — its Javadoc is explicit that it is a
+  full-health safety margin (damage ≈ depth−3 ⇒ ~13 at 16). Vanilla lethality is 23 (22 survives), across
+  the 1.21.5 `ceil`→`floor` flip. Raising it is a live policy question that would widen every scan.
+
 ### 6.3 narrowTop and the nibble
 
 `STANDABLE` excludes `NARROW_TOP` (`if (solid && noFluid && !isNarrowTop(d) && ...)`), and the source
@@ -473,10 +546,11 @@ would still want the nibble.
 2. ~~**JMH A/B on the nibble wiring**~~ — **DONE 2026-09-03, §6.2a.** TOWER −3.68% confirmed pinned;
    everything else noise; CLIFFS's apparent −9.2% was a run-order artifact. Outstanding tail: re-run over
    the new `LATTICE` fixture, which is the first scenario `Climb.NIBBLE_GUARD` can register in at all.
-3. **3a — repurpose the nibble to `CAN_JUMP_OVER` + `WET_2DEEP`?** The case must now be argued against
-   `Fall`'s ~4% and `runUp`'s 75–80% extraction cut, NOT against §6.2a's numbers — those cover only the
-   two new consumers. Owner's leaning as of 2026-09-03 is that the A/B does not justify keeping the
-   wiring; that is not the same question as deleting the byte.
+3. ~~**3a — repurpose the nibble?**~~ — **SUPERSEDED 2026-09-03 by `DESIGN-longfall.md`.** The question
+   stopped being "how few bits can answer this" once the answer became "do not run the scan". Bounding
+   `Fall` at 3 makes emission a fixed 4 reads, at which point the nibble has nothing to cheapen and all
+   FOUR bits are free — more than the three the repurposing needed. Note only the LOW nibble goes;
+   `runUp` (75–80% of the cuboid-extraction cut) is not in question and stays.
 4. **3b — the Lateral / move-finder refactor?** Still blocked on 1. Note the standing argument that any
    census taken before it reflects movements as CURRENTLY factored, so per-movement read shares are
    provisional either way.
