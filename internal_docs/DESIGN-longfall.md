@@ -73,11 +73,11 @@ cheaper — it should not be *run*.
 
 ### 3.1 `Fall` is bounded at 3
 
-`Fall` handles depths **1–3 only** — precisely the region where fall damage is provably zero
-*regardless of what the bot lands on*, so the landing block's identity never has to be read to price it.
-4 is not a "1 damage" landing: it could be free (hay, water, slime) or worse than nominal, and
-`fallSoftness` cannot express an amplifier, so the cost genuinely is not known without reading the cell.
-3 is the only boundary that is an invariant rather than a choice.
+`Fall` handles depths **2–3 only** (with `Descend` handling depth 1) — precisely the region where fall
+damage is provably zero *regardless of what the bot lands on*, so the landing block's identity never
+has to be read to price it. 4 is not a "1 damage" landing: it could be free (hay, water, slime) or worse
+than nominal, and `fallSoftness` cannot express an amplifier, so the cost genuinely is not known without
+reading the cell. 3 is the only boundary that is an invariant rather than a choice.
 
 Consequence: `Fall`'s scan is **at most 3 reads**.
 
@@ -122,9 +122,23 @@ Damage cannot do the discouraging here, for two reasons: an **immune bot's damag
 the damage is not known until after the scan we are trying to avoid (it accrues on `LongFallLanding`, not
 on `LongFallStart`). So `LongFallStart` needs a cost of its own.
 
-- `LongFallStart` costs `P` = `pathing.longFallMinCost`.
-- `LongFallLanding` costs `max(0, trueFall − P)`.
-- Total = `max(P, trueFall)` — i.e. **a long fall costs at least `P`**, which is what the name says.
+Two distinct quantities, named apart so the arithmetic cannot be misread:
+`FALL4` = the physically-derived cost of falling the 4 blocks the air node has already descended;
+`P` = `pathing.longFallMinCost`, the behavioural premium.
+
+- `LongFallStart` costs `FALL4 + P`.
+- `LongFallLanding` costs `max(0, trueFall − FALL4 − P)` — the premium is refunded, `FALL4` is not.
+- Total = `max(FALL4 + P, trueFall)` — i.e. **a long fall costs at least `FALL4 + P`**.
+
+(`FALL4` is not refunded because it was really spent — the air node genuinely sits 4 blocks lower. Only
+the behavioural `P` is refunded, so a fall that is actually taken is priced at its true physical cost.)
+
+**Consequence of the owner's `P ≈ 100–200` default, worth knowing:** for an IMMUNE bot `trueFall` is fall
+ticks only, and terminal velocity makes those sublinear — roughly 13 ticks for 4 blocks against ~85 for
+300. Both sit under `FALL4 + 100`, so the clamp binds on every immune fall and the bot becomes indifferent
+between a 5-block drop and a 300-block one. That is the gradient-flattening case §3.5 warns about, and at
+this default it is accepted deliberately: an immune bot's real costs are nearly flat anyway, and the
+premium's whole job is to stop it cliff-diving for free.
 
 Both edges are non-negative, so `g` stays monotone and no re-expansion cascade is possible. (This A* has
 **no closed set** — `if (tentative >= nodes.g[row]) return;` relaxes and re-pushes unconditionally — so a
@@ -148,13 +162,17 @@ setting that would be actively wrong is `P` above the cost of a genuinely deep f
 possible* long fall (a 4-block drop), at which the clamp never binds for a mortal bot and the term is
 physically derived. Larger values buy personality at the cost of that gradient.
 
+OWNER RULING: Prefer setting the default `P` around the cost of taking damage from a fall. With the
+default costPerHitpoint of 100.0, setting `P` to 100.0 or even 200.0 means "act as if falling will
+lead to taking damage".
+
 Precedent for a behavioural base cost: `placement.placeBaseCost` (default 6) and `mining.breakBaseCost`
-are the same species, so the category is established even though the physically-derived-costs invariant
-stands.
+are the same species, so the category (behavioral premiums) is established even though the
+physically-derived-costs invariant stands.
 
 ---
 
-## 4. Rulings inherited from `DESIGN-air-nodes` §5
+## 4. Rulings inherited from (deleted) `DESIGN-air-nodes` §5
 
 | # | original question | status |
 |---|---|---|
