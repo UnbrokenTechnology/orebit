@@ -57,6 +57,12 @@ public final class Diagonal implements Movement {
             int nx = x + d[0];
             int nz = z + d[1];
 
+            // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE), before any read beyond the resident
+            // prism: the dest is a pure function of d. Lower bound: emitted cost = (COST or COST*2.5) +
+            // floorHazard + bodyTransit + four cellTransit terms, every surcharge >= 0, so COST is a true
+            // lower bound; `continue` is the arm's only exit and no later candidate depends on this one.
+            if (!out.canImprove(nx, y, nz, COST)) continue;
+
             // Destination floor must be built + standable (no footing-placement on a diagonal here) — the
             // DIAGONAL floor ring resident (zero reads).
             int packed = ctx.ringDiagFloorPacked(i);

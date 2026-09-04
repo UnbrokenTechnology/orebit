@@ -277,7 +277,13 @@ public final class DiagonalParkour implements Movement {
                 // (2026-08-31): the flat diagonal arc's ~1.25 fall tramples farmland at 75% — the
                 // flagship (1194,63,1256) village-farm latch was exactly this jump over the irrigation
                 // channel onto a farmland cell.
-                if (g <= maxGap && clear && !NavBlock.isNarrowTop(fd) && ctx.ballisticLandable(fd)) {
+                // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE) last in the conjunction, before the
+                // 12g+10-read verifyArc/cornerPairCost tail. Lower bound: emitted cost = RUNUP + AIR[g] +
+                // COMMIT + transit + corner + bodyTransit + floorHazard, where transit/corner are sums of
+                // cellTransitCost terms (>= 0; blocked = NaN/-1 → nothing emitted) and the last two are >= 0.
+                // The direction's continuation below (trigger && clear) never depends on this block.
+                if (g <= maxGap && clear && !NavBlock.isNarrowTop(fd) && ctx.ballisticLandable(fd)
+                        && out.canImprove(cx, y, cz, RUNUP_COST + AIR_COST[g] + Parkour.COMMIT_PENALTY)) {
                     // The walk-ONTO landing (c >= 2): emit whether or not we also overfly, so A* weighs
                     // landing-on vs flying-past and picks the cheaper. Backwards arc verification (the lazy
                     // inversion): the gap prisms + the corner pair of each crossed transition, in column

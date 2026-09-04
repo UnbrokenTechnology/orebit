@@ -132,6 +132,12 @@ public final class Pillar implements Movement {
         // off-P movement skips cuboidAt + MacroJump entirely so a uniform region is extracted on ONE axis only.
         NavGridCuboidsView cuboids = ctx.cuboids();
         if (!BlockPathfinder.MACRO_MOVES || cuboids == null || ctx.macroAxis() != Axes.AXIS_Y) {
+            // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE), before any read of the tail. Lower bound:
+            // emitted cost = COST + extraCost; requireFloor(feet) folds EXACTLY one place at placeCost() (the
+            // 3-arg form delegates to the scalar) unless the feet cell already reads standable (then none), or
+            // invalidates; requireAirVertical(y+3) only adds (>= 0). So COST + placeCost() on a non-standable
+            // feet cell, COST otherwise, is a true lower bound.
+            if (!out.canImprove(x, ny, z, ctx.standable(floorDesc) ? COST : COST + ctx.placeCost())) return;
             EditScratch e = ctx.edits().reset();
             // Place the footing, supported by the floor below (the bot's current floor — solid by invariant).
             e.requireFloor(x, ny, z, floorDesc); // read-once: floorDesc IS this cell's descriptor

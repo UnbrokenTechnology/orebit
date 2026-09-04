@@ -185,7 +185,13 @@ public final class Ascend implements Movement {
                 // Trapdoor dest (§5): a toggleable OPEN trapdoor one up closes into a standable hatch —
                 // the rise gate then runs on the TOGGLED topY below. Otherwise the build-a-step arm.
                 dstFloorToggle = ctx.trapdoorSetFloors(dstDesc);
-                if (!dstFloorToggle && !canGainPlacedStep) {
+                // Build arm: refuse a step the jump can't gain, then the canImprove probe
+                // (BlockPathfinder.CAN_IMPROVE_PROBE). Lower bound: emitted cost = (COST or COST*2.5) +
+                // floorHazard + bodyTransit + extraCost, all >= 0, and requireFootingOn on a non-standable dest
+                // folds 1 or 2 places at placeCost() each (or invalidates — nothing emitted), so
+                // COST + placeCost() is a true lower bound. The arm is the whole rest of the direction
+                // (sameLevelJump ran first, independently), so `continue` is exact.
+                if (!dstFloorToggle && (!canGainPlacedStep || !out.canImprove(nx, uy, nz, COST + ctx.placeCost()))) {
                     continue; // a placed full-cube step would sit 32 − startTopY > 20 above the start surface
                 }
             }

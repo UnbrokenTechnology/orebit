@@ -754,3 +754,33 @@ Two measurement rules this arc established (both now in CLAUDE.md's JMH paragrap
 
   Cumulative = ring ÷ morning-baseline − 1, e.g. FLOOD 16545.7 / 21028.8 = 0.787 → −21.3%. Plain terrain
   is where the ring pays: CLIFFS / OPEN / SHORT are each a quarter or more below the morning baseline.
+
+- **2026-09-04 (evening) — the can-improve probe SHIPPED.** `CandidateSink.canImprove(x,y,z[,mode],minCost)`
+  (default `true`) lets a movement that knows its destination and a provable lower-bound cost skip its
+  expensive tail (edit folds, prism verification) when the destination row already holds a g that
+  `currentG + minCost` cannot beat — exact by construction (a strict `<` mirrors relax's `>=` reject; an
+  absent row answers `true`, so no row creation changes; `TRACE ⇒ true`). `Nodes.find` is the probe-only
+  lookup, `Relaxer.canImprove` implements it, `BlockPathfinder.CAN_IMPROVE_PROBE` is the A/B arm, and
+  `RELAX_CENSUS` (`-Dorebit.relaxcensus`, bench `-Prelaxcensus`, `static final`) counts new/improved/worse
+  per movement. Probes in MineDown (micro), Descend (fold path), Pillar (micro), Ascend (build arm),
+  Diagonal, DiagonalParkour (before `verifyArc`) and Traverse (two-dest column rule on the fold path + the
+  bridge arm); Fall declined (its landing cell moves after any probe point), Parkour declined (needs the
+  offset-tier conjunct). Census: FLOOD 76% of emitted candidates are `worse`, 84% of those detectable at
+  the loose base bound (QUARRY 83%/88%, SPIRAL 48%/78%). `DESIGN-can-improve-probe.md`. Expansions
+  byte-identical on all 12 scenarios; JUnit 1187/0/0. µs/op, one arm per JVM, 2 runs each, vs the ring HEAD
+  `48fd0df` (SPIRAL / CLIFFS inside their run spread):
+
+  | scenario | HEAD `48fd0df` | + probe | Δ (this stage) | morning baseline | cumulative vs morning |
+  |---|---|---|---|---|---|
+  | FLOOD | 16846.5 | 15615.7 | −7.3% | 21028.8 | −25.7% |
+  | TOWER | 63.7 | 60.4 | −5.2% | 68.8 | −12.2% |
+  | BRIDGE | 40.5 | 38.8 | −4.3% | 52.6 | −26.2% |
+  | SPIRAL | 200.9 | 203.5 | +1.3% | 315.3 | −35.5% |
+  | QUARRY | 2853.5 | 2729.3 | −4.4% | 4670.5 | −41.6% |
+  | CLIFFS | 29.7 | 30.1 | +1.5% | 41.4 | −27.2% |
+  | OPEN | 24.7 | 24.5 | −1.1% | 33.8 | −27.6% |
+  | SHORT | 16.1 | 15.4 | −4.5% | 21.3 | −27.6% |
+  | MULTI | 287.5 | 267.6 | −6.9% | 347.7 | −23.0% |
+
+  Cumulative = probe ÷ morning-baseline − 1, e.g. FLOOD 15615.7 / 21028.8 = 0.743 → −25.7%. The edit-heavy
+  shapes are now a quarter (FLOOD) to two-fifths (QUARRY) below the morning baseline.

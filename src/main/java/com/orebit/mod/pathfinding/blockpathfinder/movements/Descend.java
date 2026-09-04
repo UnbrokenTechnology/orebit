@@ -8,6 +8,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.Movement;
 import com.orebit.mod.pathfinding.blockpathfinder.MovementContext;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerControl;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerView;
+import com.orebit.mod.worldmodel.navblock.NavBlock;
 
 /**
  * Step down exactly one block to a cardinal-adjacent floor cell (MOVEMENT-DESIGN.md §2, Tier 1) — the
@@ -89,6 +90,26 @@ public final class Descend implements Movement {
             // dstDesc long already resolved for the standability test.
             if (dstStandable && !ctx.ballisticLandable(dstDesc)) continue;
             int flags = MovementContext.flagsOf(packed);
+            // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE) — on the FOLD path only: when the dest's
+            // JUMP headroom is not flag-proven, the step-off transit below reads (and on flat ground breaks)
+            // the new-feet cell (nx,y,nz). headroomProves is pure (committed flags + the ANCESTOR diff), so
+            // hoisting it above the reset is exact; the value is reused below. Lower bound: emitted cost =
+            // (COST or COST*2.5) + floorHazard + bodyTransit + extraCost, every term >= 0; extraCost contains
+            // EXACTLY breakCost(feetD) (same per-pop stance) when requireAirToward(nx,y,nz) reaches its break
+            // arm, which it does iff the cell is not passable and not an openable kind (door / trapdoor /
+            // gate — the only free-pass / SET arms ahead of the break fold) and is breakable (else it
+            // invalidates and nothing is emitted). feetD is threaded into that call — no extra read.
+            boolean headroomProven = ctx.headroomProves(flags, nx, dy, nz, MovementContext.HEADROOM_JUMP);
+            long feetD = 0L;
+            if (!headroomProven) {
+                feetD = ctx.descriptorAt(nx, y, nz);
+                float lb = COST;
+                if (!ctx.passable(feetD) && !NavBlock.isDoor(feetD) && !NavBlock.isTrapdoor(feetD)
+                        && !NavBlock.isGate(feetD) && ctx.breakable(feetD)) {
+                    lb += ctx.breakCost(feetD);
+                }
+                if (!out.canImprove(nx, dy, nz, lb)) continue;
+            }
             EditScratch e = ctx.edits().reset();
             // §2b: fold the exit-door toggle onto this arm when leaving through a blocked (toggleable) feet door.
             if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
@@ -115,11 +136,11 @@ public final class Descend implements Movement {
             // The step-off head cell (nx,y+2,nz) sits ABOVE any such doorway (a door never reaches it), so it
             // stays a plain requireAir. A door reads non-passable (SHAPE_OTHER), so HEADROOM never proves clear
             // through one — this cold path always runs when a door is present; a door-free descend is unchanged.
-            if (!ctx.headroomProves(flags, nx, dy, nz, MovementContext.HEADROOM_JUMP)) {
+            if (!headroomProven) {
                 int entryEdge = MovementContext.ordinalOf(-d[0], -d[1]); // edge of the dest column the step enters
                 e.requireAir(nx, y + 2, nz);                  // head clearance stepping off (above any doorway)
                 e.requireAirToward(nx, y + 1, nz, entryEdge); // transit feet / new head — dest door upper half
-                e.requireAirToward(nx, y, nz, entryEdge);     // new feet — dest door lower half
+                e.requireAirToward(nx, y, nz, entryEdge, feetD); // new feet — dest door lower half (read-once: probe's read)
             }
             if (e.valid()) {
                 // Slow-FLOOR surcharge on the landing (same rule as Traverse/Diagonal; a PLACED step-down

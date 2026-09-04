@@ -122,10 +122,20 @@ public final class MineDown implements Movement {
         //      original single-step behaviour — emit exactly one mine-down candidate. ----
         NavGridCuboidsView cuboids = ctx.cuboids();
         if (!BlockPathfinder.MACRO_MOVES || cuboids == null || ctx.macroAxis() != Axes.AXIS_Y) {
+            // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE). Lower bound: emitted cost = COST +
+            // extraCost + lavaExposure, where requireAirVertical(F) folds (in its verdict order) nothing for a
+            // body-passable F, one SET (DOOR_TOGGLE_COST >= 0) for a toggleable closed trapdoor, else EXACTLY
+            // breakCost(fd) at the per-pop stance for a breakable F (or invalidates — nothing emitted); the
+            // lava term is >= 0. So COST (+ breakCost(fd) on the break arm) is a true lower bound. F's
+            // descriptor is the resident node floor — zero reads — and is threaded into the fold below.
+            final long fd = ctx.nodeFloorDesc();
+            float lb = COST;
+            if (!ctx.bodyPassable(fd) && !ctx.trapdoorSetClearsVertical(fd) && ctx.breakable(fd)) lb += ctx.breakCost(fd);
+            if (!out.canImprove(x, dy, z, lb)) return;
             EditScratch e = ctx.edits().reset();
             // The floor stood on: break it — or, when it is a toggleable CLOSED trapdoor, fold the §5
             // SET_OPEN instead (the hatch-drop; class doc) and drop through the opened wall panel.
-            e.requireAirVertical(x, y, z);
+            e.requireAirVertical(x, y, z, 0f, fd); // read-once: fd IS descriptorAt(x,y,z) (resolveNode)
             if (e.valid()) {
                 // Lava-exposure term (see the class doc's "Lava exposure" section): this node digs with
                 // its FEET in a cell reading lava (the mouth pool, or an ancestor's BROKEN_LAVA via the

@@ -187,7 +187,14 @@ public final class EditScratch {
      */
     public long requireAirToward(int x, int y, int z, int face) {
         if (!valid) return MovementContext.AIR_DESC;
-        long d = ctx.descriptorAt(x, y, z);
+        return requireAirToward(x, y, z, face, ctx.descriptorAt(x, y, z));
+    }
+
+    /** {@link #requireAirToward(int, int, int, int)} with the cell's descriptor already in hand (read-once
+     *  form — {@code d} MUST be this cell's {@code ctx.descriptorAt} value: that read is path-diff-aware and
+     *  blind to this scratch's own folds, so a value read earlier in the same candidate is bit-identical). */
+    public long requireAirToward(int x, int y, int z, int face, long d) {
+        if (!valid) return MovementContext.AIR_DESC;
         if (ctx.passable(d)) return d;
         if (ctx.doorEntryClear(d, face)) return d; // intact door, not blocking our entry → free passage
         // P2: a hand-toggleable door blocking our entry edge — fold a cheap OPEN/CLOSE SET (prefer over smashing)
@@ -328,7 +335,14 @@ public final class EditScratch {
      */
     public long requireAirVertical(int x, int y, int z, float stanceMult) {
         if (!valid) return MovementContext.AIR_DESC;
-        long d = ctx.descriptorAt(x, y, z);
+        return requireAirVertical(x, y, z, stanceMult, ctx.descriptorAt(x, y, z));
+    }
+
+    /** {@link #requireAirVertical(int, int, int, float)} with the cell's descriptor already in hand (read-once
+     *  form — {@code d} MUST be this cell's {@code ctx.descriptorAt} value, e.g. a resident node-cell
+     *  descriptor; that read is blind to this scratch's own folds, so an earlier read is bit-identical). */
+    public long requireAirVertical(int x, int y, int z, float stanceMult, long d) {
+        if (!valid) return MovementContext.AIR_DESC;
         if (ctx.bodyPassable(d)) return d;
         if (ctx.trapdoorSetClearsVertical(d)) {
             long toggled = NavBlock.withOpenableOpen(d, true); // SET_OPEN — swing the hatch out of the shaft

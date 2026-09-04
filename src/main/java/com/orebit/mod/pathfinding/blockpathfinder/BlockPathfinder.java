@@ -10,7 +10,7 @@ import com.orebit.mod.OrebitCommon;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalForcedCost;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
-import com.orebit.mod.pathfinding.blockpathfinder.movements.Traverse;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.*;
 import com.orebit.mod.worldmodel.hpa.RegionAddress;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
@@ -264,6 +264,62 @@ public final class BlockPathfinder {
      */
     public static boolean EDIT_OVERLAY = true;
 
+    /**
+     * A/B switch for the {@link CandidateSink#canImprove} work-skipping probe: {@code true} lets a movement
+     * ask, BEFORE its expensive tail (reads + break/place folds), whether a candidate whose final cost is at
+     * least {@code minCost} could still improve the destination's row, and skip the tail when it cannot;
+     * {@code false} answers {@code true} to every probe (the historical per-candidate read path). Byte-identical
+     * search results either way — the exactness argument: (1) a skipped candidate's real cost is
+     * {@code >= minCost} (every call site's bound is a proven lower bound), and IEEE float addition is
+     * monotone in each finite argument, so {@code currentG + minCost >= g[row]} implies
+     * {@code currentG + cost >= g[row]} — exactly relax's {@code tentative >= g[row]} "worse" reject, formed the
+     * same way; (2) {@code g[row]} can only DECREASE between the probe and the would-be relax (an earlier
+     * candidate of the same pop improving the same row), which only strengthens the reject; (3) the probe
+     * creates no row — an absent row answers {@code true}, so a first visit runs the full path and is interned
+     * by the same {@code intern}, in the same order, with the same index. No row is created for a skipped
+     * candidate today either: {@code intern} runs before relax's compare, but a first-visit row starts at
+     * {@code +inf} and is therefore ALWAYS an improvement, so the set of rows created equals the set of
+     * accepted first visits and a "worse" candidate never created one. Row indices, {@code parent[]}, heap push
+     * order, {@code EditPool.take()} order and {@code anyEdits} are unchanged. Under {@link #TRACE} the probe
+     * always answers {@code true} so every candidate still reaches relax and the {@code C} lines are identical.
+     */
+    public static boolean CAN_IMPROVE_PROBE = true;
+
+    /**
+     * Relax-outcome census ({@code -Dorebit.relaxcensus=true}): per-TIER1-movement counts of candidates that
+     * created a NEW row / IMPROVED an existing row / were WORSE / were worse even at the movement's loose base
+     * bound / were rejected by the corridor. Counts only, static, single-writer (bench / diagnostic — a census
+     * JVM's timings are meaningless, the {@code ReadCensus} rule). {@code static final} from a system property
+     * at class init so the JIT erases every hook when off. Dumped to stdout (and zeroed) at the end of every
+     * 256th {@code findPath} call, so each dump covers the preceding 256 searches.
+     */
+    static final boolean RELAX_CENSUS = Boolean.getBoolean("orebit.relaxcensus");
+    private static final long[] CENSUS_NEW = new long[MovementRegistry.TIER1.size()];
+    private static final long[] CENSUS_OK = new long[MovementRegistry.TIER1.size()];
+    private static final long[] CENSUS_WORSE = new long[MovementRegistry.TIER1.size()];
+    private static final long[] CENSUS_WORSE_BY_BASE = new long[MovementRegistry.TIER1.size()];
+    private static final long[] CENSUS_CORRIDOR = new long[MovementRegistry.TIER1.size()];
+    private static int censusCalls;
+    /** Loose per-movement lower bound (the base constant alone — the cheapest arm), TIER1 order. */
+    private static final float[] CENSUS_BASE = {
+        Traverse.FLAT_COST, Diagonal.COST, Ascend.COST, Descend.COST, Fall.BASE_COST, Pillar.COST, MineDown.COST,
+        Math.min(Math.min(Swim.UP_COST, Swim.DOWN_COST), Swim.COST), SprintSwim.COST, StartSprintSwim.COST,
+        Surface.COST, Climb.CLIMB_DOWN_COST, Parkour.RUNUP_COST, DiagonalParkour.RUNUP_COST, WalkOff.COST,
+        SprintSwim.COST /* min DiagonalSprintSwim MOVE_COST (axis moves) */, RideBubbleColumn.RIDE_BASE,
+        EndSprintSwim.COST, ExitWater.COST, DiagonalAscend.COST, DiagonalDescend.COST };
+
+    /** The census table (see {@link #RELAX_CENSUS}); empty when the census is off. */
+    public static String relaxCensusReport() {
+        StringBuilder sb = new StringBuilder("[RelaxCensus] move            new       ok    worse  worse@base corridor\n");
+        for (int i = 0; i < CENSUS_NEW.length; i++) {
+            long n = CENSUS_NEW[i], ok = CENSUS_OK[i], w = CENSUS_WORSE[i], wb = CENSUS_WORSE_BY_BASE[i], c = CENSUS_CORRIDOR[i];
+            if (n + ok + w + c == 0) continue;
+            sb.append(String.format("[RelaxCensus] %-14s %8d %8d %8d %10d %8d%n",
+                    MovementRegistry.TIER1.get(i).getClass().getSimpleName(), n, ok, w, wb, c));
+        }
+        return sb.toString();
+    }
+
     // NOTE (E1/E2, 2026-07): a per-pop edit-bbox relevance gate was implemented, measured, and DELETED
     // per protocol (design doc deleted post-refutation; rationale in docs/Optimizations/08_measure_everything.md):
     // a counter probe put the envelope-disjoint pop
@@ -463,6 +519,18 @@ public final class BlockPathfinder {
                     if (++mapSize >= mapGrowAt) growMap();
                     return row;
                 }
+                if (mapKey[slot] == k) return row;
+                slot = (slot + 1) & mapMask;
+            }
+        }
+
+        /** Row for key {@code k}, or {@code -1} when absent. Pure: the same {@link #slotFor} + linear probe as
+         *  {@link #intern}, but creates nothing and grows nothing — the {@link CandidateSink#canImprove} lookup. */
+        int find(long k) {
+            int slot = slotFor(k, mapMask);
+            for (;;) {
+                int row = mapRow[slot];
+                if (row == -1) return -1;
                 if (mapKey[slot] == k) return row;
                 slot = (slot + 1) & mapMask;
             }
@@ -952,6 +1020,11 @@ public final class BlockPathfinder {
 
         LAST_EXPANSIONS_TL.get()[0] = expansions; // instrumentation seam — the just-finished search's node count
         LAST_BUDGET_HIT_TL.get()[0] = budgetHit;  // telemetry: was the search bound by its node/time cap
+        if (RELAX_CENSUS && (++censusCalls & 255) == 0) {
+            System.out.print(relaxCensusReport());
+            Arrays.fill(CENSUS_NEW, 0L); Arrays.fill(CENSUS_OK, 0L); Arrays.fill(CENSUS_WORSE, 0L);
+            Arrays.fill(CENSUS_WORSE_BY_BASE, 0L); Arrays.fill(CENSUS_CORRIDOR, 0L);
+        }
 
         if (reachedRow == -1) {
             if (Debug.ENABLED) explainFailure(ctx, sx, sy, sz, gx, gy, gz, expansions, budgetHit, bestX, bestY, bestZ, confineBound);
@@ -1141,12 +1214,34 @@ public final class BlockPathfinder {
             relax(nx, ny, nz, destMode, cost, scratch);
         }
 
+        /** The work-skipping probe in the expanding node's mode — see {@link BlockPathfinder#CAN_IMPROVE_PROBE}. */
+        @Override
+        public boolean canImprove(int nx, int ny, int nz, float minCost) {
+            return canImprove(nx, ny, nz, currentMode, minCost);
+        }
+
+        /**
+         * Mode-explicit probe: {@code false} iff a row for {@code (nx,ny,nz,destMode)} exists and
+         * {@code currentG + minCost >= g[row]} — the exact "worse" reject relax would issue for any candidate
+         * costing {@code >= minCost}. Creates no row (so a first visit still interns identically), and answers
+         * {@code true} under {@link BlockPathfinder#TRACE} so every candidate still reaches relax and the trace's
+         * {@code C} lines are byte-identical. The corridor / region-field rejects are deliberately left to relax
+         * ({@code true} is always safe; they need no parity here).
+         */
+        @Override
+        public boolean canImprove(int nx, int ny, int nz, int destMode, float minCost) {
+            if (!CAN_IMPROVE_PROBE || TRACE) return true;
+            int row = nodes.find(key(nx, ny, nz, destMode));
+            return row < 0 || currentG + minCost < nodes.g[row];
+        }
+
         private void relax(int nx, int ny, int nz, int destMode, float cost, EditScratch scratch) {
             // Corridor confinement (HPA-IMPLEMENTATION.md §9): never relax a candidate outside the window's
             // box. This is the single choke point through which every discovered cell passes, so one check
             // here confines the whole search without touching any movement. The start cell is interned
             // directly (not via accept), so it is always admitted even at the box edge.
             if (bound != null && !bound.allows(nx, ny, nz)) {
+                if (RELAX_CENSUS) CENSUS_CORRIDOR[move]++;
                 if (TRACE) traceCand(nx, ny, nz, cost, "corridor");
                 return;
             }
@@ -1163,6 +1258,14 @@ public final class BlockPathfinder {
             float tentative = currentG + cost;
             long nKey = key(nx, ny, nz, destMode);     // mode is part of the identity → distinct row per mode
             int row = nodes.intern(nKey, nx, ny, nz, destMode);
+            if (RELAX_CENSUS) {
+                float old = nodes.g[row];
+                if (old == Float.POSITIVE_INFINITY) CENSUS_NEW[move]++;
+                else if (tentative >= old) {
+                    CENSUS_WORSE[move]++;
+                    if (currentG + CENSUS_BASE[move] >= old) CENSUS_WORSE_BY_BASE[move]++;
+                } else CENSUS_OK[move]++;
+            }
             if (tentative >= nodes.g[row]) { // new rows start at +inf, so this also admits first visits
                 if (TRACE) traceCand(nx, ny, nz, cost, "worse");
                 return;

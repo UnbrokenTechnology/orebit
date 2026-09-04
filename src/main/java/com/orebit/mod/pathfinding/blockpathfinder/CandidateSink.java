@@ -48,4 +48,27 @@ public interface CandidateSink {
     default void accept(int x, int y, int z, float cost, int mode) {
         accept(x, y, z, cost, null, mode);
     }
+
+    /**
+     * Can a candidate at floor cell {@code (x,y,z)}, in the expanding node's mode, whose FINAL cost is at
+     * least {@code minCost}, possibly be accepted by this sink? {@code true} keeps behaviour identical (the
+     * default for every passive/diagnostic sink — {@code RootSink}, {@code explainFailure}'s lambda, the test
+     * sinks); the search's relaxer answers {@code false} exactly when a row for the cell already exists and
+     * {@code currentG + minCost >= g[row]}, in which case the movement may skip the candidate's remaining
+     * work: relax would have rejected it as "worse" after touching nothing but the row index. A probe that
+     * answers {@code true} obliges nothing — the movement runs its full path and {@code accept}s as before.
+     *
+     * <p><b>{@code minCost} MUST be a true lower bound of every cost this call site can emit for the cell.</b>
+     * A bound that is not one is a silent behaviour change (a skipped candidate that would have improved).
+     * The probe is not an extra hash lookup on the skip path — it is the {@code intern} lookup relax would
+     * have done, hoisted; only the no-skip path pays a second, cache-hot re-probe.
+     */
+    default boolean canImprove(int x, int y, int z, float minCost) {
+        return true;
+    }
+
+    /** Mode-explicit form of {@link #canImprove(int, int, int, float)} for the mode-transition moves. */
+    default boolean canImprove(int x, int y, int z, int mode, float minCost) {
+        return true;
+    }
 }

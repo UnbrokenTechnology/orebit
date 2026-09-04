@@ -218,6 +218,21 @@ public final class Traverse implements Movement {
                     // Legacy micro emit — the pre-macro flat-walk single step, plus the pass-through
                     // hazard/slow surcharge for the destination body (zero-read when the flag bits are
                     // clear; the edit-folding form breaks through a bush/web where that's cheaper).
+                    //
+                    // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE) on the FOLD path only — when the
+                    // flags cannot prove WALK headroom, requireBodyClearToward reads/breaks up to two cells.
+                    // TWO-DEST COLUMN RULE: this arm `continue`s only when it EMITS; an invalid arm falls
+                    // through, and with a standable dest the only other arm this column can reach is
+                    // step-assist onto (nx,y+1,nz) (close-and-stand / climbable-top / bridge all need
+                    // !standable). So the column is skipped as a whole iff NEITHER dest can improve — then
+                    // no arm could be accepted whichever way the fall-through goes. Bounds: this arm emits
+                    // cost(ctx,pd) + bodyTransit + extraCost (>= cost(ctx,pd)); step-assist emits
+                    // cost(ctx, pud|toggled) + ... >= FLAT_COST (cost() = FLAT_COST[*2.5] + hazard >= 0).
+                    if (!ctx.headroomProves(flags, nx, y, nz, MovementContext.HEADROOM_WALK)
+                            && !out.canImprove(nx, y, nz, cost(ctx, pd))
+                            && !out.canImprove(nx, y + 1, nz, FLAT_COST)) {
+                        continue;
+                    }
                     EditScratch e = ctx.edits().reset();
                     if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
                     // Dest floor top threaded for the §4 exact-fit body rules (a ≤3/16 plate floor skips the
@@ -336,6 +351,11 @@ public final class Traverse implements Movement {
 
             if (built && !standable
                     && MovementContext.rise(0, 16, sTop) <= MovementContext.STEP_ASSIST_MAX_RISE) {
+                // Bridge arm — the LAST arm of the column, so skipping it is exact. canImprove probe
+                // (BlockPathfinder.CAN_IMPROVE_PROBE). Lower bound: emitted cost = cost(ctx,pd) + bodyTransit
+                // + extraCost, where requireFloor on a non-standable pd folds EXACTLY one place at placeCost()
+                // (or invalidates — nothing emitted) and every other term is >= 0.
+                if (!out.canImprove(nx, y, nz, cost(ctx, pd) + ctx.placeCost())) continue;
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
                 if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
