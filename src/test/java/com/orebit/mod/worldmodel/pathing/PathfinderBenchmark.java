@@ -109,7 +109,7 @@ public class PathfinderBenchmark {
 
     @Param({"TOWER", "OPEN", "UPOVER_OPEN", "UPOVER_WALL", "SHORT", "MULTI", "FLOOD", "CLIFFS",
             "BRIDGE", "SPIRAL", "SETUP", "SETUP_MACRO", "SWIMPOOL", "SWIM1X1", "SHORELINE", "HATCHES",
-            "LATTICE", "GAPS", "QUARRY", "PLUNGE"})
+            "LATTICE", "GAPS", "QUARRY", "PLUNGE", "CUSHION"})
     private String scenario;
 
     /**
@@ -448,6 +448,30 @@ public class PathfinderBenchmark {
                 corridor = null;
                 caps = BotCaps.DEFAULT;
                 plungeSanityDryRun();
+                break;
+            case "CUSHION":
+                // The SOFT DEEP-DROP guard (owner-requested 2026-09-03) -- the case that defeats BOTH
+                // nibble jobs at once, and the only fixture where iterating the depth bit as a STEP could
+                // pay. PLUNGE's 20-deep hard drop is refused, so the scan is all that is paid; here the
+                // drop is 40 onto HAY (fallSoftness FIFTH, x0.2), so the gate ACCEPTS it --
+                // (40-3)*0.2 = 7.4 against a budget of 13 -- and the cost lands in three places at once:
+                //
+                //   * job 2 cannot fire at all: fg saturates at 14, so the landing is outside its window;
+                //   * job 3 fires but skips only 14 of the 40, leaving ~26 scan reads;
+                //   * because the landing is ACCEPTED, tryLanding then walks all 40 cells again for the
+                //     transit verify -- which no amount of scan cleverness can avoid.
+                //
+                // So ~66 reads per cardinal against a bit that saves 14. That asymmetry is the measurement:
+                // a one-shot skip is the wrong shape for a column this deep, and a stepped one is the
+                // question. Hay landings sit at ISOLATED cells (every 8th ridge position, on alternating
+                // sides) so an accepted drop is a terminal node -- a walkable landing plate would let the
+                // search flood 40 blocks below the goal and swamp what is being measured.
+                grid = buildCushionWorld();
+                start = CUSHION_START;
+                goal = CUSHION_GOAL;
+                corridor = null;
+                caps = BotCaps.DEFAULT;
+                cushionSanityDryRun();
                 break;
             default:
                 throw new IllegalArgumentException("unknown scenario: " + scenario);
@@ -1898,6 +1922,68 @@ public class PathfinderBenchmark {
                     + "across the drops scores ~30) "
                     + "-- something is cutting across the drops, so the doomed phase-2 descents this "
                     + "fixture exists to price are no longer being paid");
+        }
+    }
+
+    // --- CUSHION geometry: PLUNGE's serpentine lifted to y=44 over a 40-deep drop, with HAY BALES at y=4
+    //     under isolated ridge positions. The numbers are chosen so the drop is ACCEPTED rather than
+    //     refused, which is what separates this fixture from PLUNGE: 40 deep against hay's x0.2 gives
+    //     (40-3)*0.2 = 7.4, inside the 13 budget, where the same drop onto stone would be 37 and refused.
+    //     Cardinals that miss a hay cell fall through built AIR to the grid floor and reject after a full
+    //     ~44-read descent, so BOTH the accepted and the refused deep column are exercised in one fixture.
+    static final int CUSHION_Y = 44, CUSHION_HAY_Y = 4, CUSHION_HAY_PITCH = 8;
+    static final BlockPos CUSHION_START = new BlockPos(PLUNGE_X0, CUSHION_Y, PLUNGE_ROWS[0]);
+    static final BlockPos CUSHION_GOAL =
+            new BlockPos(PLUNGE_X0, CUSHION_Y, PLUNGE_ROWS[PLUNGE_ROWS.length - 1]);
+
+    static NavGridView buildCushionWorld() {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState hay = Blocks.HAY_BLOCK.defaultBlockState();
+        DenseWorld w = new DenseWorld(-1, 3);
+        // The ridge: the same serpentine as PLUNGE, raised so the drop is 40 rather than 20.
+        for (int r = 0; r < PLUNGE_ROWS.length; r++) {
+            w.fill(PLUNGE_X0, PLUNGE_X1, CUSHION_HAY_Y + 1, CUSHION_Y, PLUNGE_ROWS[r], PLUNGE_ROWS[r], stone);
+            if (r + 1 < PLUNGE_ROWS.length) {
+                int joinX = (r % 2 == 0) ? PLUNGE_X1 : PLUNGE_X0;
+                w.fill(joinX, joinX, CUSHION_HAY_Y + 1, CUSHION_Y, PLUNGE_ROWS[r], PLUNGE_ROWS[r + 1], stone);
+            }
+        }
+        // Isolated hay landings. Alternating sides and an 8-block pitch keep every hay cell surrounded by
+        // air at its own level, so an accepted drop terminates instead of opening a second walkable plate.
+        for (int r = 0; r < PLUNGE_ROWS.length; r++) {
+            for (int x = PLUNGE_X0 + 4; x <= PLUNGE_X1 - 4; x += CUSHION_HAY_PITCH) {
+                int dz = ((x / CUSHION_HAY_PITCH) % 2 == 0) ? -1 : 1;
+                w.set(x, CUSHION_HAY_Y, PLUNGE_ROWS[r] + dz, hay);
+            }
+        }
+        return w.build();
+    }
+
+    /**
+     * Setup-time (NOT measured) shape check for CUSHION. Beyond the usual found/non-partial pair it asserts
+     * the plan is LONG, for the same reason PLUNGE does but with an extra failure mode to catch: if the
+     * softness maths ever drifts so that a 40-block drop onto hay stops being accepted, the fixture
+     * degenerates into PLUNGE (all rejects, no verify walks) and silently stops measuring the accepted deep
+     * column it exists for. A short plan is the other direction -- the bot taking a drop as a SHORTCUT,
+     * which the isolated hay cells are shaped to prevent.
+     */
+    private void cushionSanityDryRun() {
+        var plan = BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        int expansions = BlockPathfinder.lastExpansions();
+        System.out.println("[PathfinderBenchmark] CUSHION sanity: found=" + (plan != null)
+                + " partial=" + BlockPathfinder.lastWasPartial()
+                + " expansions=" + expansions + " planSize=" + (plan == null ? 0 : plan.size()));
+        if (plan == null) {
+            throw new IllegalStateException("CUSHION did not find a path -- the serpentine is broken");
+        }
+        if (BlockPathfinder.lastWasPartial()) {
+            throw new IllegalStateException("CUSHION returned a PARTIAL -- the ridge walk exceeded the node "
+                    + "budget; it no longer measures a completed route");
+        }
+        if (plan.size() < 150) {
+            throw new IllegalStateException("CUSHION plan is only " + plan.size() + " steps -- the bot is "
+                    + "using a hay drop as a shortcut, so the ridge walk that pays for the deep scans is "
+                    + "no longer the route");
         }
     }
 }
