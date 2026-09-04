@@ -6,6 +6,15 @@ package com.orebit.mod.pathfinding.blockpathfinder;
  * {@link BlockPathPlan} carries the chosen move per step) and runs the relaxation. Keeping the move's
  * job to "emit (cell, cost)" lets the search internals (open set, g-scores, came-from) stay private to
  * {@link BlockPathfinder}.
+ *
+ * <p><b>Exactly ONE class in {@code src/main} implements this: {@code BlockPathfinder.Relaxer}.</b> That is
+ * deliberate and load-bearing: with a single loaded implementor the JIT binds every {@code out.accept} /
+ * {@code out.canImprove} site inside the movements statically (class-hierarchy analysis, no type guard, the
+ * relaxer inlined into the movement); a second implementor makes those ~45 sites bimorphic (a guard per
+ * call) and a third makes them megamorphic (itable dispatch, no inlining) for the rest of the JVM's life.
+ * Diagnostics that need to observe a movement's candidates without relaxing drive the SAME {@code Relaxer}
+ * in its passive mode ({@code Relaxer.drivePassive} + {@code BlockPathfinder.PassiveListener}) — never a
+ * new implementor. Test sinks live in {@code src/test} (a separate JVM from production).
  */
 public interface CandidateSink {
 
@@ -37,8 +46,9 @@ public interface CandidateSink {
      * plain {@link #accept(int,int,int,float,EditScratch)} overloads, which preserve the current node's mode.
      *
      * <p>This is a {@code default} (delegating to the mode-agnostic overload) so {@link CandidateSink} keeps a
-     * single abstract method and stays usable as a lambda — the real search relaxer overrides it to honour the
-     * mode, while diagnostic/probe sinks (which never expand transition edges meaningfully) just ignore it.
+     * single abstract method and stays usable as a lambda in tests — the real search relaxer overrides ALL
+     * FOUR accept overloads (so no production call bounces through a default), while test/probe sinks (which
+     * never expand transition edges meaningfully) just ignore it.
      */
     default void accept(int x, int y, int z, float cost, EditScratch edits, int mode) {
         accept(x, y, z, cost, edits);
@@ -52,8 +62,8 @@ public interface CandidateSink {
     /**
      * Can a candidate at floor cell {@code (x,y,z)}, in the expanding node's mode, whose FINAL cost is at
      * least {@code minCost}, possibly be accepted by this sink? {@code true} keeps behaviour identical (the
-     * default for every passive/diagnostic sink — {@code RootSink}, {@code explainFailure}'s lambda, the test
-     * sinks); the search's relaxer answers {@code false} exactly when a row for the cell already exists and
+     * default for the test sinks, and what the relaxer's passive diagnostic mode answers); the search's
+     * relaxer answers {@code false} exactly when a row for the cell already exists and
      * {@code currentG + minCost >= g[row]}, in which case the movement may skip the candidate's remaining
      * work: relax would have rejected it as "worse" after touching nothing but the row index. A probe that
      * answers {@code true} obliges nothing — the movement runs its full path and {@code accept}s as before.

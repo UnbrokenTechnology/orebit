@@ -784,3 +784,86 @@ Two measurement rules this arc established (both now in CLAUDE.md's JMH paragrap
 
   Cumulative = probe ÷ morning-baseline − 1, e.g. FLOOD 15615.7 / 21028.8 = 0.743 → −25.7%. The edit-heavy
   shapes are now a quarter (FLOOD) to two-fifths (QUARRY) below the morning baseline.
+
+- **2026-09-04 (night) — dispatch de-megamorphization SHIPPED.** Four mechanical changes, all
+  byte-identical (11/11 shape scenarios match expansion-for-expansion; JUnit 1189/0/0 — 1187 + 2 new):
+  (1) the 21-way `Movement.candidates` interface-dispatch loop is UNROLLED into 21 direct calls on
+  concrete-typed final singletons in exact `TIER1` order — the mechanism of
+  `docs/Optimizations/01_block_reading.md` §4, one statically-bound site per receiver class, pinned by
+  `MovementRegistry.TIER1_UNROLLED` + `UnrolledDispatchOrderTest`; (2) `Relaxer` is now the ONLY
+  `CandidateSink` implementor in `src/main` — `RootSink` and the `explainFailure` lambda are replaced by
+  `Relaxer.drivePassive` + a private `PassiveListener`, so every `out.accept` site inside the movements is
+  monomorphic in production too (the root diagnostic ran on every in-game search and had made them bimorphic;
+  one failure dump made them megamorphic for the rest of the JVM's life — log text unchanged); (3) `h` is
+  stored per row (`Nodes.h[]`) instead of recomputed per pop; (4) the heap keys are packed `(f,g)` longs —
+  one `long` compare instead of a float pair, with a written −0.0/NaN proof and a 20M-pair randomized check.
+  µs/op, one arm per JVM, 2 runs each, vs the probe HEAD `badba96` (mc-1.21's merge of core `418f904`):
+
+  | scenario | HEAD `badba96` | + dispatch | Δ (this stage) | morning baseline | cumulative vs morning |
+  |---|---|---|---|---|---|
+  | FLOOD | 15660.2 | 14961.3 | −4.5% | 21028.8 | −28.9% |
+  | TOWER | 60.8 | 58.4 | −4.0% | 68.8 | −15.1% |
+  | BRIDGE | 38.0 | 35.2 | −7.3% | 52.6 | −33.1% |
+  | SPIRAL | 205.5 | 191.0 | −7.1% | 315.3 | −39.4% |
+  | QUARRY | 2698.4 | 2629.2 | −2.6% | 4670.5 | −43.7% |
+  | CLIFFS | 30.1 | 28.4 | −5.6% | 41.4 | −31.4% |
+  | OPEN | 24.0 | 23.4 | −2.4% | 33.8 | −30.8% |
+  | SHORT | 14.9 | 14.4 | −3.4% | 21.3 | −32.4% |
+  | MULTI | 269.4 | 265.9 | −1.3% | 347.7 | −23.5% |
+
+  Cumulative = dispatch ÷ morning-baseline − 1, e.g. FLOOD 14961.3 / 21028.8 = 0.711 → −28.9%. Every
+  scenario except MULTI and TOWER is now ≥ 29% below the morning baseline; QUARRY is at 56% of it.
+
+- **2026-09-04 — in-game flagship per-search timing, post-arc (measured at core `418f904`, i.e. AFTER the
+  can-improve probe and BEFORE the dispatch commit above).** One long-flagship run (`-Goal 1999,-18,1995`,
+  `-BudgetTicks 60000 -BotDebug`, `pathing.async=false` per the autotest pins), parsed from the `path TIMING`
+  lines of `run/autotest/logs/latest.log`. **Non-determinism caveat (CLAUDE.md):** the long flagship is
+  NEVER deterministic — route, distance and search count differ every run — so these are per-node cost
+  distributions from ONE run, not a paired comparison and not a verdict on the route. Verdict of the run
+  itself: `result=FAIL reason=tick budget exhausted ticks=60000`, `alive=true`, `navGaveUp=false`,
+  `navstat_outcome=in-progress`, 33 blocks XZ short of the goal, `navstat_searches=283`,
+  `navstat_expansionsTotal=402613`, `navstat_capHit=3`, `navstat_partial=3`, `navstat_routeEfficiency=1.44`.
+  Post-arc: 285 timed searches (9 with ≥10k expansions, 276 carrying edits), 404,439 expansions, 917.1 ms of
+  total search wall-clock. The "pre-arc reference" is `run3-longsync-console.log` (2026-08-19) — a DIFFERENT
+  corridor (`(60,179,253)→(200,133,337)`, 27 searches), so it is a loose reference only. Per-search ns/node
+  is total-time ÷ expansions, so tiny searches (setup-dominated) inflate the top of the distribution; the
+  ≥1k / ≥10k rows are the per-node cost that matters at scale.
+
+  | set | n | min | median | p90 | max | mean |
+  |---|---|---|---|---|---|---|
+  | post-arc, all searches | 285 | 806 | 5846 | 17862 | 125900 | 8660 |
+  | post-arc, ≥1,000 expansions | 48 | 806 | 2443 | 2899 | 23064 | 2729 |
+  | post-arc, ≥10,000 expansions | 9 | 971 | 1582 | 3012 | 3141 | 2047 |
+  | pre-arc ref, all searches | 27 | 2976 | 6320 | 16791 | 50977 | 10911 |
+  | pre-arc ref, ≥1,000 expansions | 8 | 2976 | 4321 | 16919 | 36412 | 8570 |
+  | pre-arc ref, ≥10,000 expansions | 3 | 2976 | 3171 | 3941 | 4133 | 3427 |
+
+  By expansion bucket (post-arc):
+
+  | bucket | n | median µs | median ns/node | max µs |
+  |---|---|---|---|---|
+  | 0–100 | 139 | 323 | 9921 | 1134 |
+  | 100–1000 | 98 | 992 | 3161 | 3639 |
+  | 1000–10000 | 39 | 5082 | 2445 | 65757 |
+  | 10000–40000 | 6 | 47847 | 2836 | 56411 |
+  | 40000–∞ | 3 | 57016 | 1425 | 63274 |
+
+  Searches with ≥ 10,000 expansions (post-arc):
+
+  | # | expansions | total µs | ns/node | edits | result | from → to |
+  |---|---|---|---|---|---|---|
+  | 1 | 40001 | 57015.5 | 1425 | +edits | PARTIAL-29wp | (356, 47, 410) → (359, 31, 423) |
+  | 2 | 24002 | 30598.2 | 1275 | +edits | FOUND-53wp | (434, 67, 608) → (464, 65, 631) |
+  | 3 | 26611 | 25841.5 | 971 | +edits | FOUND-49wp | (434, 67, 611) → (464, 65, 631) |
+  | 4 | 40001 | 63274.3 | 1582 | +edits | PARTIAL-17wp | (928, 54, 1094) → (936, 72, 1096) |
+  | 5 | 40001 | 55051.0 | 1376 | +edits | PARTIAL-17wp | (928, 54, 1094) → (936, 72, 1096) |
+  | 6 | 17959 | 56411.3 | 3141 | +edits | FOUND-42wp | (1904, 9, 1999) → (1946, -5, 1999) |
+  | 7 | 18188 | 52084.3 | 2864 | +edits | FOUND-38wp | (1908, 6, 1997) → (1946, -5, 1999) |
+  | 8 | 17628 | 52530.4 | 2980 | +edits | FOUND-35wp | (1911, 3, 1994) → (1946, -5, 1999) |
+  | 9 | 15524 | 43609.3 | 2809 | +edits | FOUND-31wp | (1915, 0, 1993) → (1946, -5, 1999) |
+
+  Reading: the three 40k-node cap-hit floods ran 1275–1582 ns/node (55–63 ms each) against the owner's
+  pre-arc ~100–150 ms recollection for the same class of search; the ≥1k-expansion population (48 searches)
+  sits at median 2443 / p90 2899 ns/node. 39% of all searches are <100 expansions (setup-dominated, ~10 µs
+  per node as logged). 5 further `FOUND-0wp` lines (start already at goal, 110–305 µs of setup, logged as
+  `- ns/node`) were excluded as having no per-node cost.

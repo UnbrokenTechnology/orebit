@@ -24,7 +24,8 @@ import net.minecraft.core.BlockPos;
  * found within the loaded nav grid / expansion budget.
  *
  * <h2>Movement-driven expansion</h2>
- * A node is expanded by iterating {@link MovementRegistry#TIER1}: each {@link Movement} reads the live
+ * A node is expanded by calling each {@link MovementRegistry#TIER1} movement in order (unrolled into 21 direct
+ * calls on the concrete singletons — see the dispatch site): each {@link Movement} reads the live
  * geometry of the cells it touches (via {@link MovementContext}) and emits its own valid destination
  * cells with a tick cost. The coarse 2-bit grid is used only as the cheap "is this cell built/loaded"
  * gate ({@link MovementContext#built}); the precise per-move checks (head clearance for a jump, the
@@ -308,6 +309,22 @@ public final class BlockPathfinder {
         SprintSwim.COST /* min DiagonalSprintSwim MOVE_COST (axis moves) */, RideBubbleColumn.RIDE_BASE,
         EndSprintSwim.COST, ExitWater.COST, DiagonalAscend.COST, DiagonalDescend.COST };
 
+    /**
+     * The receiver order of the UNROLLED per-pop dispatch in {@link #findPath} (unit 1), element {@code i} being
+     * the singleton whose call is preceded by {@code relaxer.move = i}. It MUST equal {@link
+     * MovementRegistry#TIER1} element-for-element — {@code nodes.move[]} indexes TIER1 for reconstruct / trace /
+     * the census, and the order is the cost-tie priority. Pinned by {@code UnrolledDispatchOrderTest}; this
+     * array is never dispatched through (it exists only to make the pin checkable).
+     */
+    static final Movement[] TIER1_UNROLLED = {
+        MovementRegistry.TRAVERSE, MovementRegistry.DIAGONAL, MovementRegistry.ASCEND, MovementRegistry.DESCEND,
+        MovementRegistry.FALL, MovementRegistry.PILLAR, MovementRegistry.MINE_DOWN, MovementRegistry.SWIM,
+        MovementRegistry.SPRINT_SWIM, MovementRegistry.START_SPRINT_SWIM, MovementRegistry.SURFACE,
+        MovementRegistry.CLIMB, MovementRegistry.PARKOUR, MovementRegistry.DIAGONAL_PARKOUR,
+        MovementRegistry.WALK_OFF, MovementRegistry.DIAGONAL_SPRINT_SWIM, MovementRegistry.RIDE_BUBBLE_COLUMN,
+        MovementRegistry.END_SPRINT_SWIM, MovementRegistry.EXIT_WATER, MovementRegistry.DIAGONAL_ASCEND,
+        MovementRegistry.DIAGONAL_DESCEND };
+
     /** The census table (see {@link #RELAX_CENSUS}); empty when the census is off. */
     public static String relaxCensusReport() {
         StringBuilder sb = new StringBuilder("[RelaxCensus] move            new       ok    worse  worse@base corridor\n");
@@ -438,7 +455,7 @@ public final class BlockPathfinder {
      *   <li><b>Index</b> — open-addressing {@code long→row} map (linear probe, power-of-two). Empty slot is
      *       marked by {@code idx == -1}, so no key sentinel is needed; the {@code long} key is never boxed.
      *   <li><b>Open set</b> — a binary min-heap of row indices keyed by the {@code f} snapshot at push time
-     *       ({@code heapF}). Lazy decrease-key: a relaxed-lower node is pushed again, and a pop whose
+     *       ({@code heapKey}, the packed (f, g) pair). Lazy decrease-key: a relaxed-lower node is pushed again, and a pop whose
      *       snapshot exceeds the row's current {@code f} is stale and skipped (the array-form of the old
      *       {@code current.g > gScore.get(key)} check; equivalent because {@code f = g + h} with {@code h}
      *       fixed per cell). All per-call sizing; reused across nodes, not reallocated per node.
@@ -449,6 +466,10 @@ public final class BlockPathfinder {
         long[] key;
         int[] x, y, z;
         float[] g, f;
+        float[] h;             // the heuristic at this cell, written by relax beside f (unit 3: the per-pop
+                               // h(cx,cy,cz) re-evaluation is redundant — h is a pure function of the cell and
+                               // the per-search constants — so the pop reads the value relax already computed.
+                               // NEVER derived as f - g: float rounding makes that a different number.)
         int[] parent;          // predecessor row, -1 at the start
         int[] move;            // MovementRegistry.TIER1 index, -1 at the start
         int[] mode;            // movement mode at this node (MovementContext.MODE_STANDING / MODE_PRONE)
@@ -466,9 +487,11 @@ public final class BlockPathfinder {
         // Ties in f are broken toward the LARGER g (the node nearer the goal, i.e. smaller h). On the
         // big equal-f plateaus a follow-bot hits on open ground, this dives at the goal instead of
         // fanning out, popping far fewer nodes — and it's optimality-neutral (it only orders ties).
+        // The (f, g) snapshot at push time is ONE packed long per entry (see heapKey): the old
+        // (heapF, heapG) float pair, mapped so that "smaller f, ties to larger g" is a single signed
+        // long compare. Same heap shape, same comparisons, half the stores.
         int[] heap;
-        float[] heapF;
-        float[] heapG;         // g snapshot at push, parallel to heapF — the tie-breaker
+        long[] heapKey;        // packed (f, g) snapshot at push, parallel to heap — the ordering key
         int heapSize;
         float poppedF;         // f snapshot of the last pop() — the caller's staleness test
 
@@ -479,6 +502,7 @@ public final class BlockPathfinder {
             z = new int[nodeHint];
             g = new float[nodeHint];
             f = new float[nodeHint];
+            h = new float[nodeHint];
             parent = new int[nodeHint];
             move = new int[nodeHint];
             mode = new int[nodeHint];
@@ -489,8 +513,7 @@ public final class BlockPathfinder {
             mapMask = mapCap - 1;
             mapGrowAt = mapCap * 3 / 4;
             heap = new int[nodeHint];
-            heapF = new float[nodeHint];
-            heapG = new float[nodeHint];
+            heapKey = new long[nodeHint];
         }
 
         /**
@@ -551,48 +574,82 @@ public final class BlockPathfinder {
             return n;
         }
 
+        /**
+         * The packed open-set ordering key for an {@code (f, g)} snapshot: {@code sortable(f)} in the high
+         * 32 bits, {@code 0x7FFFFFFF - sortable(g)} in the low 32 bits. {@link #sortable} is the classic
+         * monotone IEEE-754 → signed-int map (identity on non-negative floats, bit-flip of the magnitude on
+         * negative ones), so for any two non-NaN floats {@code sortable(a) < sortable(b)} iff {@code a < b}
+         * and {@code sortable(a) == sortable(b)} iff {@code a == b} — the {@code + 0f} inside it folds
+         * {@code -0.0f} onto {@code +0.0f} first, so the two zeros compare equal exactly as they do under
+         * {@code ==}. The low word is a non-negative long in {@code [0, 0xFFFFFFFE]} (no overlap with the
+         * shifted high word; a negative {@code sortable(f)} sign-extends and still orders correctly as a
+         * signed long). Therefore, for keys {@code kp = heapKey(fp, gp)} and {@code kv = heapKey(fv, gv)}:
+         * <ul>
+         *   <li>{@code kp < kv}  ⇔ {@code fp < fv || (fp == fv && gp > gv)}</li>
+         *   <li>{@code kp == kv} ⇔ {@code fp == fv && gp == gv}</li>
+         *   <li>{@code kp <= kv} ⇔ {@code fp < fv || (fp == fv && gp >= gv)} — the old push/pop stop test.</li>
+         * </ul>
+         * NaN never reaches the heap: {@code g} is a sum of finite non-negative movement costs from
+         * {@code 0f} (a {@code +inf} break price is rejected by relax's {@code tentative >= g[row]} against a
+         * fresh row's {@code +inf}), and {@code h} is finite arithmetic over the coordinates and the finite
+         * per-search constants — the pre-packing float compares would misbehave on a NaN just the same.
+         */
+        static long heapKey(float f, float g) {
+            return ((long) sortable(f) << 32) | (0x7FFFFFFFL - sortable(g));
+        }
+
+        /** Monotone float → int (see {@link #heapKey}); {@code -0.0f} maps like {@code +0.0f}. */
+        static int sortable(float v) {
+            int b = Float.floatToRawIntBits(v + 0f); // -0.0f + 0f == +0.0f; every other value is unchanged
+            return b ^ ((b >> 31) & 0x7FFFFFFF);
+        }
+
+        /** The {@code f} a key was packed from — {@link #sortable} is an involution on the high word. */
+        static float keyF(long key) {
+            int s = (int) (key >>> 32);
+            return Float.intBitsToFloat(s ^ ((s >> 31) & 0x7FFFFFFF));
+        }
+
         /** Push row {@code n} onto the open set with its current {@code f}/{@code g} snapshots. */
         void push(int n) {
             if (heapSize == heap.length) {
                 heap = Arrays.copyOf(heap, heapSize << 1);
-                heapF = Arrays.copyOf(heapF, heapSize << 1);
-                heapG = Arrays.copyOf(heapG, heapSize << 1);
+                heapKey = Arrays.copyOf(heapKey, heapSize << 1);
             }
             int i = heapSize++;
-            float fv = f[n], gv = g[n];
+            final long kv = heapKey(f[n], g[n]);
             while (i > 0) {
                 int p = (i - 1) >> 1;
                 // Stop once the parent should stay above the new node: smaller f, or equal f and
-                // g no smaller (so equal-f ties bubble the larger-g node up).
-                if (heapF[p] < fv || (heapF[p] == fv && heapG[p] >= gv)) break;
-                heap[i] = heap[p]; heapF[i] = heapF[p]; heapG[i] = heapG[p];
+                // g no smaller (so equal-f ties bubble the larger-g node up) — i.e. key[p] <= kv.
+                if (heapKey[p] <= kv) break;
+                heap[i] = heap[p]; heapKey[i] = heapKey[p];
                 i = p;
             }
-            heap[i] = n; heapF[i] = fv; heapG[i] = gv;
+            heap[i] = n; heapKey[i] = kv;
         }
 
         /** Remove and return the best row (min f, ties to larger g); sets {@link #poppedF} to its f snapshot. */
         int pop() {
             int top = heap[0];
-            poppedF = heapF[0];
+            poppedF = keyF(heapKey[0]);
             int last = --heapSize;
             if (last > 0) {
                 int n = heap[last];
-                float fv = heapF[last], gv = heapG[last];
+                final long kv = heapKey[last];
                 int i = 0;
                 for (;;) {
                     int l = (i << 1) + 1;
                     if (l >= last) break;
                     int r = l + 1;
-                    // Pick the better child: smaller f, or equal f and larger g.
-                    int c = (r < last && (heapF[r] < heapF[l]
-                            || (heapF[r] == heapF[l] && heapG[r] > heapG[l]))) ? r : l;
-                    // Stop once the sifted node is at least as good as that child.
-                    if (fv < heapF[c] || (fv == heapF[c] && gv >= heapG[c])) break;
-                    heap[i] = heap[c]; heapF[i] = heapF[c]; heapG[i] = heapG[c];
+                    // Pick the better child: smaller f, or equal f and larger g — i.e. key[r] < key[l].
+                    int c = (r < last && heapKey[r] < heapKey[l]) ? r : l;
+                    // Stop once the sifted node is at least as good as that child — i.e. kv <= key[c].
+                    if (kv <= heapKey[c]) break;
+                    heap[i] = heap[c]; heapKey[i] = heapKey[c];
                     i = c;
                 }
-                heap[i] = n; heapF[i] = fv; heapG[i] = gv;
+                heap[i] = n; heapKey[i] = kv;
             }
             return top;
         }
@@ -605,6 +662,7 @@ public final class BlockPathfinder {
             z = Arrays.copyOf(z, cap);
             g = Arrays.copyOf(g, cap);
             f = Arrays.copyOf(f, cap);
+            h = Arrays.copyOf(h, cap);
             parent = Arrays.copyOf(parent, cap);
             move = Arrays.copyOf(move, cap);
             mode = Arrays.copyOf(mode, cap);
@@ -903,7 +961,9 @@ public final class BlockPathfinder {
 
         int startRow = nodes.intern(startKey, sx, sy, sz, startMode);
         nodes.g[startRow] = 0f;
-        nodes.f[startRow] = relaxer.h(sx, sy, sz);
+        final float startH = relaxer.h(sx, sy, sz);
+        nodes.f[startRow] = startH;
+        nodes.h[startRow] = startH;
         nodes.push(startRow);
 
         // Root-node diagnostic (LOG_TIMING-gated, so it fires only for the driver's window searches, not the
@@ -935,7 +995,7 @@ public final class BlockPathfinder {
                 break;
             }
 
-            float h = relaxer.h(cx, cy, cz);
+            float h = nodes.h[current]; // the value relax computed for this row (bit-identical, see Nodes.h)
             if (h < bestH) { bestH = h; bestX = cx; bestY = cy; bestZ = cz; bestRow = current; }
 
             if (TRACE) trace("E " + expansions + " " + cx + " " + cy + " " + cz
@@ -996,12 +1056,35 @@ public final class BlockPathfinder {
             // takeoff facts from those residents instead of re-resolving them.
             ctx.setNode(cx, cy, cz);
             ctx.setCurrentDoorEdge();
-            List<Movement> tier1 = MovementRegistry.TIER1;
-            for (int mi = 0, mn = tier1.size(); mi < mn; mi++) {
-                relaxer.move = mi;
-                if (ReadCensus.ENABLED) ReadCensus.move(mi);
-                tier1.get(mi).candidates(ctx, cx, cy, cz, relaxer);
-            }
+            // TIER1 dispatch, UNROLLED: 21 direct calls on the concrete final singletons, in EXACTLY the
+            // TIER1 order (tie priority — MovementRegistry's "order matters" rule; pinned by
+            // UnrolledDispatchOrderTest against TIER1_UNROLLED, so edit the three together). Same mechanism
+            // as docs/Optimizations/01_block_reading.md §4 "Avoiding megamorphism": one call site per concrete
+            // receiver class, so every site is monomorphic and statically bound (the classes are final;
+            // SprintSwim's candidates() is never overridden) instead of one 21-receiver invokeinterface the
+            // JIT can only itable-dispatch. `relaxer.move` / the ReadCensus hook are the old per-iteration
+            // prologue, verbatim.
+            relaxer.move = 0;  if (ReadCensus.ENABLED) ReadCensus.move(0);  MovementRegistry.TRAVERSE.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 1;  if (ReadCensus.ENABLED) ReadCensus.move(1);  MovementRegistry.DIAGONAL.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 2;  if (ReadCensus.ENABLED) ReadCensus.move(2);  MovementRegistry.ASCEND.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 3;  if (ReadCensus.ENABLED) ReadCensus.move(3);  MovementRegistry.DESCEND.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 4;  if (ReadCensus.ENABLED) ReadCensus.move(4);  MovementRegistry.FALL.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 5;  if (ReadCensus.ENABLED) ReadCensus.move(5);  MovementRegistry.PILLAR.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 6;  if (ReadCensus.ENABLED) ReadCensus.move(6);  MovementRegistry.MINE_DOWN.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 7;  if (ReadCensus.ENABLED) ReadCensus.move(7);  MovementRegistry.SWIM.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 8;  if (ReadCensus.ENABLED) ReadCensus.move(8);  MovementRegistry.SPRINT_SWIM.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 9;  if (ReadCensus.ENABLED) ReadCensus.move(9);  MovementRegistry.START_SPRINT_SWIM.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 10; if (ReadCensus.ENABLED) ReadCensus.move(10); MovementRegistry.SURFACE.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 11; if (ReadCensus.ENABLED) ReadCensus.move(11); MovementRegistry.CLIMB.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 12; if (ReadCensus.ENABLED) ReadCensus.move(12); MovementRegistry.PARKOUR.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 13; if (ReadCensus.ENABLED) ReadCensus.move(13); MovementRegistry.DIAGONAL_PARKOUR.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 14; if (ReadCensus.ENABLED) ReadCensus.move(14); MovementRegistry.WALK_OFF.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 15; if (ReadCensus.ENABLED) ReadCensus.move(15); MovementRegistry.DIAGONAL_SPRINT_SWIM.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 16; if (ReadCensus.ENABLED) ReadCensus.move(16); MovementRegistry.RIDE_BUBBLE_COLUMN.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 17; if (ReadCensus.ENABLED) ReadCensus.move(17); MovementRegistry.END_SPRINT_SWIM.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 18; if (ReadCensus.ENABLED) ReadCensus.move(18); MovementRegistry.EXIT_WATER.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 19; if (ReadCensus.ENABLED) ReadCensus.move(19); MovementRegistry.DIAGONAL_ASCEND.candidates(ctx, cx, cy, cz, relaxer);
+            relaxer.move = 20; if (ReadCensus.ENABLED) ReadCensus.move(20); MovementRegistry.DIAGONAL_DESCEND.candidates(ctx, cx, cy, cz, relaxer);
             if (ReadCensus.ENABLED) ReadCensus.endPop();
         }
         } finally {
@@ -1027,7 +1110,7 @@ public final class BlockPathfinder {
         }
 
         if (reachedRow == -1) {
-            if (Debug.ENABLED) explainFailure(ctx, sx, sy, sz, gx, gy, gz, expansions, budgetHit, bestX, bestY, bestZ, confineBound);
+            if (Debug.ENABLED) explainFailure(ctx, relaxer, sx, sy, sz, gx, gy, gz, expansions, budgetHit, bestX, bestY, bestZ, confineBound);
             // Partial-path return: when the BUDGET (not connectivity) stopped the search and it made real
             // progress toward the goal, return the path to the closest-approach node so the bot moves forward
             // and replans from there — converging on a goal a single bounded search can't reach in one shot.
@@ -1124,6 +1207,25 @@ public final class BlockPathfinder {
     /** Per-thread edit overlay scratch (undo record + chain stack) -- see {@link EditOverlay}. */
     private static final ThreadLocal<EditOverlay> OVERLAY = ThreadLocal.withInitial(EditOverlay::new);
 
+    /**
+     * A passive observer of the candidates a movement emits, driven THROUGH the search's {@link Relaxer} (see
+     * {@link Relaxer#drivePassive}) instead of being a second {@link CandidateSink} implementor. Keeping
+     * {@code Relaxer} the ONLY implementor in production is what lets the JIT bind every {@code out.accept} /
+     * {@code out.canImprove} site inside the movements statically (class-hierarchy analysis, no type guard) —
+     * the old {@code RootSink} + {@code explainFailure} lambda made those sites bi-/trimorphic from the first
+     * search on. Cold: only the two diagnostics install one; the search loop never runs with one set.
+     */
+    private interface PassiveListener {
+        /** Called before each movement's {@code candidates()} run. */
+        void beginMove(Movement m);
+        /** One emitted candidate. {@code mode} is the explicit destination mode of a mode-transition accept, or
+         *  {@code -1} for a mode-preserving one — exactly what the old RootSink saw through its two overloads.
+         *  {@code edits} is the movement's live scratch (possibly with no folds), or {@code null}. */
+        void candidate(int x, int y, int z, float cost, EditScratch edits, int mode);
+        /** Called after each movement's {@code candidates()} run. */
+        void endMove(Movement m);
+    }
+
     private static final class Relaxer implements CandidateSink {
         private final Nodes nodes;
         private final EditPool editPool; // per-search arena for accepted edges' StepEdits (no per-edge alloc)
@@ -1142,6 +1244,12 @@ public final class BlockPathfinder {
         int currentMode;    // its mode (read once per expansion) — the default dest mode for a plain accept
         int move;           // MovementRegistry.TIER1 index currently emitting candidates
         boolean anyEdits;   // has any edge carried break/place edits? (gates the per-pop diff rebuild)
+        // Passive mode (diagnostics only — null throughout the search loop): every accept overload hands the
+        // candidate to the listener and returns BEFORE relax, so nothing in the search state moves. The check
+        // sits in the accept overloads (inlined into relax's callers anyway) as one loop-invariant, always-
+        // false-in-search field test — the same price as the type guard the second sink class used to cost
+        // at every site, minus the guard's deopt cliff.
+        PassiveListener listener;
 
         Relaxer(Nodes nodes, EditPool editPool, int sx, int sy, int sz, int gx, int gy, int gz,
                 RegionBound bound, GoalForcedCost.Forced forced, float hWeight,
@@ -1202,16 +1310,63 @@ public final class BlockPathfinder {
                     + GoalForcedCost.premium(forced, x, y, z, gx, gy, gz);
         }
 
+        /** Mode-preserving, edit-free accept — overridden (not the interface default) so it reaches relax in
+         *  one call rather than bouncing through the 5-arg overload. */
+        @Override
+        public void accept(int nx, int ny, int nz, float cost) {
+            if (listener != null) { listener.candidate(nx, ny, nz, cost, null, -1); return; }
+            relax(nx, ny, nz, currentMode, cost, null);
+        }
+
         /** Mode-preserving accept (every ordinary move): the destination keeps the expanding node's mode. */
         @Override
         public void accept(int nx, int ny, int nz, float cost, EditScratch scratch) {
+            if (listener != null) { listener.candidate(nx, ny, nz, cost, scratch, -1); return; }
             relax(nx, ny, nz, currentMode, cost, scratch);
+        }
+
+        /** Mode-transition, edit-free accept — overridden for the same one-hop reason as the 4-arg form. */
+        @Override
+        public void accept(int nx, int ny, int nz, float cost, int destMode) {
+            if (listener != null) { listener.candidate(nx, ny, nz, cost, null, destMode); return; }
+            relax(nx, ny, nz, destMode, cost, null);
         }
 
         /** Mode-transition accept (StartSprintSwim / Surface): the destination lands in {@code destMode}. */
         @Override
         public void accept(int nx, int ny, int nz, float cost, EditScratch scratch, int destMode) {
+            if (listener != null) { listener.candidate(nx, ny, nz, cost, scratch, destMode); return; }
             relax(nx, ny, nz, destMode, cost, scratch);
+        }
+
+        /**
+         * Drive every TIER1 movement from {@code (x,y,z)} with {@code l} observing and NOTHING in the search
+         * state touched — the diagnostics' replacement for their own sink classes (see {@link PassiveListener}).
+         * The accept overloads short-circuit to the listener. {@link #canImprove} is made to answer {@code true}
+         * for every probe (so the movements emit exactly what the old always-{@code true} default sinks saw) by
+         * setting {@code currentG = -inf} for the duration: {@code -inf + minCost < g[row]} holds for every
+         * finite {@code minCost} and every {@code g[row]} (finite or {@code +inf}), and an absent row is
+         * {@code true} already — so the probe stays untouched on the hot path. Every {@code minCost} a movement
+         * passes is a finite constant or a finite break/place price (an invariant the probe itself relies on:
+         * an infinite bound would be a useless probe). The caller's own ctx mode/node setup is its business —
+         * this mirrors what each diagnostic did around its old sink.
+         */
+        void drivePassive(MovementContext ctx, int x, int y, int z, PassiveListener l) {
+            final float savedG = currentG;
+            listener = l;
+            currentG = Float.NEGATIVE_INFINITY;
+            try {
+                List<Movement> tier1 = MovementRegistry.TIER1;
+                for (int mi = 0, mn = tier1.size(); mi < mn; mi++) {
+                    Movement m = tier1.get(mi);
+                    l.beginMove(m);
+                    m.candidates(ctx, x, y, z, this);
+                    l.endMove(m);
+                }
+            } finally {
+                listener = null;
+                currentG = savedG;
+            }
         }
 
         /** The work-skipping probe in the expanding node's mode — see {@link BlockPathfinder#CAN_IMPROVE_PROBE}. */
@@ -1273,7 +1428,9 @@ public final class BlockPathfinder {
             if (TRACE) traceCand(nx, ny, nz, cost, "OK");
 
             nodes.g[row] = tentative;
-            nodes.f[row] = tentative + h(nx, ny, nz);
+            final float hv = h(nx, ny, nz);
+            nodes.f[row] = tentative + hv;
+            nodes.h[row] = hv;             // stored for the pop's closest-approach test (Nodes.h)
             nodes.parent[row] = current;
             nodes.move[row] = move;
             // Record the edits ONLY now that this candidate is an improvement we're keeping — the rejected
@@ -1368,9 +1525,9 @@ public final class BlockPathfinder {
      * straight at the absent place-to-ascend (staircase) move. Re-running the movements from one cell is
      * cheap and only happens on failure.
      */
-    private static void explainFailure(MovementContext ctx, int sx, int sy, int sz, int gx, int gy, int gz,
-                                       int expansions, boolean budgetHit, int bx, int by, int bz,
-                                       RegionBound bound) {
+    private static void explainFailure(MovementContext ctx, Relaxer relaxer, int sx, int sy, int sz,
+                                       int gx, int gy, int gz, int expansions, boolean budgetHit,
+                                       int bx, int by, int bz, RegionBound bound) {
         int remaining = Math.abs(bx - gx) + Math.abs(by - gy) + Math.abs(bz - gz);
         OrebitCommon.LOGGER.info(
                 "[Orebit] path FAIL start=({},{},{}) goal=({},{},{}) — {} after {} expansions; "
@@ -1380,17 +1537,22 @@ public final class BlockPathfinder {
                 expansions, bx, by, bz, remaining,
                 bound == null ? " (no corridor)" : "");
         ctx.resolveNode(bx, by, bz); // the movements read the dead-end's own cells from the residents
-        for (Movement m : MovementRegistry.TIER1) {
-            StringBuilder sb = new StringBuilder();
-            int[] count = {0};
-            m.candidates(ctx, bx, by, bz, (cx, cy, cz, cost, edits) -> {
-                count[0]++;
+        // Passive drive through the search's own Relaxer (single CandidateSink implementor — see
+        // PassiveListener); per-movement line + format exactly as the old lambda sink produced them.
+        relaxer.drivePassive(ctx, bx, by, bz, new PassiveListener() {
+            private final StringBuilder sb = new StringBuilder();
+            private int count;
+            @Override public void beginMove(Movement m) { sb.setLength(0); count = 0; }
+            @Override public void candidate(int cx, int cy, int cz, float cost, EditScratch edits, int mode) {
+                count++;
                 boolean hasEdit = edits != null && edits.hasEdits();
                 sb.append(String.format(" (%d,%d,%d)c=%.1f%s", cx, cy, cz, cost, hasEdit ? "+edit" : ""));
-            });
-            OrebitCommon.LOGGER.info("[Orebit]   {} -> {}", m.getClass().getSimpleName(),
-                    count[0] == 0 ? "(nothing)" : sb.toString());
-        }
+            }
+            @Override public void endMove(Movement m) {
+                OrebitCommon.LOGGER.info("[Orebit]   {} -> {}", m.getClass().getSimpleName(),
+                        count == 0 ? "(nothing)" : sb.toString());
+            }
+        });
         // Column geometry up from the dead-end toward the goal: the most useful "why" for a vertical stall —
         // shows whether the cell Pillar/Ascend would climb into is air (climbable), solid (needs mining), or
         // unbuilt, and whether the corridor bound is capping the reach. Tag per cell: u=unbuilt, o=open/place-
@@ -1552,17 +1714,15 @@ public final class BlockPathfinder {
             sb.append(ctx.standable(d) ? "S" : (ctx.passable(d) ? "." : "#"));
             if (ctx.openForPlace(d)) sb.append("(p)");
         }
-        final RootSink sink = new RootSink(relaxer, forced, hWeight, gx, gy, gz, sb);
-        for (Movement m : MovementRegistry.TIER1) {
-            sink.move = m.getClass().getSimpleName();
-            m.candidates(ctx, sx, sy, sz, sink);
-        }
+        // Passive drive through the search's own Relaxer (single CandidateSink implementor — see
+        // PassiveListener): the open set is untouched, the log text is the old RootSink's exactly.
+        relaxer.drivePassive(ctx, sx, sy, sz, new RootListener(relaxer, forced, hWeight, gx, gy, gz, sb));
         OrebitCommon.LOGGER.info(sb.toString());
     }
 
-    /** Passive {@link CandidateSink} for {@link #logRoot}: appends each emitted candidate's g / h-decomposition /
-     *  f to a buffer without relaxing anything (the open set is untouched). */
-    private static final class RootSink implements CandidateSink {
+    /** {@link #logRoot}'s {@link PassiveListener}: appends each emitted candidate's g / h-decomposition / f to a
+     *  buffer (the old {@code RootSink}, no longer a {@link CandidateSink} — see {@link PassiveListener}). */
+    private static final class RootListener implements PassiveListener {
         private final Relaxer relaxer;
         private final GoalForcedCost.Forced forced;
         private final float hWeight;
@@ -1570,8 +1730,8 @@ public final class BlockPathfinder {
         private final StringBuilder sb;
         private String move = "?";
 
-        RootSink(Relaxer relaxer, GoalForcedCost.Forced forced, float hWeight, int gx, int gy, int gz,
-                 StringBuilder sb) {
+        RootListener(Relaxer relaxer, GoalForcedCost.Forced forced, float hWeight, int gx, int gy, int gz,
+                     StringBuilder sb) {
             this.relaxer = relaxer;
             this.forced = forced;
             this.hWeight = hWeight;
@@ -1580,16 +1740,15 @@ public final class BlockPathfinder {
         }
 
         @Override
-        public void accept(int x, int y, int z, float cost, EditScratch edits) {
-            log(x, y, z, cost, edits, -1);
+        public void beginMove(Movement m) {
+            move = m.getClass().getSimpleName();
         }
 
         @Override
-        public void accept(int x, int y, int z, float cost, EditScratch edits, int mode) {
-            log(x, y, z, cost, edits, mode);
-        }
+        public void endMove(Movement m) {}
 
-        private void log(int x, int y, int z, float cost, EditScratch edits, int mode) {
+        @Override
+        public void candidate(int x, int y, int z, float cost, EditScratch edits, int mode) {
             final float oct = octile(x, y, z, gx, gy, gz, hWeight);
             final float prem = GoalForcedCost.premium(forced, x, y, z, gx, gy, gz);
             final float h = relaxer.h(x, y, z);
