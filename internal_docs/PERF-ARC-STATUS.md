@@ -510,6 +510,25 @@ With `CAN_JUMP_OVER` at 1 bit, **a freed 4-bit nibble fits both candidates comfo
 
 ## 8. The Lateral / move-finder refactor (owner proposal, UNDECIDED)
 
+> **SUPERSEDED 2026-09-04 by `internal_docs/DESIGN-move-finders.md`.** That document keeps this section's
+> intent and refutes its central premise. Two things to carry over before reading the sketch below:
+>
+> 1. **"Traverse / Descend / Fall are mutually exclusive on a given cardinal" is FALSE.** `Descend` fires
+>    on FLAT ground (`Descend.java:118-123` folds a break of the neighbour floor and steps into the hole)
+>    and `Ascend` fires on flat ground too (`Ascend.java:216`, the build-a-step place arm). An if/else
+>    waterfall keyed on "found a same-level floor" would delete every dig-down-and-step-in and
+>    staircase-up-in-open-air edge the planner has. **A finder is a READ-SHARING pattern, not a
+>    control-flow one:** read once, then run every applicable arm.
+> 2. **This section understates the prize and misplaces it.** The 15-cell prism of §3.3 is not a separate
+>    idea from the finder split — the `dy=+1` cross IS `Ascend`'s destination floor, `Traverse`'s
+>    step-assist target, `Climb`'s grab target and `Diagonal`'s corner clearance, all at once (64.8
+>    calls/pop over four cells). Prism first; finders second.
+>
+> Also corrected there: **`DiagonalParkour` is NOT gated on `Parkour` failing** (no coupling of any kind
+> exists) — the recollection maps onto `WalkOff.eligibleTakeoff`, which re-derives Parkour's three
+> prologue refusals independently.
+
+
 Traverse / Descend / Fall are mutually exclusive on a given cardinal: if `(nx,y,nz)` standable → Traverse;
 else if `(nx,y-1,nz)` standable → Descend; else → Fall. One "Lateral" finder could read the neighbour
 column ONCE and emit whichever applies — and Descend is arguably the degenerate 1-block Fall. Same logic
