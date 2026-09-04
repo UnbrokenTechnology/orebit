@@ -129,7 +129,8 @@ public final class Ascend implements Movement {
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
         final boolean startStair = ctx.isStair(startDesc);
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (MovementContext.ringFeetPacked)
             // §2b door EXIT (shared with Traverse / Descend): if the bot STANDS in an intact door whose panel
             // blocks THIS horizontal travel edge, an Ascend can't climb out that way either. EXIT_CLEAR off any
             // door (common case); EXIT_BLOCKED (iron / flag-off) skips the direction; EXIT_TOGGLE folds a door SET
@@ -157,12 +158,13 @@ public final class Ascend implements Movement {
             // (directional 8/16) starts can never fire the arm. One in-register compare per direction
             // skips the dest-column reads on essentially every pop.
             if (sTop <= SAME_LEVEL_MAX_START_TOP) {
-                sameLevelJump(ctx, out, x, y, z, d, sTop, srcClear, exitDoorToggle);
+                sameLevelJump(ctx, out, x, y, z, d, ctx.ringFloorPacked(i), sTop, srcClear, exitDoorToggle);
             }
 
-            // The destination floor (nx,uy,nz) is read three ways below (standable, topY, flags) — resolve
-            // its grid slot ONCE and derive each from it.
-            int dstPacked = ctx.packedAt(nx, uy, nz);
+            // The destination floor (nx,uy,nz) is read three ways below (standable, topY, flags) — its grid
+            // slot is the cardinal FEET ring resident (resolved once per pop in the prologue, zero reads
+            // here); derive each from it.
+            int dstPacked = ctx.ringFeetPacked(i);
             if (dstPacked == MovementContext.UNBUILT) continue;
             long dstDesc = ctx.descriptorOf(nx, uy, nz, dstPacked);
 
@@ -253,10 +255,11 @@ public final class Ascend implements Movement {
      * the direction and must not silence this arm.
      */
     private static void sameLevelJump(MovementContext ctx, CandidateSink out, int x, int y, int z,
-                                      int[] d, int sTop, boolean srcClear, boolean exitDoorToggle) {
+                                      int[] d, int lvlPacked, int sTop, boolean srcClear,
+                                      boolean exitDoorToggle) {
         int nx = x + d[0];
         int nz = z + d[1];
-        int lvlPacked = ctx.packedAt(nx, y, nz);
+        // lvlPacked: the dest floor (nx,y,nz)'s slot — the cardinal FLOOR ring resident, passed in (zero reads).
         if (lvlPacked == MovementContext.UNBUILT) return;
         long lvlDesc = ctx.descriptorOf(nx, y, nz, lvlPacked);
         boolean lvlStandable = ctx.standable(lvlDesc);

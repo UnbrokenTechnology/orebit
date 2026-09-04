@@ -114,10 +114,11 @@ public class SprintSwim implements Movement {
         // Horizontal: a prone step just needs water at the DESTINATION FEET. The cell above may be water
         // (2-deep), solid (a 1-tall underwater gap — a 1×1 hole in a wall, threaded prone), or air (skimming
         // the surface prone) — all fit the 0.6-tall hitbox, so there is no head-clearance requirement.
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             int nx = x + d[0];
             int nz = z + d[1];
-            int pDst = ctx.packedAt(nx, y + 1, nz);   // read-once seam (INVENTORY §7.9)
+            int pDst = ctx.ringFeetPacked(i);   // cardinal FEET ring resident (INVENTORY §7.9 read-once, now zero reads)
             if (pDst != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(nx, y + 1, nz, pDst))) {
                 out.accept(nx, y, nz, COST);
             }

@@ -726,3 +726,31 @@ Two measurement rules this arc established (both now in CLAUDE.md's JMH paragrap
 
   Cumulative = new ÷ morning-baseline − 1, e.g. FLOOD 16773 / 21028.8 = 0.798 → −20.2%. The two stages
   compound (1 − 0.179)(1 − 0.040) = 0.788 on FLOOD, within run noise of the directly measured 0.798.
+
+- **2026-09-04 (later still) — the cardinal ring SHIPPED; the 15-cell prism is COMPLETE.** The remaining
+  12 prism cells (4 cardinal floors, 4 cardinal feet, 4 diagonal floors) are resolved once per pop in
+  `MovementContext.resolveNode` into plain int fields `ringFloor0..3` / `ringFeet0..3` / `ringDiag0..3`
+  behind 4-way switch accessors (no array, no per-read branch), consumed by Traverse / Ascend / Fall / Swim /
+  Climb / Parkour / Diagonal / DiagonalDescend / DiagonalParkour / RideBubbleColumn / ExitWater / SprintSwim
+  / Surface / WalkOff (~44 resolves/flat pop), plus Diagonal's and DiagonalDescend's corner clearance proven
+  from the cardinal floor's flags word via the new `bodyProvesClearAndFree` (16 more reads/pop; exact, because
+  `walkClear` IS `passable` on those two cells and the `SLOW_TRANSIT`/`CLEARABLE_HAZARD` bits are supersets
+  of `cellTransitCost`'s terms). Per flat pop 176 → ~60 resolves; what remains outside the prism is
+  `EditScratch` fold reads (~12/pop) and `floorGapAt` (~8/pop). `DESIGN-move-finders.md` §9.2. Expansions
+  byte-identical on all 12 scenarios; JUnit 1187/0/0. µs/op, one arm per JVM, 2 runs each, vs the node-core
+  HEAD `3433d4a` (SPIRAL's +1.1% is within its run spread):
+
+  | scenario | HEAD `3433d4a` | + ring | Δ (this stage) | morning baseline | cumulative vs morning |
+  |---|---|---|---|---|---|
+  | FLOOD | 16740.9 | 16545.7 | −1.2% | 21028.8 | −21.3% |
+  | TOWER | 62.3 | 61.9 | −0.6% | 68.8 | −10.0% |
+  | BRIDGE | 42.9 | 39.6 | −7.8% | 52.6 | −24.7% |
+  | SPIRAL | 202.5 | 204.7 | +1.1% | 315.3 | −35.1% |
+  | QUARRY | 3017.7 | 2941.4 | −2.5% | 4670.5 | −37.0% |
+  | CLIFFS | 34.1 | 29.6 | −13.1% | 41.4 | −28.5% |
+  | OPEN | 30.3 | 24.9 | −17.8% | 33.8 | −26.3% |
+  | SHORT | 19.2 | 15.6 | −18.7% | 21.3 | −26.8% |
+  | MULTI | 294.6 | 281.2 | −4.6% | 347.7 | −19.1% |
+
+  Cumulative = ring ÷ morning-baseline − 1, e.g. FLOOD 16545.7 / 21028.8 = 0.787 → −21.3%. Plain terrain
+  is where the ring pays: CLIFFS / OPEN / SHORT are each a quarter or more below the morning baseline.

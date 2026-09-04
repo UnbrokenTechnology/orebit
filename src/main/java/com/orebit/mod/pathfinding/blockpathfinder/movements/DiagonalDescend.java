@@ -40,7 +40,8 @@ public final class DiagonalDescend implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a ground step-down — only while upright
-        for (int[] d : DIAGONALS) {
+        for (int i = 0; i < DIAGONALS.length; i++) {
+            int[] d = DIAGONALS[i]; // i doubles as the prism-ring diagonal index
             int nx = x + d[0];
             int nz = z + d[1];
             int dy = y - 1; // destination floor one below
@@ -51,7 +52,8 @@ public final class DiagonalDescend implements Movement {
             // the old ladder resolved the buried dest floor + flags + headroom first and paid ~2× per
             // pop. EMISSION-IDENTICAL: whenever the dest's HEADROOM_JUMP bit proves the column, this
             // cell is passable by implication, so a reject here can never kill an admitted candidate.
-            if (!ctx.passable(nx, y, nz)) continue;
+            // (That cell is the DIAGONAL floor ring resident — zero reads, descriptorAt's UNBUILT fallback kept.)
+            if (!ctx.passable(ctx.descriptorFrom(nx, y, nz, ctx.ringDiagFloorPacked(i)))) continue;
 
             // Destination floor must be built + ALREADY standable (no footing placement, no toggle — O2).
             int packed = ctx.packedAt(nx, dy, nz);
@@ -79,20 +81,36 @@ public final class DiagonalDescend implements Movement {
             // arrestCarryFrom's containment makes a corner-only free-fall unreachable); a passable
             // HAZARD there (web/fire/bush) is transited unpriced — a one-cell search-preference error
             // only, accepted v1 (DESIGN-diagonal-vertical-moves.md Known residuals).
-            long c1 = ctx.descriptorAt(nx, y + 1, z);
-            if (!ctx.passable(c1)) continue;
-            long c2 = ctx.descriptorAt(nx, y + 2, z);
-            if (!ctx.passable(c2)) continue;
-            long c3 = ctx.descriptorAt(x, y + 1, nz);
-            if (!ctx.passable(c3)) continue;
-            long c4 = ctx.descriptorAt(x, y + 2, nz);
-            if (!ctx.passable(c4)) continue;
+            // PRISM-RING FAST PATH per corner column — Diagonal's rule verbatim (the corner cells are the
+            // SAME four cells: the cardinal neighbours' bodies at the START level): the cardinal FLOOR
+            // ring resident's flags word proves both corner cells passable and transit-free in one
+            // zero-read test (MovementContext.bodyProvesClearAndFree); not proven ⇒ the reads run
+            // unchanged (FEET corner via the FEET ring resident with the UNBUILT fallback kept, HEAD
+            // corner resolved as before), same order, same short-circuits. Separate terms summed in the
+            // historical order keep the float bit-identical.
+            float t1 = 0f, t2 = 0f, t3 = 0f, t4 = 0f;
+            if (!ctx.bodyProvesClearAndFree(MovementContext.flagsFrom(ctx.ringFloorPacked(i >> 1)), nx, y, z)) {
+                long c1 = ctx.descriptorFrom(nx, y + 1, z, ctx.ringFeetPacked(i >> 1));
+                if (!ctx.passable(c1)) continue;
+                long c2 = ctx.descriptorAt(nx, y + 2, z);
+                if (!ctx.passable(c2)) continue;
+                t1 = ctx.cellTransitCost(c1);
+                t2 = ctx.cellTransitCost(c2);
+            }
+            if (!ctx.bodyProvesClearAndFree(MovementContext.flagsFrom(ctx.ringFloorPacked(2 + (i & 1))), x, y, nz)) {
+                long c3 = ctx.descriptorFrom(x, y + 1, nz, ctx.ringFeetPacked(2 + (i & 1)));
+                if (!ctx.passable(c3)) continue;
+                long c4 = ctx.descriptorAt(x, y + 2, nz);
+                if (!ctx.passable(c4)) continue;
+                t3 = ctx.cellTransitCost(c3);
+                t4 = ctx.cellTransitCost(c4);
+            }
 
             float cost = (ctx.isSlow(dstDesc) ? COST * Traverse.SLOW_COST_FACTOR : COST)
                     + ctx.floorHazardCost(dstDesc)
                     + ctx.bodyTransitCost(flags, nx, dy, nz) // landing body cells (the transit), zero-read
-                    + ctx.cellTransitCost(c1) + ctx.cellTransitCost(c2)
-                    + ctx.cellTransitCost(c3) + ctx.cellTransitCost(c4);
+                    + t1 + t2
+                    + t3 + t4;
             out.accept(nx, dy, nz, cost);
         }
     }

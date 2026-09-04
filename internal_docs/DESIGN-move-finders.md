@@ -1,10 +1,13 @@
 # DESIGN — the read prism and the move finders
 
-**Status: PARTIALLY SHIPPED. The node-invariant core of the prism (§4.2/§4.4) — the popped node's own
-FLOOR / FEET / HEAD cells — SHIPPED 2026-09-04 as `MovementContext.resolveNode` (resident fields, not a
-scratch array; see §9). Expansions byte-identical on all 12 bench scenarios, JUnit 1187/0/0, −2…−9% across
-the suite (FLOOD −4.0%, SPIRAL −8.1%, CLIFFS −9.4%, SHORT −7.0%, MULTI −8.7%). The cardinal ring is NOT
-done; the taxonomy (§5) and the §7.1 measurement still await owner ratification.**
+**Status: THE PRISM IS COMPLETE (2026-09-04). Both halves of §4 shipped the same day, as
+`MovementContext.resolveNode` resident fields (registers-not-scratch, §4.4; see §9): first the popped node's own
+FLOOR / FEET / HEAD cells (§9.1, −2…−9%), then the cardinal ring — the 12 remaining prism cells (4 cardinal
+floors, 4 cardinal feet, 4 diagonal floors) as plain int fields behind 4-way switch accessors (§9.2, plain
+terrain −13…−19%: CLIFFS −13.1%, OPEN −17.8%, SHORT −18.7%, BRIDGE −7.8%, MULTI −4.6%). Expansions
+byte-identical on all 12 bench scenarios at each stage, JUnit 1187/0/0. What remains OUTSIDE the prism is
+`EditScratch` fold reads (~12/pop) and `floorGapAt` (~8/pop); the taxonomy (§5) and the §7.1 measurement
+still await owner ratification.**
 
 Supersedes the sketch in `PERF-ARC-STATUS.md` §8 ("The Lateral / move-finder refactor"), whose central
 premise this document **refutes** (§3). Authored 2026-09-04 out of the depth-nibble / LongFall arc; every
@@ -456,5 +459,37 @@ against the just-landed edit-overlay HEAD:
 | SHORT | 18.6 | 17.3 | −7.0% |
 | MULTI | 317.3 | 289.7 | −8.7% |
 
-Not yet shipped: the cardinal ring (the `dy=0/+1/−1` neighbour columns), i.e. the rest of the §4.2 prism,
-and everything in §5 onward.
+### 9.2 The cardinal ring (2026-09-04, later the same day) — the prism is complete
+
+The remaining 12 prism cells — the 4 cardinal floors, 4 cardinal feet and 4 diagonal floors of §4.1 — are
+resolved once per pop in `resolveNode` (12 more `packedAt`) into plain int fields `ringFloor0..3` /
+`ringFeet0..3` / `ringDiag0..3` behind 4-way `switch` accessors (`ringFloorPacked(dir)` etc.). No array, no
+per-read branch: the §4.4 representation again, so a movement's read of a ring cell is a register move.
+Consumed by Traverse / Ascend / Fall / Swim / Climb / Parkour / Diagonal / DiagonalDescend / DiagonalParkour
+/ RideBubbleColumn / ExitWater / SprintSwim / Surface / WalkOff (~44 resolves saved per flat pop).
+
+Diagonal's and DiagonalDescend's corner clearance is now PROVEN from the cardinal floor's flags word via the
+new `bodyProvesClearAndFree` (16 more reads/pop saved). This is exact, not approximate: `walkClear` IS
+`passable` on those two cells, and the `SLOW_TRANSIT` / `CLEARABLE_HAZARD` bits are supersets of
+`cellTransitCost`'s terms, so a flags word that proves clear-and-free proves the old predicate's every
+branch.
+
+With this the 15-cell prism of §4 is complete (registers, not scratch). Per flat pop: 176 → ~60 section
+resolves. What remains outside the prism is `EditScratch` fold reads (~12/pop) and `floorGapAt` (~8/pop).
+
+Expansions byte-identical on all 12 bench scenarios; JUnit 1187/0/0. µs/op, one arm per JVM, 2 runs each,
+against the node-core HEAD (SPIRAL's +1.1% is within its run spread):
+
+| scenario | HEAD `3433d4a` | + ring | Δ |
+|---|---|---|---|
+| FLOOD | 16740.9 | 16545.7 | −1.2% |
+| TOWER | 62.3 | 61.9 | −0.6% |
+| BRIDGE | 42.9 | 39.6 | −7.8% |
+| SPIRAL | 202.5 | 204.7 | +1.1% |
+| QUARRY | 3017.7 | 2941.4 | −2.5% |
+| CLIFFS | 34.1 | 29.6 | −13.1% |
+| OPEN | 30.3 | 24.9 | −17.8% |
+| SHORT | 19.2 | 15.6 | −18.7% |
+| MULTI | 294.6 | 281.2 | −4.6% |
+
+Not yet shipped: everything in §5 onward (the finder taxonomy) — the prism itself needs nothing further.

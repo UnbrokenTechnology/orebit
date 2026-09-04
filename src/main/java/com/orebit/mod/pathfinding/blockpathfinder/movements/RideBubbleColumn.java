@@ -156,11 +156,12 @@ public final class RideBubbleColumn implements Movement {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // ride initiates from a standing/tread node
         int fy = y + 1;                                          // the bot's feet layer
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             int cx = x + d[0], cz = z + d[1];                   // candidate column (a cardinal neighbour)
             // Entry: a laterally-adjacent UP-column cell at the bot's feet level (owner: allow lateral entry).
-            // Read-once entry probe (INVENTORY §7.8): built + bubbleUp resolved this cell twice.
-            int pEntry = ctx.packedAt(cx, fy, cz);
+            // The entry probe is the cardinal FEET ring resident (INVENTORY §7.8 read-once, now zero reads).
+            int pEntry = ctx.ringFeetPacked(i);
             if (pEntry == MovementContext.UNBUILT
                     || !ctx.bubbleUp(ctx.descriptorOf(cx, fy, cz, pEntry))) continue;
 

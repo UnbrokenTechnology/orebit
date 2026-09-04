@@ -331,18 +331,22 @@ public final class Fall implements Movement {
             }
         }
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             int nx = x + d[0];
             int nz = z + d[1];
 
             // Step off the edge: the neighbour column at the bot's level must be open (2 cells) — the
             // WALK-level HEADROOM of the air cell at the bot's level. The bit's OOB bias is one-directional
             // (it can only over-claim clearance), so a sub-WALK reading is a trustworthy reject with no
-            // reads; only a claims-clear reading near a section top needs the per-cell verify.
-            int flags = ctx.flagsAt(nx, y, nz);
+            // reads; only a claims-clear reading near a section top needs the per-cell verify. The flags
+            // word derives from the cardinal FLOOR ring resident (flagsAt's own derivation, zero reads);
+            // the feet verify reads through the FEET ring resident (descriptorAt's UNBUILT fallback kept).
+            int flags = MovementContext.flagsFrom(ctx.ringFloorPacked(i));
             if (MovementContext.headroom(flags) < MovementContext.HEADROOM_WALK) continue;
             if (!ctx.headroomProves(flags, nx, y, nz, MovementContext.HEADROOM_WALK)
-                    && (!ctx.passable(nx, y + 1, nz) || !ctx.passable(nx, y + 2, nz))) {
+                    && (!ctx.passable(ctx.descriptorFrom(nx, y + 1, nz, ctx.ringFeetPacked(i)))
+                        || !ctx.passable(nx, y + 2, nz))) {
                 continue;
             }
 

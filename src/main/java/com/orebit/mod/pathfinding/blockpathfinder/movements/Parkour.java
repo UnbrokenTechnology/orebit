@@ -639,7 +639,8 @@ public final class Parkour implements Movement {
         // Deepest drop actually probed: the envelope's fall depth capped by the bot's max survivable fall.
         final int capsDrop = Math.min(FALL_DEPTH, ctx.caps().maxFallDistance());
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (column 1's floor slot)
             // The direction's envelope row: a stair takeoff reads the surface toward THIS jump (its high
             // half faces one edge), so soul-sand/berry-flat rows can differ per direction; a flat floor
             // reuses the hoisted row (zero extra lookups).
@@ -661,7 +662,7 @@ public final class Parkour implements Movement {
             int maxGapAll = Math.max(flatMax, Math.max(riseMax, fallGapCap));
             if (maxGapAll < 1) continue; // this takeoff condition offers no jump in this direction
 
-            int found = scanDirection(ctx, x, y, z, d[0], d[1], out,
+            int found = scanDirection(ctx, x, y, z, d[0], d[1], ctx.ringFloorPacked(i), out,
                     flatMax, riseMax, env, capsDrop, safeFall, fallGapCap, maxGapAll, floorDesc);
             if (found == DIR_SAW_GAP && OFFSET_FALLBACK) {
                 // A genuine gap with NO aligned landing of any class — arm the (c,±1) offset fallback
@@ -693,8 +694,8 @@ public final class Parkour implements Movement {
      *         arms {@link #probeOffsets} in the caller.
      */
     private static int scanDirection(MovementContext ctx, int x, int y, int z, int dx, int dz,
-            CandidateSink out, int flatMax, int riseMax, int[] env, int capsDrop, int safeFall,
-            int fallGapCap, int maxGapAll, long floorDesc) {
+            int firstPacked, CandidateSink out, int flatMax, int riseMax, int[] env, int capsDrop,
+            int safeFall, int fallGapCap, int maxGapAll, long floorDesc) {
         // The lazy-verification prefix cursor: gap columns 1..verified have proven transit prisms, whose
         // pass-through surcharge (summed column-ascending — the eager order) is verifiedTransit.
         int verified = 0;
@@ -705,8 +706,9 @@ public final class Parkour implements Movement {
             int cz = z + dz * c;
             int g = c - 1; // open columns overflown to land AT column c
 
-            // The column's node-level cell decides landing-vs-gap-vs-blocked — read its slot once.
-            int p = ctx.packedAt(cx, y, cz);
+            // The column's node-level cell decides landing-vs-gap-vs-blocked — read its slot once. Column 1
+            // is the cardinal FLOOR ring resident (firstPacked, zero reads — emitMacro's `k == 1` idiom).
+            int p = c == 1 ? firstPacked : ctx.packedAt(cx, y, cz);
             if (p == MovementContext.UNBUILT) return found; // unknown column — don't jump into/over it
             long fd = ctx.descriptorOf(cx, y, cz, p);
 

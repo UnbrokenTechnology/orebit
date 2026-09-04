@@ -552,6 +552,30 @@ public final class MovementContext {
     private long nodeFloorDesc, nodeFeetDesc, nodeHeadDesc;
     private int nodeFloorFlags;
     /**
+     * The RING of the read prism (DESIGN-move-finders.md §4.1) — the twelve neighbour cells every ground
+     * movement reads at a node-relative offset: the four cardinal FLOOR cells {@code (x±1,y,z)} /
+     * {@code (x,y,z±1)}, the four cardinal FEET cells one up, and the four DIAGONAL floor cells
+     * {@code (x±1,y,z±1)}. Resolved ONCE per pop by {@link #resolveNode} (twelve {@link #packedAt}
+     * resolves) into plain {@code int} fields — the PACKED slot only ({@link #UNBUILT} where unbuilt);
+     * flags derive with {@link #flagsFrom} and descriptors with {@link #descriptorFrom} (a table index on
+     * a built slot, the {@link #descriptorAt} live-read/AIR fallback on an unbuilt one — §4.5 trap 1 is
+     * kept by construction, and no live read is paid until a movement actually asks). Before this layer
+     * the same twelve cells cost ~108 resolves on the canonical flat pop (INVENTORY-per-move-cell-reads.md
+     * §3.1: 12 per cardinal floor, 12 per cardinal feet, 3 per diagonal floor).
+     *
+     * <p><b>Direction indexing</b> is the shared {@code CARDINALS} / {@code DIAGONALS} table order every
+     * movement iterates — verified identical across all 16 classes that declare one: cardinal
+     * {@code 0=(+1,0) 1=(−1,0) 2=(0,+1) 3=(0,−1)}, diagonal {@code 0=(+1,+1) 1=(+1,−1) 2=(−1,+1)
+     * 3=(−1,−1)}. A diagonal {@code i}'s two corner columns are cardinals {@code i >> 1} (its X step) and
+     * {@code 2 + (i & 1)} (its Z step). Plain fields behind a four-way switch rather than an
+     * {@code int[4]}: the accessor is a constant-keyed compare chain on the loop counter with no array
+     * load and no bounds check, and it folds to a single field load wherever the JIT unrolls or the
+     * caller passes a constant (§4.4 registers-not-scratch).
+     */
+    private int ringFloor0 = UNBUILT, ringFloor1 = UNBUILT, ringFloor2 = UNBUILT, ringFloor3 = UNBUILT;
+    private int ringFeet0 = UNBUILT, ringFeet1 = UNBUILT, ringFeet2 = UNBUILT, ringFeet3 = UNBUILT;
+    private int ringDiag0 = UNBUILT, ringDiag1 = UNBUILT, ringDiag2 = UNBUILT, ringDiag3 = UNBUILT;
+    /**
      * Lazily-computed vanilla mining-stance multiplier for breaks folded from the current node (see
      * {@link #breakStanceMult()}). {@code stanceKnown} starts TRUE with the neutral 1× so un-seeded
      * contexts never probe cells; {@link #setNode} invalidates it once per pop, and only a pop that
@@ -672,7 +696,105 @@ public final class MovementContext {
         p = packedAt(x, y + 2, z);
         nodeHeadPacked = p;
         nodeHeadDesc = p == UNBUILT ? descriptorAt(x, y + 2, z) : descriptorOf(x, y + 2, z, p);
+        // The prism RING (twelve packed slots, CARDINALS / DIAGONALS order — see the field Javadoc). Packed
+        // only: no descriptor is derived here, so an unbuilt ring cell costs nothing until a movement asks.
+        ringFloor0 = packedAt(x + 1, y, z);
+        ringFloor1 = packedAt(x - 1, y, z);
+        ringFloor2 = packedAt(x, y, z + 1);
+        ringFloor3 = packedAt(x, y, z - 1);
+        int fy = y + 1;
+        ringFeet0 = packedAt(x + 1, fy, z);
+        ringFeet1 = packedAt(x - 1, fy, z);
+        ringFeet2 = packedAt(x, fy, z + 1);
+        ringFeet3 = packedAt(x, fy, z - 1);
+        ringDiag0 = packedAt(x + 1, y, z + 1);
+        ringDiag1 = packedAt(x + 1, y, z - 1);
+        ringDiag2 = packedAt(x - 1, y, z + 1);
+        ringDiag3 = packedAt(x - 1, y, z - 1);
         return this;
+    }
+
+    /**
+     * The packed slot of the cardinal FLOOR ring cell {@code (x+dx, y, z+dz)} for cardinal index {@code dir}
+     * ({@code 0=(+1,0) 1=(−1,0) 2=(0,+1) 3=(0,−1)} — the shared {@code CARDINALS} order), {@link #UNBUILT}
+     * where unbuilt — exactly {@link #packedAt} of that cell during this pop (see {@link #resolveNode}).
+     */
+    public int ringFloorPacked(int dir) {
+        switch (dir) {
+            case 0: return ringFloor0;
+            case 1: return ringFloor1;
+            case 2: return ringFloor2;
+            default: return ringFloor3;
+        }
+    }
+
+    /** The packed slot of the cardinal FEET ring cell {@code (x+dx, y+1, z+dz)} — see {@link #ringFloorPacked}. */
+    public int ringFeetPacked(int dir) {
+        switch (dir) {
+            case 0: return ringFeet0;
+            case 1: return ringFeet1;
+            case 2: return ringFeet2;
+            default: return ringFeet3;
+        }
+    }
+
+    /**
+     * The packed slot of the DIAGONAL floor ring cell {@code (x+dx, y, z+dz)} for diagonal index {@code dir}
+     * ({@code 0=(+1,+1) 1=(+1,−1) 2=(−1,+1) 3=(−1,−1)} — the shared {@code DIAGONALS} order).
+     */
+    public int ringDiagFloorPacked(int dir) {
+        switch (dir) {
+            case 0: return ringDiag0;
+            case 1: return ringDiag1;
+            case 2: return ringDiag2;
+            default: return ringDiag3;
+        }
+    }
+
+    /**
+     * The zero-read PROOF that a floor cell's two body cells {@code (x,y+1,z)} and {@code (x,y+2,z)} are
+     * both {@link #passable(long) passable} AND both carry a {@link #cellTransitCost} of exactly
+     * {@code 0f} — from the floor's {@link NavFlags} word alone. Used by the diagonal walks for their
+     * corner columns (the corner column IS the cardinal neighbour's body, whose floor slot is a prism-ring
+     * resident), exactly as Traverse's {@code requireBodyClearToward} / {@link #bodyTransitCost(int, int,
+     * int, int)} already trust the same bits for the destination body. The proof, term by term:
+     * <ul>
+     *   <li>{@link #headroomProves} at {@link #HEADROOM_WALK}: {@code NavFlags.walkClear} IS
+     *       {@code passable(long)} (passable ∧ fluid-free ∧ not a portal), evaluated on exactly {@code a1,a2};
+     *       the place-box coherence gate refuses when a PLACE could sit in the column, and a SET or BROKEN
+     *       fold can never flip a proven cell — a SET lands only on a door/trapdoor (never passable in the
+     *       bit, so never proven) and a BROKEN fold lands only on a non-passable or slow/hazard cell.</li>
+     *   <li>{@code !SLOW_TRANSIT}: computed as {@code transitSlow(a1|a2) != NONE} — a superset of every
+     *       through-slow term {@code cellTransitCost} charges.</li>
+     *   <li>{@code !(CLEARABLE_HAZARD ∧ takesDamage)}: computed as {@code isDamaging(a1)||isDamaging(a2)} —
+     *       a superset of the damage term; an immune bot pays it nothing either way (the
+     *       {@code bodyTransitCost} rule).</li>
+     * </ul>
+     * Not proven ⇒ the caller runs its per-cell reads unchanged. Never a wrong ACCEPT, never a wrong price.
+     */
+    public boolean bodyProvesClearAndFree(int flags, int x, int y, int z) {
+        boolean hazard = NavFlags.clearableHazard(flags) && caps.takesDamage();
+        return !hazard && !NavFlags.slowTransit(flags) && headroomProves(flags, x, y, z, HEADROOM_WALK);
+    }
+
+    /**
+     * {@link #flagsAt}'s answer for a cell whose packed slot is already in hand: the {@link NavFlags} word
+     * of a built slot, {@code 0} where {@code packed} is {@link #UNBUILT} — bit-identical to
+     * {@code flagsAt} of the same cell (which derives from the same slot the same way), zero resolves.
+     */
+    public static int flagsFrom(int packed) {
+        return packed == UNBUILT ? 0 : flagsOf(packed);
+    }
+
+    /**
+     * {@link #descriptorAt}'s answer for a cell whose packed slot is already in hand: {@link #descriptorOf}
+     * (a table index + the same path-edit fold) on a built slot, and {@code descriptorAt} itself — the
+     * live-read / AIR fallback — where {@code packed} is {@link #UNBUILT}. This is the §4.5 trap-1 rule
+     * in one place: a resident ring slot may stand in for a {@code descriptorAt} read only through this,
+     * never through a bare {@code descriptorOf} of an unbuilt slot.
+     */
+    public long descriptorFrom(int x, int y, int z, int packed) {
+        return packed == UNBUILT ? descriptorAt(x, y, z) : descriptorOf(x, y, z, packed);
     }
 
     /** The current node's FLOOR cell {@code (x,y,z)} packed slot ({@link #UNBUILT} if unbuilt) — see {@link #resolveNode}. */
@@ -1535,6 +1657,17 @@ public final class MovementContext {
     public boolean climbableFloorAt(long floor, int x, int y, int z) {
         if (!NavBlock.isClimbable(floor) || NavBlock.isStandable(floor)) return false;
         return !NavBlock.isClimbable(descriptorAt(x, y + 1, z));
+    }
+
+    /**
+     * {@link #climbableFloorAt(long, int, int, int)} with the FEET cell {@code (x,y+1,z)}'s packed slot
+     * already resident too ({@link #ringFeetPacked}): the same two-stage test, and the feet descriptor is
+     * derived through {@link #descriptorFrom} only AFTER the floor gate passes — so an unbuilt feet slot
+     * pays its live-read fallback exactly where the read-through form would have, and nowhere else.
+     */
+    public boolean climbableFloorAt(long floor, int feetPacked, int x, int y, int z) {
+        if (!NavBlock.isClimbable(floor) || NavBlock.isStandable(floor)) return false;
+        return !NavBlock.isClimbable(descriptorFrom(x, y + 1, z, feetPacked));
     }
 
     /** {@link #water(int, int, int)} on an already-read descriptor (read-once form). */

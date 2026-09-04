@@ -47,10 +47,11 @@ public final class Surface implements Movement {
 
         // Climb out onto a dry bank: a cardinal neighbour with a standable floor and two clear body cells (the
         // bot ends UPRIGHT there, so the destination — unlike the source — must fit the tall pose).
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             int nx = x + d[0];
             int nz = z + d[1];
-            int pBank = ctx.packedAt(nx, y, nz);   // read-once seam (INVENTORY §7.9)
+            int pBank = ctx.ringFloorPacked(i);   // cardinal FLOOR ring resident (INVENTORY §7.9 read-once, now zero reads)
             if (pBank == MovementContext.UNBUILT) continue;
             long nd = ctx.descriptorOf(nx, y, nz, pBank);
             // The two body cells are floor+1/floor+2 of the bank floor just read, so its own HEADROOM bits
@@ -59,7 +60,8 @@ public final class Surface implements Movement {
             if (ctx.standable(nd)
                     && (ctx.headroomProves(MovementContext.flagsOf(pBank), nx, y, nz,
                                            MovementContext.HEADROOM_WALK)
-                        || (ctx.passable(nx, y + 1, nz) && ctx.passable(nx, y + 2, nz)))) {
+                        || (ctx.passable(ctx.descriptorFrom(nx, y + 1, nz, ctx.ringFeetPacked(i)))
+                            && ctx.passable(nx, y + 2, nz)))) {
                 // Bank floor read once: a damaging bank (magma shore — standable since s52b) charges the
                 // flat floor-contact HP in the one damage currency; free for an immune bot.
                 out.accept(nx, y, nz, COST + ctx.floorHazardCost(nd), MovementContext.MODE_STANDING);

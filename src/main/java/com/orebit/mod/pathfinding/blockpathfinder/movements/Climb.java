@@ -428,10 +428,11 @@ public final class Climb implements Movement {
                     // rule holds a body in a bare mouth-less air cell). The mouth cell is the same cell
                     // Traverse reads as its dest floor, so the extra read rides a warm section cache; the
                     // almost-always-false isTrapdoor kind test is the first test on it.
-                    for (int[] d : CARDINALS) {
+                    for (int i = 0; i < CARDINALS.length; i++) {
+                        int[] d = CARDINALS[i];
                         int nx = x + d[0];
                         int nz = z + d[1];
-                        int pm = ctx.packedAt(nx, y, nz);
+                        int pm = ctx.ringFloorPacked(i); // the mouth cell: cardinal FLOOR ring resident (zero reads)
                         if (pm == MovementContext.UNBUILT) continue;
                         long dm = ctx.descriptorOf(nx, y, nz, pm);
                         if (!NavBlock.isTrapdoor(dm)) continue;
@@ -481,10 +482,11 @@ public final class Climb implements Movement {
         // Grab (entry): step sideways into an adjacent climb column at feet level. The destination floor
         // (nx,y,nz) may be air — vanilla climbing holds the bot (the Swim non-solid-floor precedent) — so
         // only the column's feet + head cells are read. No caps gate: climbing is universal.
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             int nx = x + d[0];
             int nz = z + d[1];
-            int pn = ctx.packedAt(nx, y + 1, nz);
+            int pn = ctx.ringFeetPacked(i); // the grab column's feet cell: cardinal FEET ring resident (zero reads)
             if (pn == MovementContext.UNBUILT) continue;
             long feetD = ctx.descriptorOf(nx, y + 1, nz, pn);
             if (!ctx.isClimbable(feetD)) {
@@ -518,7 +520,7 @@ public final class Climb implements Movement {
                 // Costed as the cling it is (GRAB_LATERAL_COST): the crossing is the same sneak-speed ease,
                 // the destination just happens to hold the bot up when it arrives.
                 if (!hanging || !ctx.passable(feetD)) continue;
-                int pdf = ctx.packedAt(nx, y, nz);
+                int pdf = ctx.ringFloorPacked(i); // dismount ledge: cardinal FLOOR ring resident (zero reads)
                 if (pdf == MovementContext.UNBUILT
                         || !ctx.standable(ctx.descriptorOf(nx, y, nz, pdf))) {
                     continue;
@@ -585,7 +587,7 @@ public final class Climb implements Movement {
                 if (fgw != TraversalGrid.DEPTH_UNKNOWN) {
                     if (fgw <= 1) continue;   // walkable at this level or one below — Traverse/Descend own it
                 } else {
-                    int pf0 = ctx.packedAt(nx, y, nz);
+                    int pf0 = ctx.ringFloorPacked(i); // cardinal FLOOR ring resident (zero reads)
                     boolean floorStandable = pf0 != MovementContext.UNBUILT
                             && ctx.standable(ctx.descriptorOf(nx, y, nz, pf0));
                     if (floorStandable) continue;  // walkable — Traverse/Descend own it

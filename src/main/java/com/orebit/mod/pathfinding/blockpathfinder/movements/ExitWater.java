@@ -90,12 +90,14 @@ public final class ExitWater implements Movement {
         // column's next two cells must be clear or the bot cannot get its head above the lip.
         if (!ctx.passable(x, y + 2, z) || !ctx.passable(x, y + 3, z)) return;
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            final int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             final int nx = x + d[0];
             final int nz = z + d[1];
 
-            // The bank: a standable floor one cell UP from the node's floor.
-            final int packed = ctx.packedAt(nx, y + 1, nz);
+            // The bank: a standable floor one cell UP from the node's floor — the cardinal FEET ring
+            // resident (zero reads).
+            final int packed = ctx.ringFeetPacked(i);
             if (packed == MovementContext.UNBUILT) continue;
             final long dstDesc = ctx.descriptorOf(nx, y + 1, nz, packed);
             if (!ctx.standable(dstDesc)) continue;

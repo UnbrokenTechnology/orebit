@@ -108,7 +108,8 @@ public final class WalkOff implements Movement {
         // so the gate is reached only on genuine gap-1/descend-1 geometry (rare).
         int eligible = -1;
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (the gap column's floor slot)
             int dx = d[0], dz = d[1];
             int gx = x + dx, gz = z + dz;      // gap column (1 away)
             int lx = x + 2 * dx, lz = z + 2 * dz; // landing column (2 away)
@@ -129,8 +130,9 @@ public final class WalkOff implements Movement {
             // fall ≥ 1 — ≥50% farmland trample; never target a trample-unsafe floor.
             if (!ctx.ballisticLandable(landDesc)) continue;
 
-            // (#4) gap at foot level: passable AND NOT standable (a floor here is a flat Traverse) — read-once.
-            int gp = ctx.packedAt(gx, y, gz);
+            // (#4) gap at foot level: passable AND NOT standable (a floor here is a flat Traverse) — the
+            // cardinal FLOOR ring resident (zero reads).
+            int gp = ctx.ringFloorPacked(i);
             if (gp == MovementContext.UNBUILT) continue;
             long gapDesc = ctx.descriptorOf(gx, y, gz, gp);
             if (!ctx.passable(gapDesc) || ctx.standable(gapDesc)) continue;

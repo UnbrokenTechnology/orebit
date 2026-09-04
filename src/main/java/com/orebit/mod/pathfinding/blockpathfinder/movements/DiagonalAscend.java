@@ -87,7 +87,8 @@ public final class DiagonalAscend implements Movement {
         final int uy = y + 1;
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
 
-        for (int[] d : DIAGONALS) {
+        for (int i = 0; i < DIAGONALS.length; i++) {
+            int[] d = DIAGONALS[i]; // i doubles as the prism-ring diagonal index (corner feet cells)
             int nx = x + d[0];
             int nz = z + d[1];
 
@@ -128,13 +129,15 @@ public final class DiagonalAscend implements Movement {
             // Diagonal's read-once form, one row taller for the jump arc. arcPassable, not passable
             // (the same 2026-07-31 arc rule, a pure mask widening on the already-loaded longs): the
             // arc's feet path crosses the corner columns, and a vine there arrests it mid-gap.
-            long c1 = ctx.descriptorAt(nx, y + 1, z);
+            // The y+1 corners are the cardinal FEET ring residents of this diagonal's X step (cardinal
+            // i >> 1) and Z step (cardinal 2 + (i & 1)), UNBUILT fallback kept via descriptorFrom.
+            long c1 = ctx.descriptorFrom(nx, y + 1, z, ctx.ringFeetPacked(i >> 1));
             if (!ctx.arcPassable(c1)) continue;
             long c2 = ctx.descriptorAt(nx, y + 2, z);
             if (!ctx.arcPassable(c2)) continue;
             long c3 = ctx.descriptorAt(nx, y + 3, z);
             if (!ctx.arcPassable(c3)) continue;
-            long c4 = ctx.descriptorAt(x, y + 1, nz);
+            long c4 = ctx.descriptorFrom(x, y + 1, nz, ctx.ringFeetPacked(2 + (i & 1)));
             if (!ctx.arcPassable(c4)) continue;
             long c5 = ctx.descriptorAt(x, y + 2, nz);
             if (!ctx.arcPassable(c5)) continue;

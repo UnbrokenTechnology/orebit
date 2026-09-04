@@ -52,12 +52,14 @@ public final class Diagonal implements Movement {
         // non-standable float node's floor reads 16) — the node's resident floor descriptor (zero reads).
         final long startDesc = ctx.nodeFloorDesc();
         final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
-        for (int[] d : DIAGONALS) {
+        for (int i = 0; i < DIAGONALS.length; i++) {
+            int[] d = DIAGONALS[i]; // i doubles as the prism-ring diagonal index
             int nx = x + d[0];
             int nz = z + d[1];
 
-            // Destination floor must be built + standable (no footing-placement on a diagonal here).
-            int packed = ctx.packedAt(nx, y, nz);
+            // Destination floor must be built + standable (no footing-placement on a diagonal here) — the
+            // DIAGONAL floor ring resident (zero reads).
+            int packed = ctx.ringDiagFloorPacked(i);
             if (packed == MovementContext.UNBUILT) continue;
             long dstDesc = ctx.descriptorOf(nx, y, nz, packed);
             if (!ctx.standable(dstDesc)) continue;
@@ -81,20 +83,40 @@ public final class Diagonal implements Movement {
             // pass-through hazard/slow surcharge below reuses it — the body clips both corner columns, so a
             // fire / web / bush corner is priced like a transited cell (conservative: a corner brush is
             // charged the full per-cell rate).
-            long c1 = ctx.descriptorAt(nx, y + 1, z);
-            if (!ctx.passable(c1)) continue;
-            long c2 = ctx.descriptorAt(nx, y + 2, z);
-            if (!ctx.passable(c2)) continue;
-            long c3 = ctx.descriptorAt(x, y + 1, nz);
-            if (!ctx.passable(c3)) continue;
-            long c4 = ctx.descriptorAt(x, y + 2, nz);
-            if (!ctx.passable(c4)) continue;
+            // PRISM-RING FAST PATH, per corner column: the corner column IS the cardinal neighbour's body,
+            // and that neighbour's FLOOR slot is a ring resident whose flags word proves both corner cells
+            // passable AND transit-free in one zero-read test (MovementContext.bodyProvesClearAndFree —
+            // the same bits Traverse / bodyTransitCost already trust for the destination body; the
+            // cardinal index is i >> 1 for the X step, 2 + (i & 1) for the Z step). Proven ⇒ the two
+            // reads are skipped and their price is exactly 0f; not proven ⇒ the reads run unchanged (the
+            // FEET-level corner through the FEET ring resident — descriptorFrom keeps descriptorAt's
+            // UNBUILT live-read/AIR fallback — the HEAD-level corner resolved as before), same order,
+            // same short-circuits, each priced as the transited cell it is. The four terms stay separate
+            // and sum in the historical order, so a proven column contributes `+ 0f + 0f` and the float
+            // result is bit-identical.
+            float t1 = 0f, t2 = 0f, t3 = 0f, t4 = 0f;
+            if (!ctx.bodyProvesClearAndFree(MovementContext.flagsFrom(ctx.ringFloorPacked(i >> 1)), nx, y, z)) {
+                long c1 = ctx.descriptorFrom(nx, y + 1, z, ctx.ringFeetPacked(i >> 1));
+                if (!ctx.passable(c1)) continue;
+                long c2 = ctx.descriptorAt(nx, y + 2, z);
+                if (!ctx.passable(c2)) continue;
+                t1 = ctx.cellTransitCost(c1);
+                t2 = ctx.cellTransitCost(c2);
+            }
+            if (!ctx.bodyProvesClearAndFree(MovementContext.flagsFrom(ctx.ringFloorPacked(2 + (i & 1))), x, y, nz)) {
+                long c3 = ctx.descriptorFrom(x, y + 1, nz, ctx.ringFeetPacked(2 + (i & 1)));
+                if (!ctx.passable(c3)) continue;
+                long c4 = ctx.descriptorAt(x, y + 2, nz);
+                if (!ctx.passable(c4)) continue;
+                t3 = ctx.cellTransitCost(c3);
+                t4 = ctx.cellTransitCost(c4);
+            }
 
             float cost = (ctx.isSlow(dstDesc) ? COST * Traverse.SLOW_COST_FACTOR : COST)
                     + ctx.floorHazardCost(dstDesc)
                     + ctx.bodyTransitCost(flags, nx, y, nz) // destination body, via the resident flag bits
-                    + ctx.cellTransitCost(c1) + ctx.cellTransitCost(c2)
-                    + ctx.cellTransitCost(c3) + ctx.cellTransitCost(c4);
+                    + t1 + t2
+                    + t3 + t4;
             out.accept(nx, y, nz, cost);
         }
     }

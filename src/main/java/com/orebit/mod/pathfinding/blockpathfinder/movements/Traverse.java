@@ -159,7 +159,8 @@ public final class Traverse implements Movement {
         // lateral cling and the step off a curtain top onto a level block), as does the BRIDGE (place a full
         // block beside you and walk on level).
         final boolean noAutoStepFromStance = ctx.isClimbable(startDesc) && !ctx.parkourLandable(startDesc);
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (MovementContext.ringFloorPacked)
             // §2b door EXIT: when the bot STANDS in an intact door (open OR closed) whose swung panel blocks THIS
             // travel edge, a plain walk can't leave that way. The shared exitDoorDecision (also used by Ascend /
             // Descend) is EXIT_CLEAR off any door (the common case), EXIT_BLOCKED for an iron / flag-off door
@@ -175,9 +176,10 @@ public final class Traverse implements Movement {
             // FACING side, low 8/16 opposite), the hoisted scalar for everything else (byte-identical).
             int sTop = startStair ? ctx.directionalTopY(startDesc, d[0], d[1]) : startTopY;
 
-            // The same-level neighbour floor (nx,y,nz) drives both the flat-walk and the bridge case — read
-            // its grid slot ONCE and derive built-ness / descriptor / flags from it (no second resolve).
-            int p = ctx.packedAt(nx, y, nz);
+            // The same-level neighbour floor (nx,y,nz) drives both the flat-walk and the bridge case — its
+            // grid slot is a prism-ring resident (resolved once per pop in the prologue, zero reads here);
+            // built-ness / descriptor / flags all derive from it (no resolve at all).
+            int p = ctx.ringFloorPacked(i);
             boolean built = p != MovementContext.UNBUILT;
             long pd = built ? ctx.descriptorOf(nx, y, nz, p) : 0L;
             boolean standable = built && ctx.standable(pd);
@@ -257,10 +259,10 @@ public final class Traverse implements Movement {
             // Step-assist: one cell up onto a low partial (slab / snow / stair lip) — no jump. The rise
             // is measured surface-to-surface (16 + destTopY − startTopY ≤ STEP_ASSIST_MAX_RISE), so a
             // partial START narrows what's auto-steppable (slab → slab one up is a 16/16 rise — Ascend's
-            // jump, not a step). Same break-the-body-path modifier as the flat case. Distinct cell, so
-            // its own single resolve.
+            // jump, not a step). Same break-the-body-path modifier as the flat case. Distinct cell — the
+            // cardinal FEET ring resident (zero reads).
             int uy = y + 1;
-            int pu = ctx.packedAt(nx, uy, nz);
+            int pu = ctx.ringFeetPacked(i);
             if (pu != MovementContext.UNBUILT) {
                 long pud = ctx.descriptorOf(nx, uy, nz, pu);
                 if (!noAutoStepFromStance && ctx.standable(pud)
@@ -321,7 +323,7 @@ public final class Traverse implements Movement {
             // and emitting a Traverse there would race two movements for one geometry. No floor is
             // required or placed: the climbable IS the footing, for as long as the follower holds jump
             // (see the steer's dip-recovery rule).
-            if (built && !standable && ctx.climbableFloorAt(pd, nx, y, nz)) { // §7.5: pd already read above
+            if (built && !standable && ctx.climbableFloorAt(pd, pu, nx, y, nz)) { // pd + feet slot pu resident
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
                 if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);

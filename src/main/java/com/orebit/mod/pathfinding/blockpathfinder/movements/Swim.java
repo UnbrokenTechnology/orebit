@@ -183,15 +183,18 @@ public final class Swim implements Movement {
             startSubmerged = false;
         }
 
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index
             int nx = x + d[0];
             int nz = z + d[1];
 
             // Highest enterable cell in this neighbour column: scan from the bot's feet level downward. Air
             // above the surface keeps the scan going; the first fluid cell is the entry. Hitting a solid cell
-            // first means there is no fluid reachable straight down this column.
+            // first means there is no fluid reachable straight down this column. The FIRST cell of the
+            // scan (feetY) is the cardinal FEET ring resident — the loop-counter select is emitMacro's
+            // `k == 1 ? startFlags : …` idiom; deeper cells resolve as before.
             for (int wf = feetY; wf >= feetY - MAX_SINK; wf--) {
-                int fp = ctx.packedAt(nx, wf, nz);         // read-once: one resolve for built + descriptor
+                int fp = wf == feetY ? ctx.ringFeetPacked(i) : ctx.packedAt(nx, wf, nz); // read-once slot
                 if (fp == MovementContext.UNBUILT) break;   // unknown column — don't path into it
                 long fd = ctx.descriptorOf(nx, wf, nz, fp);
                 if (fluid(ctx, fd)) {
@@ -293,8 +296,12 @@ public final class Swim implements Movement {
                 return false;                   // nowhere to initiate — never suppress
             }
         }
-        for (int[] d : CARDINALS) {
-            int np = ctx.packedAt(x + d[0], proneFeetY, z + d[1]);
+        // proneFeetY is y+1 (the cardinal FEET ring) or y (the cardinal FLOOR ring) — both prism residents,
+        // so the lateral probe is zero reads either way (one loop-invariant select).
+        final boolean feetRow = proneFeetY == y + 1;
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i];
+            int np = feetRow ? ctx.ringFeetPacked(i) : ctx.ringFloorPacked(i);
             if (np != MovementContext.UNBUILT && ctx.water(ctx.descriptorOf(x + d[0], proneFeetY, z + d[1], np))) {
                 return true;
             }

@@ -193,14 +193,15 @@ public final class DiagonalParkour implements Movement {
                 : ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(ctx.floorSurface(floorDesc))]
                         [gsfBucket][occBucket][ParkourEnvelope.DIAG];
 
-        for (int[] d : DIAGONALS) {
+        for (int i = 0; i < DIAGONALS.length; i++) {
+            int[] d = DIAGONALS[i]; // i doubles as the prism-ring diagonal index (cell 1's floor slot)
             int maxGap = stair
                     ? ParkourEnvelope.MAX_GAP[ParkourEnvelope.index(
                             ctx.directionalTopY(floorDesc, d[0], d[1]))][gsfBucket][occBucket]
                             [ParkourEnvelope.DIAG]
                     : uniformDiag;
             if (maxGap < 1) continue; // this takeoff condition offers no diagonal jump
-            scanDirection(ctx, x, y, z, d[0], d[1], out, maxGap);
+            scanDirection(ctx, x, y, z, d[0], d[1], ctx.ringDiagFloorPacked(i), out, maxGap);
         }
     }
 
@@ -214,13 +215,14 @@ public final class DiagonalParkour implements Movement {
      * blocked sentinel (no boxing).
      */
     private static void scanDirection(MovementContext ctx, int x, int y, int z, int dx, int dz,
-            CandidateSink out, int maxGap) {
+            int firstPacked, CandidateSink out, int maxGap) {
         for (int c = 1; c <= maxGap + 1; c++) {
             int cx = x + dx * c;
             int cz = z + dz * c;
             int g = c - 1;
 
-            int p = ctx.packedAt(cx, y, cz);
+            // Cell 1 is the DIAGONAL floor ring resident (firstPacked, zero reads — emitMacro's `k == 1` idiom).
+            int p = c == 1 ? firstPacked : ctx.packedAt(cx, y, cz);
             if (p == MovementContext.UNBUILT) return; // unknown cell — don't jump into/over it
             long fd = ctx.descriptorOf(cx, y, cz, p);
 
