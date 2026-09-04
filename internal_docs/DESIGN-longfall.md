@@ -182,25 +182,94 @@ physically-derived-costs invariant stands.
 | 4 | cost attribution between the air node and the fall edge | **ANSWERED** — §3.5 |
 | 5 | Parkour air continuations | **DISSOLVED** — out of scope; Parkour is touched only to remove its nibble read |
 | 6 | WalkOff dissolution | **DISSOLVED** — out of scope, unchanged |
-| 7 | clutch / hang / cushion migration | **OPEN** — these are all deep-fall concerns, so they move to `LongFallLanding`. Needs a ruling on whether they migrate in v1 or the fused path stays alongside until parity |
-| 8 | JMH acceptance bar | **OPEN** — the standing ≥3%-win/no-regression bar, or a relaxed one given this is an architecture change |
+| 7 | clutch / hang / cushion migration | **ANSWERED — FORCED, see §4.1.** All three are deep-fall concerns, and bounding `Fall` at 3 leaves them nowhere else to live. They migrate in v1, by RELOCATION not rewrite |
+| 8 | JMH acceptance bar | **ANSWERED (owner 2026-09-03)** — the standing **≥3%** bar is HELD, and ≥5% is defensible. See §4.2 |
+
+### 4.1 Ruling 7 — what clutch / hang / cushion are, and why the migration is forced
+
+The three deep-fall escape hatches, all of which live in `Fall` today:
+
+- **clutch** (`ClutchModel`) — the carried-block save: a bot holding hay / water / powder snow places it
+  into the landing cell to survive a drop the softness gate has already refused. Consulted ONLY after a
+  refusal, so a bot with an empty bag is bit-identical.
+- **hang** — a fall arrested mid-descent by grabbing a passable climbable (a vine) instead of reaching
+  the ground, bounded by `HANG_MAX_DROP = 7`.
+- **cushion** — the soft-landing path: the `fallSoftness` multipliers (`FALL_MULT = {1.0, 0.5, 0.2, 0.0}`)
+  and `waterStop`'s floating stop.
+
+Every one of them is about drops deeper than 3 — hang reaches 7, a soft landing is >3 by definition, a
+water cushion is deep by nature. **Bounding `Fall` at 3 therefore leaves them homeless**, so the ruling
+is not "migrate or defer", it is "migrate". The tests that pin them (`HangBoundTest`,
+`WaterPenetrationBoundTest`, `FallSoftLandingTest`, `WaterCushionFallTest`) are the ones stage 2 must
+keep green.
+
+**Method: RELOCATE, do not rewrite.** Phase 1, phase 2, `tryLanding`, `waterStop`, the clutch branch and
+the hang sweep move wholesale into `LongFallLanding` and are invoked from the air node instead of from
+the ledge. Behaviour stays byte-identical; only the trigger point and the cost split change. That keeps
+the ~48 existing Fall-touching assertions meaningful instead of needing re-derivation, and it keeps the
+most delicate code in the project out of a rewrite it does not need.
+
+### 4.2 Ruling 8 — the acceptance bar is HELD
+
+Owner ruling: the standing **≥3% win, no scenario regressing beyond noise** bar applies, and a stricter
+≥5% is defensible. The reasoning, recorded because it is a precedent:
+
+> This is an architecture change, but one *intended* to reduce cost. If it does not reduce cost, it
+> failed. The one argument for relaxing the bar is that it frees the depth nibble for future savings —
+> but there was already a cheaper route to that (replace the nibble with a single "no standable within
+> 14" bit), and jobs 1 and 2 were measured as not pulling their weight regardless. So the freed bits are
+> not a reason to accept a null perf result.
+
+Note this is a deliberate departure from precedent O5, where +4–8%/node was accepted for the diagonal
+pair — that arc bought *capability*, this one buys only speed.
+
+---
+
+### 4.3 Rejected alternative — `LongFallContinue`
+
+**Considered and rejected 2026-09-03.** The idea: allow a third movement out of `MODE_FALLING` that
+advances the fall a fixed distance (say 16 blocks), stays in `MODE_FALLING`, and re-evaluates — so a fall
+into a 50-block cave shaft could be abandoned partway instead of paying the whole scan, and the scan
+would be bounded per pop.
+
+**It breaks the Markov property that the two-node design depends on.** Fall damage is a function of the
+TOTAL drop, so the cost remaining from an air node depends on how far the bot has already fallen. The
+two-node design survives this only because the air node sits at a **fixed `y-4` offset from the ledge**,
+which lets `LongFallLanding` recover `ledgeY = airY + 4` and makes the total drop a function of the node
+alone. With `Continue`, an air node at height `h` is reachable from ledges at `h+4`, `h+20`, `h+36`, … —
+**identical node identity, different accumulated damage**. A* keeps whichever arrival had the cheaper `g`
+so far, and that does not predict the cheaper total. It is the same node-identity collision that sank
+`DESIGN-air-nodes`, reappearing one level down.
+
+It would also double the branching factor out of every air node, for a saving that is modest: the scan is
+already paid only on POPPED nodes, so the case it addresses is "a fall we chose to evaluate turned out
+useless", which costs one scan.
+
+**If bounding scan length is ever wanted, cap the scan depth** — a policy constant in the shape of
+`maxFall`, with no new movement and no identity risk.
 
 ---
 
 ## 5. Known hazards
+
 
 1. **`isGoal` is mode-blind.** `Math.abs(x-gx) <= tolXZ && ...` — coordinates only. An air node at the
    goal coordinates would satisfy it and terminate the search **mid-fall**. Must be fixed as part of this.
 2. **Mode-gate audit.** Every movement must refuse `MODE_FALLING`. Those gating `mode() == MODE_STANDING`
    refuse correctly; any gating `!= MODE_PRONE` would wrongly admit. This area has bitten before — the
    swim pose livelock was `currentStartMode()` being one-way.
-3. **`PARTIAL_PATH` + `IRREVERSIBLE_GUARD`.** A budget-exhausted search can now return a partial ending
-   **at an air node** — a pose the executor cannot stand at. The guard truncates to the last cell before
-   the first irreversible move; an air node is *inside* one.
-4. **Follower.** Cursor fast-forward already exists (the advance site scans `j` beyond `waypointIndex`),
-   so gravity carrying the bot past the air waypoint and landing is handled. What needs designing is what
-   `LongFallStart`'s **drive** does mid-fall — air control is limited, so likely just holding the lateral
-   input that clears the ledge.
+3. **`PARTIAL_PATH` + `IRREVERSIBLE_GUARD` — RESOLVED (owner 2026-09-03).** A budget-exhausted search
+   could otherwise return a partial ending **at an air node**, a pose the executor cannot stand at. The
+   answer is simply to **classify `LongFallStart` as irreversible**, which it genuinely is — *even for a
+   full-caps bot*. The guard's existing definition exempts a placer because it "can always pillar back
+   out"; that exemption does not apply here, because there is no way to fall upward. Once `LongFallStart`
+   is walked, `LongFallLanding` MUST follow. The guard then truncates before the air node by its own
+   existing rule, and no special case is needed.
+4. **Follower — RESOLVED (owner 2026-09-03).** Cursor fast-forward already exists (the advance site scans
+   `j` beyond `waypointIndex`), so gravity carrying the bot past the air waypoint and on to the landing is
+   handled without new machinery. `LongFallStart`'s drive uses the **modern actuator servo** to stay
+   centred in the falling column — the standard `SteerControl.anchoredServo` cascade against the column
+   centre, not a bespoke controller.
 5. **Open-set growth.** Air nodes are pushed whether or not they are popped; the heap is `O(log n)` per
    push. Cheap against a 40-read scan, but it is a per-search cost and `SHORT`/`MULTI` exist to catch
    exactly that.
@@ -215,16 +284,38 @@ attribute the result:
 - **A.** Splitting falls massively reduces cost.
 - **B.** The depth nibble is then doing nothing.
 
+### 6.1 The guard fixture is a PREREQUISITE, not a nicety
+
+**A broken `LongFall` would look like a large win.** If it silently fails to emit, every deep scan
+disappears and the benchmark improves dramatically — and `PLUNGE`, `CUSHION` and `GAPS` would all still
+PASS their sanity checks, because none of their routes actually requires a fall (the bot walks the ridge
+or the islands). A whole overnight run could report a fake 40% win.
+
+So stage 0 adds a fixture in which **a long fall is the only route to the goal** — the goal below a ledge
+with no walkable descent. If `LongFall` breaks, that fixture fails to find a path and the run stops
+LOUDLY instead of getting fast. Nothing else in the suite has this property, and without it the A/B
+cannot distinguish "faster because deferred" from "faster because broken".
+
+### 6.2 Stages
+
 | stage | change | gate |
 |---|---|---|
-| 0 | baseline capture on the full suite incl. the six new fixtures | reference numbers |
-| 1 | `MODE_FALLING` + mode-gate audit + `isGoal` fix, no new movements | suite unchanged (pure plumbing) |
-| 2 | bound `Fall` at 3; add `LongFallStart`/`LongFallLanding` + `longFallMinCost`. **Nibble still in.** | **tests assumption A** — expect large wins on GAPS/PLUNGE/CUSHION/SHORELINE, `SHORT`/`MULTI` flat |
+| 0 | the §6.1 guard fixture, then baseline capture on the full suite | reference numbers + a fixture that fails loudly |
+| 1 | `MODE_FALLING` + mode-gate audit + `isGoal` fix, no new movements | suite **unchanged** (pure plumbing), 1187 green |
+| 2 | bound `Fall` at 3; RELOCATE the deep-fall machinery (§4.1) into `LongFallStart`/`LongFallLanding`; `longFallMinCost`; follower. **Nibble still in.** | **tests assumption A** — large wins on GAPS/PLUNGE/CUSHION/SHORELINE, `SHORT`/`MULTI` flat, guard fixture finds its path, 1187 green |
 | 3 | remove `Climb.NIBBLE_GUARD`, `Parkour.NIBBLE_DOWNSCAN`, and `Fall`'s fast path; drop the `floorGap` nibble from `computeDepth`/`patchCell` | **tests assumption B** — expect ~flat, plus a `PatchStormBenchmark` *improvement* from the cheaper repair |
-| 4 | spend the freed 4 bits (`CAN_JUMP_OVER`, water clearance) | separate arc, separate gate |
+
+**Stage 4 (spending the freed bits) is explicitly NOT part of this design** (owner 2026-09-03). There are
+plans for those bits in the Parkour and Swim work, but what is done with them is at our discretion and
+tangential here. This design ends when the bits are free.
 
 Note stage 3 removes only the **low** nibble. `runUp` (the high nibble) stays — it is what cut cuboid
-extraction 75–80% and is not in question. The byte array itself remains.
+extraction 75–80% and is not in question. The byte array itself remains, and is where any future bits
+would live.
+
+Stage 2 with the nibble **still in** is the load-bearing ordering: if splitting falls is worth what the
+measurements suggest, stage 3 should then measure as *nothing*, which is a far stronger result than
+"eight things changed and it got faster".
 
 `Climb.NIBBLE_GUARD` can be deleted at any point: it is a measured **+0.57%** regression on `LATTICE`,
 the only fixture in which it registers at all, and has never won anywhere.
