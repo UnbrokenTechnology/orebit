@@ -430,14 +430,30 @@ public final class Traverse implements Movement {
         for (int k = 1; k <= j; k++) {
             int cx = x + Axes.stepX(axis, sign) * k;
             int cz = z + Axes.stepZ(axis, sign) * k;
-            int cellFlags = k == 1 ? startFlags : ctx.flagsAt(cx, y, cz);
+            // The k-th cell's floor slot, resolved ONCE per step: k == 1 is the first destination cell,
+            // whose descriptor (pd) and flags (startFlags) the caller already derived from its prism-ring
+            // resident (emitMacro runs only for a standable, hence built, first cell — descriptorOf there
+            // IS descriptorAt); k >= 2 resolves the slot once and derives both facts from it (flagsFrom is
+            // 0 on an unbuilt slot exactly as flagsAt is; descriptorFrom keeps descriptorAt's live-read
+            // fallback there). Before this, flagsAt plus requireFloor's own descriptorAt resolved the same
+            // cell twice per step.
+            int cellFlags;
+            long cellDesc;
+            if (k == 1) {
+                cellFlags = startFlags;
+                cellDesc = pd;
+            } else {
+                int p = ctx.packedAt(cx, y, cz);
+                cellFlags = MovementContext.flagsFrom(p);
+                cellDesc = ctx.descriptorFrom(cx, y, cz, p);
+            }
             // Snapshot before the speculative step so a failure can be UNDONE rather than re-derived
             // (INVENTORY-per-move-cell-reads.md §7.4). Seven field copies, no grid reads.
             e.mark();
             // Footing under the k-th cell (already standable for a flat run; placeable fallback for a bridge
             // cell that crept into the run), then the two body cells above it. Same vocabulary as the micro
             // move's requireBodyClear, but read per cell so each step's headroom is verified.
-            e.requireFloor(cx, y, cz);
+            e.requireFloor(cx, y, cz, cellDesc); // read-once: cellDesc IS this cell's descriptorAt value
             // HEADROOM fast path — closes the gap this class's own Javadoc records: the macro run does not
             // go through MovementContext.requireBodyClear, so it never reached the zero-read fast path the
             // micro emit has had since the bit existed, and paid two descriptor reads per step. cellFlags

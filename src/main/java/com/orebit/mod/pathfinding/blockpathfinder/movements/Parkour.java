@@ -763,7 +763,9 @@ public final class Parkour implements Movement {
                         if (g <= flatMax && !NavBlock.isNarrowTop(fd) && ctx.ballisticLandable(fd)) {
                             long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, g);
                             if (vs != PRISM_BLOCKED) {
-                                out.accept(cx, y, cz, COST[g] + Float.intBitsToFloat((int) vs)
+                                verified = (int) (vs >>> 32);                    // keep the verified prefix —
+                                verifiedTransit = Float.intBitsToFloat((int) vs); // a later demand extends it
+                                out.accept(cx, y, cz, COST[g] + verifiedTransit
                                         + ctx.bodyTransitCost(flags, cx, y, cz)
                                         + ctx.floorHazardCost(fd));
                                 found |= DIR_EMITTED;
@@ -784,7 +786,9 @@ public final class Parkour implements Movement {
                                     long vs = verifyPrisms(ctx, x, y, z, dx, dz,
                                             verified, verifiedTransit, g);
                                     if (vs != PRISM_BLOCKED) {
-                                        out.accept(cx, y, cz, COST[g] + Float.intBitsToFloat((int) vs)
+                                        verified = (int) (vs >>> 32);
+                                        verifiedTransit = Float.intBitsToFloat((int) vs);
+                                        out.accept(cx, y, cz, COST[g] + verifiedTransit
                                                 + ctx.bodyTransitCost(flags, cx, y, cz)
                                                 + ctx.floorHazardCost(fd));
                                         found |= DIR_EMITTED;
@@ -797,10 +801,13 @@ public final class Parkour implements Movement {
                             // never overfly: overfly stays false (which also avoids re-emitting this same
                             // rising landing via the floating-ledge branch below).
                             long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, g);
-                            if (vs != PRISM_BLOCKED
-                                    && emitRising(ctx, out, x, y, z, dx, dz, c, g,
-                                            Float.intBitsToFloat((int) vs), d1, floorDesc)) {
-                                found |= DIR_EMITTED;
+                            if (vs != PRISM_BLOCKED) {
+                                verified = (int) (vs >>> 32);
+                                verifiedTransit = Float.intBitsToFloat((int) vs);
+                                if (emitRising(ctx, out, x, y, z, dx, dz, c, g,
+                                        verifiedTransit, d1, floorDesc)) {
+                                    found |= DIR_EMITTED;
+                                }
                             }
                         }
                         // else: body blocked and not a rising ledge — cannot overfly (overfly stays false).
@@ -850,10 +857,13 @@ public final class Parkour implements Movement {
                     // direction ends after it (v1 rule, preserved).
                     if (ctx.standable(d1)) {
                         long vs = verifyPrisms(ctx, x, y, z, dx, dz, verified, verifiedTransit, g);
-                        if (vs != PRISM_BLOCKED
-                                && emitRising(ctx, out, x, y, z, dx, dz, c, g,
-                                        Float.intBitsToFloat((int) vs), d1, floorDesc)) {
-                            found |= DIR_EMITTED;
+                        if (vs != PRISM_BLOCKED) {
+                            verified = (int) (vs >>> 32);
+                            verifiedTransit = Float.intBitsToFloat((int) vs);
+                            if (emitRising(ctx, out, x, y, z, dx, dz, c, g,
+                                    verifiedTransit, d1, floorDesc)) {
+                                found |= DIR_EMITTED;
+                            }
                         }
                     }
                     return found;
@@ -971,9 +981,13 @@ public final class Parkour implements Movement {
      * the cursor unchanged.
      *
      * <p><b>The no-re-read property holds only where the CALLER stores the returned cursor</b> (corrected
-     * 2026-08-11). Today just the falling arm does; the two flat arms and both rising arms pass
-     * {@code verified} in and throw the result away, so for them the monotone-prefix precondition never
-     * establishes itself and every demand re-walks {@code y+1..y+4} for columns {@code 1..n} from scratch.
+     * 2026-08-11). Every accepting arm now does — the two flat arms, both rising arms and the falling arm
+     * all write {@code verified} / {@code verifiedTransit} back from an accepted result (the flat and
+     * rising arms used to throw it away and re-walk {@code y+1..y+4} for columns {@code 1..n} from
+     * scratch on every later demand). Exact by construction: demands within a direction are
+     * non-decreasing ({@code g = c - 1} for the flat/rising arms, {@code c} for the falling arm, {@code c}
+     * ascending), the prism reads are pure, and the transit sum is accumulated column-ascending whether
+     * continued or restarted — the same left-to-right float association, so prices are unchanged.
      */
     private static long verifyPrisms(MovementContext ctx, int x, int y, int z, int dx, int dz,
             int verified, float transit, int n) {
