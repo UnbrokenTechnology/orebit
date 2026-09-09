@@ -135,13 +135,21 @@ public final class MineDown implements Movement {
             EditScratch e = ctx.edits().reset();
             // The floor stood on: break it — or, when it is a toggleable CLOSED trapdoor, fold the §5
             // SET_OPEN instead (the hatch-drop; class doc) and drop through the opened wall panel.
-            e.requireAirVertical(x, y, z, 0f, fd); // read-once: fd IS descriptorAt(x,y,z) (resolveNode)
+            // read-once: fd and nodeFloorFlags ARE (x,y,z)'s descriptorAt / flagsAt (resolveNode residents),
+            // so the break fold resolves nothing for its gravity gate / fluid tier-0b either.
+            e.requireAirVertical(x, y, z, 0f, fd, ctx.nodeFloorFlags());
             if (e.valid()) {
                 // Lava-exposure term (see the class doc's "Lava exposure" section): this node digs with
                 // its FEET in a cell reading lava (the mouth pool, or an ancestor's BROKEN_LAVA via the
                 // diff) — charge the mining time × the vanilla immersion rate in the one damage currency.
                 // Dry/water feet, or an immune bot, add exactly nothing (bit-identical costs).
-                out.accept(x, dy, z, COST + e.extraCost() + lavaExposure(ctx, e, x, y, z, 0f), e);
+                // Zero-read form of lavaExposure(): on this single-level path the scratch holds at most
+                // the one (x,y,z) break / SET and never a fold at the feet cell (x,y+1,z) — and SETs are
+                // not consulted by the scratch-first read anyway — so readsLava(x,y+1,z) IS the resident
+                // node-feet descriptor's lava test, and the pre-break level cell IS fd.
+                float exposure = ctx.caps().takesDamage() && ctx.lava(ctx.nodeFeetDesc())
+                        ? lavaExposureOf(ctx, fd, 0f) : 0f;
+                out.accept(x, dy, z, COST + e.extraCost() + exposure, e);
             }
             return;
         }
@@ -233,7 +241,17 @@ public final class MineDown implements Movement {
     private static float lavaExposure(MovementContext ctx, EditScratch e, int x, int by, int z,
                                       float stanceMult) {
         if (!ctx.caps().takesDamage() || !e.readsLava(x, by + 1, z)) return 0f;
-        long fd = ctx.descriptorAt(x, by, z); // the pre-break level cell (scratch folds are invisible here)
+        // the pre-break level cell (scratch folds are invisible here)
+        return lavaExposureOf(ctx, ctx.descriptorAt(x, by, z), stanceMult);
+    }
+
+    /**
+     * The priced half of {@link #lavaExposure} for a level ALREADY known to dig with lava at its feet:
+     * {@code fd} is that level's PRE-BREAK floor descriptor (as {@code descriptorAt} reads it). Split out so
+     * the micro path can feed it the resident node floor and decide the lava test on the resident node feet
+     * (zero reads); the macro shaft still reads per level through the scratch-first seam.
+     */
+    private static float lavaExposureOf(MovementContext ctx, long fd, float stanceMult) {
         if (ctx.bodyPassable(fd) || ctx.trapdoorSetClearsVertical(fd)) return 0f; // no mining at this level
         float miningTicks = (stanceMult > 0f ? ctx.breakCost(fd, stanceMult) : ctx.breakCost(fd))
                 - ctx.breakBaseCost();

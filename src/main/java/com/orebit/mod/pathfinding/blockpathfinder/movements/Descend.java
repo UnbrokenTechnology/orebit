@@ -22,7 +22,11 @@ import com.orebit.mod.worldmodel.navblock.NavBlock;
  * resolved for the dest-floor standability test); where it can't (near a
  * section face, or a block in the way), the cells are read and folded into a break-set under the
  * fold-sited {@code RISKS_GRAVITY} gate — read at each cell actually broken, so the {@code y+2} head
- * break is gated now too (it never was under the old floor-framed bit).
+ * break is gated now too (it never was under the old floor-framed bit). On that fold path the new-feet
+ * cell {@code (nx,y,nz)} is the pop's cardinal FLOOR ring resident, so its descriptor and flags cost no
+ * resolve; its own {@code WALK}-level HEADROOM proves the two upper transit cells free (they are then
+ * not read at all), and a blocked non-openable new-feet cell the bot cannot break ends the direction
+ * before the scratch is touched — the dig-sideways-down arm is dead under those caps.
  *
  * <p><b>Place modifier (MOVEMENT-DESIGN §1, decision 1).</b> When there's no footing one block down, a
  * throwaway floor is <i>placed</i> against the wall to descend onto (the counterpart to {@link Ascend}'s
@@ -53,7 +57,8 @@ public final class Descend implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a ground step-down — only while upright
-        for (int[] d : CARDINALS) {
+        for (int i = 0; i < CARDINALS.length; i++) {
+            int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (MovementContext.ringFloorPacked)
             // §2b door EXIT (shared with Traverse / Ascend): if the bot STANDS in an intact door whose panel
             // blocks THIS horizontal travel edge, a step-down can't leave that way either. EXIT_CLEAR off any
             // door; EXIT_BLOCKED (iron / flag-off) skips the direction; EXIT_TOGGLE folds a door SET (below).
@@ -90,26 +95,55 @@ public final class Descend implements Movement {
             // dstDesc long already resolved for the standability test.
             if (dstStandable && !ctx.ballisticLandable(dstDesc)) continue;
             int flags = MovementContext.flagsOf(packed);
-            // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE) — on the FOLD path only: when the dest's
-            // JUMP headroom is not flag-proven, the step-off transit below reads (and on flat ground breaks)
-            // the new-feet cell (nx,y,nz). headroomProves is pure (committed flags + the ANCESTOR diff), so
-            // hoisting it above the reset is exact; the value is reused below. Lower bound: emitted cost =
-            // (COST or COST*2.5) + floorHazard + bodyTransit + extraCost, every term >= 0; extraCost contains
-            // EXACTLY breakCost(feetD) (same per-pop stance) when requireAirToward(nx,y,nz) reaches its break
-            // arm, which it does iff the cell is not passable and not an openable kind (door / trapdoor /
-            // gate — the only free-pass / SET arms ahead of the break fold) and is breakable (else it
-            // invalidates and nothing is emitted). feetD is threaded into that call — no extra read.
+            // The footing arm this direction takes (decided here, pure, so the probe below can price it):
+            // a standable dest steps straight onto it; a non-standable OPEN toggleable trapdoor folds the §5
+            // SET_CLOSED (requireFloorOrToggle); anything else non-standable is the PLACE arm — requireFloor
+            // on it folds EXACTLY one place at placeCost() or invalidates (placeable's first test is
+            // caps.canPlace(), so a bot that cannot place has NO footing here and emits nothing: skip the
+            // direction before touching the scratch — exact, zero-read).
+            boolean placeArm = !dstStandable && !ctx.trapdoorSetFloors(dstDesc);
+            if (placeArm && !ctx.caps().canPlace()) continue;
+            // canImprove probe (BlockPathfinder.CAN_IMPROVE_PROBE). Lower bound: emitted cost =
+            // (COST or COST*2.5) + floorHazard + bodyTransit + extraCost, every term >= 0, and extraCost
+            // contains (a) EXACTLY placeCost() on the place arm (above) and (b) EXACTLY breakCost(feetD) (same
+            // per-pop stance) when the step-off transit's requireAirToward(nx,y,nz) reaches its break arm —
+            // which it does iff the new-feet cell is not passable and not an openable kind (door / trapdoor /
+            // gate — the only free-pass / SET arms ahead of the break fold) and is breakable. Both folds
+            // accumulate, so their sum is a true lower bound. The probe is issued only where it can pay:
+            // the fold path (!headroomProven) and/or the place arm; a plain proven step-down goes straight
+            // to relax as before. headroomProves is pure (committed flags + the ANCESTOR diff), so hoisting
+            // it above the reset is exact; the value is reused below.
             boolean headroomProven = ctx.headroomProves(flags, nx, dy, nz, MovementContext.HEADROOM_JUMP);
+            float lb = placeArm ? COST + ctx.placeCost() : COST;
             long feetD = 0L;
+            int feetFlags = 0;
+            boolean walkProven = false;
             if (!headroomProven) {
-                feetD = ctx.descriptorAt(nx, y, nz);
-                float lb = COST;
+                // The new-feet cell (nx,y,nz) IS the cardinal FLOOR ring resident of this pop (resolveNode):
+                // descriptor and flags both derive from that one slot — no resolve here (descriptorFrom keeps
+                // the live-read fallback for an unbuilt slot, so the value is bit-identical to descriptorAt).
+                int feetPacked = ctx.ringFloorPacked(i);
+                feetD = ctx.descriptorFrom(nx, y, nz, feetPacked);
                 if (!ctx.passable(feetD) && !NavBlock.isDoor(feetD) && !NavBlock.isTrapdoor(feetD)
-                        && !NavBlock.isGate(feetD) && ctx.breakable(feetD)) {
+                        && !NavBlock.isGate(feetD)) {
+                    // A blocked, non-openable new-feet cell must be BROKEN; the fold chain has no other arm
+                    // for it. Unbreakable under these caps (walk-only / place-only bot, an owner-PROTECTED or
+                    // bedrock cell, over the hardness cap) => requireAirToward would invalidate the candidate
+                    // after a reset + up to three resolves: skip the direction here instead (exact — the
+                    // same breakable() the fold consults, on the same descriptor).
+                    if (!ctx.breakable(feetD)) continue;
                     lb += ctx.breakCost(feetD);
                 }
-                if (!out.canImprove(nx, dy, nz, lb)) continue;
+                feetFlags = MovementContext.flagsFrom(feetPacked);
+                // WALK-level headroom of the new-feet cell proves (nx,y+1,nz) and (nx,y+2,nz) passable from
+                // the resident flags word (place-box + section-top guards inside headroomProves), so the two
+                // upper transit requires below are provable no-ops — requireAir / requireAirToward open with
+                // the passable free-pass and their returns are discarded here. The shipped Traverse.emitMacro
+                // idiom; on flat ground (dest buried => JUMP headroom NONE, but the two cells over the
+                // neighbour floor open) it saves both resolves on every break-capable cardinal.
+                walkProven = ctx.headroomProves(feetFlags, nx, y, nz, MovementContext.HEADROOM_WALK);
             }
+            if ((!headroomProven || placeArm) && !out.canImprove(nx, dy, nz, lb)) continue;
             EditScratch e = ctx.edits().reset();
             // §2b: fold the exit-door toggle onto this arm when leaving through a blocked (toggleable) feet door.
             if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
@@ -121,7 +155,7 @@ public final class Descend implements Movement {
             // charges its floor hazard and non-trapdoor searches are byte-identical to the float).
             long floorDesc = dstDesc;
             if (!dstStandable) {
-                if (ctx.trapdoorSetFloors(dstDesc)) {
+                if (!placeArm) {
                     floorDesc = e.requireFloorOrToggle(nx, dy, nz);
                 } else {
                     e.requireFloor(nx, dy, nz, dstDesc); // read-once: dstDesc IS this cell's descriptor
@@ -129,7 +163,8 @@ public final class Descend implements Movement {
             }
             // The step-off transit (nx, y..y+2, nz) is the dest floor's body column; clear it through the
             // dest's JUMP-level HEADROOM, else read/break the three cells (each under its own fold-sited
-            // RISKS_GRAVITY gate). A door in
+            // RISKS_GRAVITY gate) — the upper two skipped when the new-feet cell's WALK headroom proved
+            // them (walkProven, above). A door in
             // the dest column is a LOWERED doorway (a door standing on the step the bot drops onto): it occupies
             // the two body cells directly above the dest floor — (nx,y,nz) lower + (nx,y+1,nz) upper — which are
             // cleared DOOR-AWARE (walked past free / opened rather than mined, as Traverse handles a flat one).
@@ -138,9 +173,13 @@ public final class Descend implements Movement {
             // through one — this cold path always runs when a door is present; a door-free descend is unchanged.
             if (!headroomProven) {
                 int entryEdge = MovementContext.ordinalOf(-d[0], -d[1]); // edge of the dest column the step enters
-                e.requireAir(nx, y + 2, nz);                  // head clearance stepping off (above any doorway)
-                e.requireAirToward(nx, y + 1, nz, entryEdge); // transit feet / new head — dest door upper half
-                e.requireAirToward(nx, y, nz, entryEdge, feetD); // new feet — dest door lower half (read-once: probe's read)
+                if (!walkProven) {
+                    e.requireAir(nx, y + 2, nz);                  // head clearance stepping off (above any doorway)
+                    e.requireAirToward(nx, y + 1, nz, entryEdge); // transit feet / new head — dest door upper half
+                }
+                // new feet — dest door lower half (read-once: the ring resident's descriptor AND flags word,
+                // so a break fold here resolves nothing for its gravity gate / fluid tier-0b).
+                e.requireAirToward(nx, y, nz, entryEdge, feetD, feetFlags);
             }
             if (e.valid()) {
                 // Slow-FLOOR surcharge on the landing (same rule as Traverse/Diagonal; a PLACED step-down

@@ -194,6 +194,15 @@ public final class EditScratch {
      *  form — {@code d} MUST be this cell's {@code ctx.descriptorAt} value: that read is path-diff-aware and
      *  blind to this scratch's own folds, so a value read earlier in the same candidate is bit-identical). */
     public long requireAirToward(int x, int y, int z, int face, long d) {
+        return requireAirToward(x, y, z, face, d, FLAGS_UNREAD);
+    }
+
+    /** {@link #requireAirToward(int, int, int, int, long)} with the cell's {@link NavFlags} word ALSO in hand
+     *  (read-once form for the break fold — {@code flags} MUST be this cell's {@code ctx.flagsAt} value, e.g.
+     *  {@link MovementContext#flagsFrom} of its prism-ring slot; the flags word never layers path edits or
+     *  this scratch, so a resident copy is bit-identical). Consumed only on the break arm ({@link #addBreak}'s
+     *  gravity gate + fluid-funnel tier-0b), which otherwise re-resolves the cell it was just handed. */
+    public long requireAirToward(int x, int y, int z, int face, long d, int flags) {
         if (!valid) return MovementContext.AIR_DESC;
         if (ctx.passable(d)) return d;
         if (ctx.doorEntryClear(d, face)) return d; // intact door, not blocking our entry → free passage
@@ -238,7 +247,7 @@ public final class EditScratch {
             setGate(x, y, z, true);
             return NavBlock.withOpenableOpen(d, true);
         }
-        foldBreakOrFail(x, y, z, d);
+        foldBreakOrFail(x, y, z, d, 0f, flags);
         return valid ? MovementContext.AIR_DESC : d;
     }
 
@@ -342,6 +351,14 @@ public final class EditScratch {
      *  form — {@code d} MUST be this cell's {@code ctx.descriptorAt} value, e.g. a resident node-cell
      *  descriptor; that read is blind to this scratch's own folds, so an earlier read is bit-identical). */
     public long requireAirVertical(int x, int y, int z, float stanceMult, long d) {
+        return requireAirVertical(x, y, z, stanceMult, d, FLAGS_UNREAD);
+    }
+
+    /** {@link #requireAirVertical(int, int, int, float, long)} with the cell's {@link NavFlags} word ALSO in
+     *  hand — the vertical twin of {@link #requireAirToward(int, int, int, int, long, int)} (same contract:
+     *  {@code flags} MUST be this cell's {@code ctx.flagsAt} value, e.g. {@link MovementContext#nodeFloorFlags}
+     *  for the node's own floor). Consumed only on the break arm. */
+    public long requireAirVertical(int x, int y, int z, float stanceMult, long d, int flags) {
         if (!valid) return MovementContext.AIR_DESC;
         if (ctx.bodyPassable(d)) return d;
         if (ctx.trapdoorSetClearsVertical(d)) {
@@ -350,7 +367,7 @@ public final class EditScratch {
             if (!ctx.bodyPassable(toggled)) valid = false; // always-true today; parity with the other arms
             return toggled;
         }
-        foldBreakOrFail(x, y, z, d, stanceMult);
+        foldBreakOrFail(x, y, z, d, stanceMult, flags);
         return valid ? MovementContext.AIR_DESC : d;
     }
 
@@ -386,14 +403,21 @@ public final class EditScratch {
     /** Shared tail of {@link #requireAir}/{@link #requireAirToward}: fold a break of a breakable blocked cell
      *  (adding its mining cost at the node's per-pop stance) when edits are allowed, else invalidate the move. */
     private void foldBreakOrFail(int x, int y, int z, long d) {
-        foldBreakOrFail(x, y, z, d, 0f);
+        foldBreakOrFail(x, y, z, d, 0f, FLAGS_UNREAD);
     }
 
+    /** Sentinel for the {@code flags} parameter of the fold chain: "not read by the caller — resolve the cell's
+     *  {@link NavFlags} word inside {@link #addBreak}". A real flags word is a 6-bit non-negative mask, so the
+     *  sentinel can never collide. Tested once, on the break-fold path only (after {@code breakable} says yes),
+     *  never on a read path. */
+    private static final int FLAGS_UNREAD = -1;
+
     /** {@link #foldBreakOrFail(int, int, int, long)} with an explicit mining-stance multiplier
-     *  ({@code stanceMult ≤ 0} = the node's per-pop stance) — the macro-shaft seam, see
-     *  {@link #requireAirVertical(int, int, int, float)}. */
-    private void foldBreakOrFail(int x, int y, int z, long d, float stanceMult) {
-        if (ctx.breakable(d) && addBreak(x, y, z)) {
+     *  ({@code stanceMult ≤ 0} = the node's per-pop stance — the macro-shaft seam, see
+     *  {@link #requireAirVertical(int, int, int, float)}) and the cell's {@link NavFlags} word where the caller
+     *  already holds it ({@link #FLAGS_UNREAD} otherwise). */
+    private void foldBreakOrFail(int x, int y, int z, long d, float stanceMult, int flags) {
+        if (ctx.breakable(d) && addBreak(x, y, z, flags)) {
             extraCost += stanceMult > 0f ? ctx.breakCost(d, stanceMult) : ctx.breakCost(d);
         } else {
             valid = false; // blocked, and either the bot can't break it or breaking it drops gravity on us
@@ -416,9 +440,15 @@ public final class EditScratch {
      * @return whether the break was folded ({@code false} = refused by the gravity gate)
      */
     private boolean addBreak(int x, int y, int z) {
-        // The cell's NavFlags word feeds BOTH the gravity gate (mayEdit's whole body) and the funnel's tier-0b
-        // early-out — one resolve, threaded, instead of two of the same cell.
-        int flags = ctx.flagsAt(x, y, z);
+        return addBreak(x, y, z, FLAGS_UNREAD);
+    }
+
+    /** {@link #addBreak(int, int, int)} with the cell's {@link NavFlags} word in hand where the caller already
+     *  resolved it ({@code flags == FLAGS_UNREAD} → resolved here). The word feeds BOTH the gravity gate
+     *  (mayEdit's whole body) and the funnel's tier-0b early-out — one resolve, threaded, instead of two of the
+     *  same cell; and zero resolves when the caller's prism-ring resident already holds it. */
+    private boolean addBreak(int x, int y, int z, int flags) {
+        if (flags == FLAGS_UNREAD) flags = ctx.flagsAt(x, y, z);
         if (NavFlags.risksGravity(flags)) return false;
         byte kind = fluidVerdict(x, y, z, flags);
         if (breakCount == breaks.length) {
