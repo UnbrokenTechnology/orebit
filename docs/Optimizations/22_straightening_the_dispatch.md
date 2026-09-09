@@ -272,4 +272,5 @@ What is still on the table, for whoever opens the next arc: the incremental
 edit-overlay apply that the [overlay chapter](19_overlaying_the_edits.md) left for
 later; Fall and Parkour's un-probed 42%; the dig searches above, which the suite
 cannot see; and the water-search pathology that [chapter 18](18_measure_everything_again.md)
-closed on, which is not a performance question at all.
+closed on, which is not a performance question at all. The [next chapter](23_four_lenses_and_a_stack.md)
+is what happened when the arc reopened five days later.

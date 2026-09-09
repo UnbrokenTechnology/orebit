@@ -43,6 +43,7 @@ nav:
       - The Prism: Optimizations/20_the_prism.md
       - The Doomed Candidate: Optimizations/21_the_doomed_candidate.md
       - Straightening the Dispatch: Optimizations/22_straightening_the_dispatch.md
+      - Four Lenses and a Stack: Optimizations/23_four_lenses_and_a_stack.md
 theme:
   name: material
   icon:

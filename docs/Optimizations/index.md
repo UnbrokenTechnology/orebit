@@ -80,3 +80,9 @@ They read best in order — each chapter builds on the ones before it:
     megamorphic-dispatch lesson applied to the search loop itself, plus a diagnostic that had
     been polluting the production type profile; and the arc's close: 40k-node floods measured at
     55–63 ms in the live game, against a recollected ~100–150 ms before the arc.
+23. [Four Lenses and a Stack](23_four_lenses_and_a_stack.md) — asking the compiler what it
+    did: a 2,500-bytecode search loop that exhausts C2's inline budget, a site-hotness lottery
+    frozen at compile time, and an 8% chunk-seam thrash that was never an inlining problem;
+    four packages shipped as one stack (−10…−12% on the flood, spiral and cliffs), one
+    rejected, one held and one pending on their own numbers, and the attribution the stack
+    could not pay for.

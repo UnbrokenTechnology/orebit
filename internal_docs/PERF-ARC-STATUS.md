@@ -871,3 +871,299 @@ Two measurement rules this arc established (both now in CLAUDE.md's JMH paragrap
 - **2026-09-04 evening — Lateral head sharing: REFUTED** (DESIGN-move-finders.md §10). Built exactly to
   design, byte-identical, and +5.2…+5.8% on OPEN/SHORT/CLIFFS, flat on edit-heavy. Not landed. Lesson:
   sharing pays for reads, not for predicates over resident values.
+
+## 14. 2026-09-09 — four lenses, a JIT audit, and a four-commit stack: P3 / P10 / P1 / P6 SHIPPED; P2 rejected; P8 held; P5 pending; P4 / P7 open
+
+Core commits `bcabdcc` (P3 Descend) → `9f1d0aa` (P10 Traverse/Parkour one-liners) → `757a34d` (P1 edit-path
+constants) → `70d0115` (P6 read path) = **STACK_A**. Base: mc-1.21 `9026358` (the merge of the §13 dispatch
+commit). Targets set at the start of the evening: **< 500 ns/pop on no-edit shapes, < 1,000 on edit-heavy**.
+Every commit is byte-identical under the E/C trace oracle (a throwaway `TraceOracleTest` driving every
+`PathfinderBenchmark` fixture with `BlockPathfinder.TRACE=true` — 21 files per arm incl. the FULL 10,001-pop
+FLOOD trace, `cmp` whole-file) plus the sanity lines and the relax census (only Descend's `worse` column
+moves, and only under P3); JUnit 0 failures throughout (+4 `PathEditsBoxTest`). Session material (ideation,
+reports, benches, traces) is in the session scratchpad `perf2/` — NOT in the repo; the durable record is
+this section and `docs/Optimizations/23_four_lenses_and_a_stack.md`.
+
+### 14.1 Fresh baseline at `9026358` (`perf2/baseline-1.txt`, JMH, one JVM, `-Pnibble=true`)
+
+ns/pop = µs/op ÷ expansions (all-in, setup included — the chapter-22 convention). TOWER and MULTI are
+listed for completeness; TOWER is macro-setup dominated (28 pops, 27 of them edit pops).
+
+| scenario | µs/op | ± | pops | ns/pop |
+|---|---|---|---|---|
+| FLOOD | 14967.1 | 429.8 | 10001 | **1497** |
+| QUARRY | 2736.7 | 153.9 | 2159 | **1268** |
+| BRIDGE | 37.70 | 1.95 | 58 | 650 |
+| GAPS | 210.8 | 8.3 | 337 | 626 |
+| OPEN | 23.67 | 0.26 | 41 | 577 |
+| SPIRAL | 191.3 | 8.3 | 342 | 559 |
+| SHORT | 14.72 | 0.25 | 27 | 545 |
+| CLIFFS | 29.34 | 1.35 | 63 | 466 |
+| LATTICE | 353.2 | 6.3 | 767 | 460 |
+| SHORELINE | 95.88 | 0.51 | 28 | 3424 |
+| TOWER | 61.02 | 8.39 | 28 | ~2180 |
+| MULTI | 265.0 | 5.1 | 198 (27+72+27+72) | ~1339 |
+| SETUP | 0.793 | 0.036 | 0 | — (per-search fixed cost) |
+| SETUP_MACRO | 2.632 | 0.043 | 0 | — |
+
+**Absolute-number caveat for the stack bench in §14.4:** its HEAD arm read ~25% above this baseline in
+absolute terms (FLOOD 18903 / 18641 vs 14967; a busier machine that evening). Only the interleaved RELATIVE
+deltas from that table are meaningful; never compare its µs/op against this baseline or against §13.
+
+### 14.2 Ideation → 34 ranked ideas → 8 packages
+
+Inputs, all read-only against `9026358`: four code lenses (`lens-core-loop.md` — the per-pop fixed cost;
+`lens-data-layout-jit.md` — the NavGrid read path's layout + x86/JIT mechanics; `lens-edit-path.md` — why
+FLOOD/QUARRY cost 3× plain terrain; `lens-movement-bodies.md` — duplicate work across the 21 bodies on one
+pop), a four-scenario JFR CPU profile (`profile-summary.md`, `-XX:+DebugNonSafepoints`; ~1,100 in-search
+samples per 24 s run, so ±1 pt), and a C2 inlining audit (`jit-audit.md`, §14.3). The synthesis
+(`ranked-ideas.md`) re-verified every mechanism on the cited lines, deduped 34 byte-identical ideas ranked by
+expected ns/pop × confidence ÷ effort (its §3), and cut them into packages (its §4). Two of its corrections
+matter for reading the rest of this section:
+
+1. **The profile summary's headline "FLOOD `prevIsSuffix=96.3%`" was a misattribution** — 96.3% is TOWER's
+   figure; FLOOD's `instr-FLOOD.log` reads `same=3.9% prevIsSuffix=0.0%` (consecutive FLOOD pops are random
+   draws from a ~2,000-node f-band). So the JIT audit's c8 "incremental apply for chain-extending pops — the
+   ~500 ns between FLOOD and <1000" is DEAD on FLOOD; the same-head skip pays on BRIDGE (94.7% same) and
+   SPIRAL (30.8%), the skip-walk on QUARRY. P8's own A/B (§14.6) then measured exactly that.
+2. **"No bench pop ever folds a break" (edit-path lens §4) was wrong** — `breakCost` with `inventory == null`
+   is finite bare-hand ticks, so the BREAK_PLACE fixtures do fold breaks; E4's caps-dead-arm guard pays only
+   on walk-only / place-only caps (CLIFFS, QUARRY, GAPS, SHORELINE) and in-game on protected/unbreakable cells.
+
+| package | idea ids | predicted (ranked-ideas §3/§4) | outcome |
+|---|---|---|---|
+| P1 EDIT-CONST | E1 + E6/CL-10 + E2 + CL-2(a) | FLOOD −10…−13%, QUARRY −3…−5%, plain 0 | **SHIPPED** `757a34d` |
+| P2 EDIT-BARRIER | CL-2(b)(c) | FLOOD −10…−25% more, IF the G1 post-barrier fence is real (P0) | built, byte-identical, **REJECTED** (§14.6) |
+| P3 DESCEND | MB-B + E4(Descend) + MB-A + MB-Q | FLOOD −4…−7%, CLIFFS −15…−25%, QUARRY −5…−7%, OPEN/SHORT −3…−5% | **SHIPPED** `bcabdcc` |
+| P4 FLAT-BODIES | MB-F + MB-G + MB-E + E4(Ascend) + MB-L | CLIFFS −6…−12%, OPEN/SHORT −3…−6%, water −5% | no commit (agent lost to rate limits) — **OPEN** |
+| P5 RELAXER | arm A: CL-H + MB-N; arm B: CL-1 | OPEN/CLIFFS −12…−22%, FLOOD −4…−7% | arm A built, byte-identical, **HELD** (§14.6: QUARRY −4.9% pinned, but FLOOD/BRIDGE +2…+3% both orders); arm B not attempted |
+| P6 READPATH | D5 + c5 + D4 + D3 (+ D2a) | OPEN −8…−12%, CLIFFS −6…−9%, all −3…−5% | **SHIPPED** `70d0115` |
+| P7 LOOP | c1 + CL-8 (+pin test) + CL-7 + reconstruct de-boxing (+ CL-11) | all −3…−8% | no commit (rate limits) — **OPEN**, motivated by §14.3 fact 1 |
+| P8 CHAIN | CL-3 + E5 + overheads fix A/B (`editHead[]`, `expanded[]`, `chainsRewired`, same-head skip, skip-walk, counters) | BRIDGE −10…−15%, SPIRAL −5…−9%, QUARRY −4…−6%, FLOOD −1%; in-game potentially the largest | built, byte-identical, own A/B, **HELD for an owner ruling** (§14.6) |
+| extras | P9 D1 (descriptors `static final`, needs the >1024 ruling); P10 MB-H + MB-M | — / SPIRAL/QUARRY/BRIDGE −8…−15 ns | P9 not attempted; **P10 SHIPPED** `9f1d0aa` |
+
+P0 DIAG-GC (a `-XX:+UseParallelGC` vs G1 bench cycle, no source change, meant to DECIDE P2) was skipped in
+favour of A/B-ing P1 vs P1+P2 directly — which is why P2's premise was never confirmed (§14.6). Rejected
+ideas and the behaviour-changing list (CL-16 indexed heap, E11/MB-D structural, D7 nibble split) are in
+`ranked-ideas.md` §6 / §3 — not built, need owner rulings.
+
+### 14.3 Verified facts — the C2 inlining audit and the profile (all read from `jit-*.vm.log` / `cpu-*.jfr` at `9026358`, JDK 21)
+
+Tooling (scratch worktree `orebit-jit`, NOT committed): `-Pjitlog=<file>` on the `jmh` task routes
+`-XX:+PrintCompilation -XX:+PrintInlining` through `-XX:+LogVMOutput -XX:LogFile` (HotSpot writes them to its
+tty, which Gradle's `showStandardStreams` never captures); `jitsplit.py` reassembles the per-compiler-thread
+streams, `jitparse.py` lists every negative verdict / deopt / C2 root, `bcsize.py` reads the exact `Code`
+lengths from the class files. HotSpot rules observed and matched to their verdict strings (JDK 21
+`bytecodeInfo.cpp`): `MaxInlineSize=35` at a cold site ("too big"), `FreqInlineSize=325` at a hot site ("hot
+method too big"), `InlineSmallCode=2500` native bytes ("already compiled into a big method"),
+`DesiredMethodLimit=8000` inlined bytecodes per compile unit, `NodeCountInliningCutoff=18000` IR nodes,
+`MaxInlineLevel=15`. **Site hotness is `profile.count(bci) / interpreter_invocation_count(caller) ≥ 20`** — a
+ratio against the caller's INTERPRETER invocations, frozen for the life of the nmethod.
+
+1. **`findPath` (2,529 bytecodes, 7× `FreqInlineSize`) exhausts the C2 inline budget** — the ONLY
+   `com.orebit` root in either log that does: `ExitWater::candidates (245 bytes) size > DesiredMethodLimit` at
+   bci 1742, `octile` ×3 + `lastReversibleRow` refused with `NodeCountInliningCutoff`/`DesiredMethodLimit`
+   at bci 2113–2308, `ThreadLocal::get` at 2340; OPEN additionally loses `DiagonalSprintSwim::candidates`
+   (315). ~1,500 bytecodes of per-SEARCH prologue/epilogue share the method with the per-POP loop
+   (`GoalForcedCost.probe` 592, `reconstruct` 624, `logRoot` 439, `explainFailure` 270,
+   `collectRealizedCrossings` 281, `logTiming` ×2 …). Consequence: **which sub-325-byte movements inline is
+   decided by bytecode ORDER** — the swim bodies before bci ~1640 (`SprintSwim` 125, `StartSprintSwim` 158,
+   `Surface` 169, `EndSprintSwim` 99, `DiagonalSprintSwim` 315) are in, `ExitWater` is out — and the loop's
+   register allocation runs against an 18k-node graph. Fix = c1 (pure code motion: loop → `searchLoop`), the
+   motivation for P7.
+2. **`Relaxer.relax` (441 bytecodes) is never inlined** — "hot method too big" at every `accept` site (7
+   roots on FLOOD, every movement root on OPEN): one real call per emitted candidate (~10–16/pop). ~100 of
+   its bytecodes are the `RELAX_CENSUS` block + `TRACE` branches (compile-time dead, but size is measured
+   BEFORE dead-code elimination), ~60 the edit-copy tail. Slimming it under 325 (c2) is a measured trade:
+   `Traverse` (1,374 B, 8 accept sites) / `Climb` (1,558) could then hit `DesiredMethodLimit` themselves.
+3. **The frozen-profile lottery, seen live:** on FLOOD, `relax`'s own unit refused `h` (238), `Nodes.push`
+   (147), `EditPool.take` (77), `EditScratch.copyInto` (45) and `newRow` (116) as "too big" — they sit on the
+   ~24%-of-candidates improvement branch and `relax` was C2-compiled at 4.87 s, before that branch's ratio
+   reached 20; on OPEN the same sites read `inline (hot)`. So on the edit-heavy shape every improvement pays
+   three extra real calls (~10 ns of a ~1,500 ns pop). Small.
+4. **`MovementContext.placeable` (118 B) is compile-ORDER dependent:** never inlined on FLOOD ("already
+   compiled into a big method" at `Ascend@44/@97`, `Pillar@30`, `Descend@30`, `requireFootingOn`,
+   `requireFloor` — its standalone nmethod inlines the layered `descriptorAt` fold past 2,500 native bytes,
+   and once that nmethod exists every later non-frequent site refuses it), always inlined on OPEN. In
+   production a coin toss per JVM. Fix = c4 (keep its standalone body small).
+5. **`NavGridView.refill` (111 B) is a real call at 86 sites — correctly, it is the chunk-cache MISS path —
+   but 8.0% SELF / 8.9% inclusive on OPEN and 3.7% on CLIFFS**: the (8,8)→(50,50) walk hugs chunk seams and
+   the ring reads alternate chunks A,B,A,B, so a seam pop pays murmur + probe + 3 stores per alternation. Not
+   an inlining problem — a miss-rate problem; fixed by P6's c5 previous-chunk quad + D4 ring order.
+6. Small hot helpers of 36–70 bytecodes (`headroomProves` 47, `ringFloorPacked` 48, `bodyProvesClearAndFree`
+   55, `bodyTransitCost` 64/68, `accept` 39/41, `EditScratch.reset` 37, `requireBodyClearToward` 61,
+   `directionalTopY` 55, `requireFloor` 53, `descriptorOf` 138 / `descriptorAt` 145 at their UNBUILT-fallback
+   sites) are refused at FLOOD-profile-cold sites and inlined on OPEN — a robustness exposure in production
+   (one JVM sees every shape; a compile made during a flood-shaped minute stays cold-compiled for the walk
+   that follows; no deopt fires when a branch merely becomes hot). c3 (≤35-byte fast halves) is the fix; ~0
+   on the single-shape bench.
+7. **Clean bill otherwise:** no `COMPILE SKIPPED` for our code (only `net.minecraft` lambdas), level-4
+   `made not entrant` peaks at 3 (one-off uncommon traps during the sanity → warmup transition), no
+   "inlining too deep" on the pop path (deepest chain ≈ 6 of 15), no method within 3× of
+   `DontCompileHugeMethods`. The 14 large movement bodies (`Traverse` 1,374 … `Parkour` 460) are each their
+   own C2 root with a full budget — expected and good.
+8. **Profile buckets (SELF, ±2 pt):** grid read path ~24% FLOOD / 22% QUARRY / 22% CLIFFS / 19% OPEN
+   (`slotAt` is #1 SELF at 11.4–11.7% on the first three — the VOLUME of ~230 reads/pop, not a slow read);
+   open set + node table 13–16%; relax + `canImprove` + `h` 7–11% but **25% on OPEN** (`Relaxer.h` 16.8%
+   SELF / 20.6% inclusive — nearly every accepted OPEN candidate is a NEW row, and `h` is a floor for a
+   byte-identical arc: any algebraic rewrite changes float rounding); edit diff + overlay **17% on FLOOD**
+   (`growPlaceBox` 4.3%, `overlayWrite` 4.5%, `StepEdits.doorSetCount` 3.8% — a trivial getter booking the
+   cache miss of the first field load per chain-walked `StepEdits`), <1% elsewhere; movement bodies 33–45%
+   (Parkour the largest single body everywhere, **29.7% inclusive on QUARRY**).
+
+### 14.4 SHIPPED — STACK_A, per commit
+
+- **`bcabdcc` P3 DESCEND** (`movements/Descend.java`, `movements/MineDown.java`, `EditScratch.java`; ideas
+  MB-B, E4, MB-A.1–3, MB-Q). `Descend.candidates` runs an indexed cardinal loop (CARDINALS order ==
+  `resolveNode`'s ring order). **E4:** on the fold path (dest JUMP headroom unproven) a new-feet cell that is
+  blocked, not an openable kind and not `breakable` under these caps now `continue`s before the probe, the
+  reset and the two-three resolves that `requireAirToward`'s break arm used to spend before invalidating —
+  pays on walk-only / place-only caps and on protected/unbreakable cells. **MB-B:** the PLACE arm
+  (`!dstStandable && !trapdoorSetFloors`) is decided before the reset, refused outright on `!caps.canPlace()`
+  (`placeable`'s first test), and PROBED with `COST + placeCost()`; the fold-path break bound and the place
+  bound accumulate into ONE probe (`extraCost` carries both) — strictly tighter than two sequential probes,
+  one `Nodes.find` instead of two. Census FLOOD: Descend `worse` 36,404 → 2,626 (~3.4 → ~0.26/pop);
+  TOWER/UPOVER 3,668 → 1,150; every `new`/`ok` unchanged. **MB-A:** the new-feet descriptor comes from the
+  ring resident (`descriptorFrom(ringFloorPacked(i))`, UNBUILT fallback preserved); when that resident's
+  WALK headroom proves (nx,y+1)/(nx,y+2) passable the two `requireAir*` calls are skipped (the
+  `Traverse.emitMacro` idiom); and a flags-threaded fold chain `requireAirToward(…,d,flags)` →
+  `foldBreakOrFail(…,flags)` → `addBreak(x,y,z,flags)` (plain overloads pass a `FLAGS_UNREAD` sentinel
+  resolved inside `addBreak`, on the break-fold path only — no read-path branch) saves the gravity-gate
+  re-read. **MB-Q:** MineDown's micro path reads `nodeFloorFlags()` / `nodeFeetDesc()` for the same two
+  terms and prices the resident floor via the split-out `lavaExposureOf`.
+- **`9f1d0aa` P10** (`movements/Traverse.java`, `movements/Parkour.java`; MB-H, MB-M). `Traverse.emitMacro`
+  resolves each run cell once (k==1 uses the caller's `pd`/`startFlags`; k≥2 one `packedAt` → `flagsFrom` +
+  `descriptorFrom`, feeding `requireFloor(x,y,z,d)`). `Parkour.scanDirection`'s flat and rising arms now
+  store `verifyPrisms`' cursor (`verified`/`verifiedTransit`) as the falling arm already did — demands
+  within a direction are non-decreasing, reads pure, transit sum accumulated column-ascending either way.
+- **`757a34d` P1 EDIT-CONST** (`PathEdits.java`, `StepEdits.java`, `EditOverlay.java`,
+  `BlockPathfinder.java`, + `PathEditsBoxTest`; E1, E6/CL-10, E2, CL-2(a)). **E1:** the all-edits box is no
+  longer stored — `add`/`addSnapshot` grow a PLACE box for places and a NON-place box for breaks/door-sets
+  (1 decode + 6 compares per cell instead of 2 + 12 per place); `editMin*/editMax*`, `boxContains`,
+  `kindAt(x,y,z)` return/test the union (6 min/max per box READ, a handful per pop). **E6:** the five
+  `System.arraycopy` calls in `StepEdits.load` are guarded on their counts (a FLOOD accept skipped four
+  zero-length intrinsics). **E2:** `EditOverlay.write` memoises the last `(chunkKey, sectionIndex)` → overlay
+  array (keyed on the same pair `overlayWrite` resolves, via the new `NavGridView.minY()`); a hit is
+  `prev = o[idx]; o[idx] = masked` with no view call; forgotten at `begin()`/`end()`. **CL-2(a):**
+  `EditOverlay.rows[]`/`rowCount`/`pushRow` deleted — `apply` replays `PathEdits`' pending list
+  `pendingCount()-1..0` (root→current, identical order), removing ~18 barriered reference stores per FLOOD pop.
+- **`70d0115` P6 READPATH** (`NavGridView.java`, `MovementContext.java`, + bench wiring in
+  `PathfinderBenchmark`/`BenchmarkRunnerTest`; D5, c5, D4, D3, D2a). **D5:** cached rows are never null — an
+  unbuilt chunk is the zero-length `CC_UNBUILT`/`EMPTY_ROW`/`EMPTY_DEPTHS` sentinel — so a read is the key
+  compare + ONE `Integer.compareUnsigned(sectionIndex, row.length)` + the per-section null test (−2 branches
+  per `packedAt`/`flagsAt`/`descriptorAt`/`floorGapAt`). **c5:** `refill`'s miss path first compares the key
+  against the chunk the slot LAST held and swaps the two `(key, sections, slot, arrays, depths)` quads — no
+  murmur, no probe — for the A,B,A,B seam alternation; the hit path keeps its single compare; the quad holds
+  the `ccArrays` ROW object, which `overlayWrite`/`clearOverlays` mutate in place. **D4:** the fallback ring
+  order is floor0,feet0,floor1,feet1,… (≤ ~3 alternations per one-seam straddle instead of 5). **D3:**
+  `NavGridView.prismRowAt` — when `1 ≤ x&15 ≤ 14`, `1 ≤ z&15 ≤ 14`, `y&15 ≤ 13` and the section is built,
+  `resolveNode` fills all 15 residents from ONE read row with offset loads (idx + {0,+256,+512,±1,±16,+257,
+  +255,+272,+240,+17,−15,+15,−17}); under `ReadCensus.ENABLED` the per-read path is taken so counts are
+  unchanged. **D2a:** `ccDepths` rows (chunk row → depth `byte[]` → cell, two dependent loads fewer per
+  nibble read; depth is never overlaid), behind `NavGridView.DEPTH_VIA_CACHE` (default true; bench
+  `-Pdepthcache=true,false`; ~2 KB zeroed refs per view). The depth-cache A/B was NOT run separately — it
+  shipped inside STACK_A's measurement.
+
+**STACK_A vs HEAD** (`perf2/bench-stack-sum.txt`; µs/op, one JVM per arm, order A = HEAD SA SB SC, order B
+= the reverse; each cell is that order's mean, Δ pooled over both):
+
+| scenario | HEAD A / B | STACK_A A / B | Δ order A | Δ order B | Δ pooled |
+|---|---|---|---|---|---|
+| FLOOD | 18903.2 / 18640.5 | 16929.0 / 16998.2 | −10.4% | −8.8% | **−9.6%** |
+| TOWER | 69.3 / 70.8 | 68.3 / 70.1 | −1.4% | −1.0% | −1.2% |
+| BRIDGE | 42.5 / 41.3 | 41.5 / 41.7 | −2.5% | +1.1% | −0.7% |
+| SPIRAL | 236.0 / 228.4 | 213.9 / 198.6 | −9.4% | −13.1% | **−11.2%** |
+| QUARRY | 3165.6 / 3164.4 | 3060.4 / 3003.7 | −3.3% | −5.1% | −4.2% |
+| CLIFFS | 33.4 / 32.5 | 28.7 / 29.5 | −14.1% | −9.3% | **−11.7%** |
+| OPEN | 26.9 / 26.6 | 25.9 / 26.4 | −3.7% | −0.7% | −2.2% |
+| SHORT | 16.9 / 16.8 | 15.9 / 16.9 | −5.9% | +0.7% | −2.6% |
+| MULTI | 310.6 / 319.2 | 301.4 / 302.9 | −3.0% | −5.1% | −4.0% |
+
+Reading: the three targets the packages named — FLOOD (P1/P3), CLIFFS (P3's E4 + P6), SPIRAL (P10/P6) —
+each move ~10% with the same sign in both orders; QUARRY/MULTI −4%; the guards (SHORT/OPEN) and BRIDGE are
+flat-to-better with one order inside noise. Nothing regresses in both orders. Applied to the §14.1 baseline
+(relative only) that puts FLOOD at ~1,350 ns/pop and CLIFFS at ~410 — the no-edit target is met on CLIFFS,
+the edit-heavy one is not yet.
+
+### 14.5 Measurement-protocol note — the stack was benched AS A STACK
+
+The evening's timing ran HEAD / STACK_A / STACK_A+P2 (STACK_B) / STACK_A+P2+P5 (STACK_C) as one 8-run
+counterbalanced sequence (A B C D then D C B A, one JVM per arm-run, the nine-scenario mixed set), NOT each
+package alone against HEAD. Reason: time — four packages × the paired protocol on a machine that was also
+running the ideation and build agents would not have finished the same night. Consequences, stated so
+nobody reads more into §14.4 than it holds: (1) **per-package attribution inside STACK_A is NOT measured** —
+the packages' own predicted wins are in `ranked-ideas.md` §3 and are predictions; (2) the P2 and P5
+readings in §14.6 are each measured on top of the previous arm, not against HEAD; (3) the only package with
+its own HEAD-vs-arm A/B is P8 (`bench-w2-summary.md`, mixed + pinned, quiet machine). The mixed-set
+`forks=0` trap from §13 still applies: a suspicious single-scenario delta needs pinned `-Pscenario=<X>`
+fresh-JVM pairs before it is believed — P8's guards were re-measured exactly that way.
+
+### 14.6 NOT shipped
+
+- **P2 EDIT-BARRIER — REJECTED.** Commit `75d0fe7` in `../orebit-p1` (CL-2(b) `pendingSteps` → `int[]
+  pendingRows` + a per-pop `editsRef`; CL-2(c) packed `(slot<<8 | sectionIndex)` overlay locators in the undo
+  record + `NavGridView.overlayRestore`). Byte-identical (same 21-file oracle). Premise: G1's post-write
+  barrier on every cross-region reference store into the long-lived ThreadLocal scratch arrays (~57 stores
+  per FLOOD pop) — a premise the P0 G1-vs-Parallel diagnostic was meant to confirm and never did. Measured
+  STACK_B vs STACK_A (computed from the per-order means in `bench-stack-sum.txt`): **FLOOD +3.6% / +1.3%
+  (pooled +2.4%) — worse in both orders, on its own target**; BRIDGE −6.3% / −5.5% (−5.9%); SPIRAL −6.9% /
+  +1.8% (−2.7%); QUARRY −1.9% / −1.7%; CLIFFS −1.0% / +1.0%; OPEN +3.5% / +1.1%; SHORT +4.4% / −1.8%;
+  MULTI +2.9% / +1.9%; TOWER +2.8% / +0.4%. The extra dependent loads on the replay/restore paths cost more
+  than the barriers it removed. Not landed; the branch stays for the record.
+- **P8 CHAIN — HELD for an owner ruling.** Commit `e96317b` in `../orebit-p8` (`BlockPathfinder.java` +238
+  lines, `ChainSkipIdentityTest` committed): `Nodes.editHead[]`/`expanded[]`, a `chainsRewired` per-search
+  flag tripped by an improvement of an already-EXPANDED row (exempt when the new edge carries no edits and
+  the heads agree), a same-head skip (no reset/restore/walk/apply at all) and a skip-walk
+  (`n = editHead[parent[n]]`), `CHAIN_SKIP` A/B flag, `[ChainCensus]` counters with a built-in `mismatch`
+  exactness check (0 on every fixture). Byte-identical. **Own A/B** (HEAD vs P8, A B B A, pinned fresh-JVM
+  pairs after the mixed run's +5–7% guard reading proved to be the `forks=0` layout effect): **BRIDGE −9.5% /
+  −8.1%** (real, same sign both orders); FLOOD +1.5% / −2.1%, QUARRY +1.6% / −1.6%, SPIRAL −7.4% / +4.9% —
+  flat with sign flips; SHORT +0.9% / +1.9%, OPEN +0.5% / +1.7% (8 runs; +1.5% pooled over 12) — a
+  consistent-sign ~1–1.5% tax on the setup guards, under the noise bar. Counters: BRIDGE 93% same-head pops;
+  FLOOD 3.9% same-head + 18.4 rows/skip-walk pop (was 23.6); **the rewire guard trips on EVERY SPIRAL (pop
+  ~15 of 342, 195 events/search) and QUARRY (pop ~52 of 2,159, 864 events) search**, so those two targets
+  get the historical full walk after the trip. Meets the letter of the keep rule (one declared target ≥3%
+  both orders, nothing beyond noise) but helps one 58-pop fixture and costs ~1% on the guards; the claimed
+  in-game prize (84.6% edit-free pops on 30–150-row chains, §3.1/§13) is unmeasured by any fixture.
+  Follow-up recorded, not built: a per-row generation stamp (per-chain invalidation instead of the sticky
+  per-search flag) would recover SPIRAL/QUARRY; CL-4 chain-cached boxes rides the same guard.
+- **P5 RELAXER arm A — HELD (built, byte-identical, not landed).** Commit `c03528b` in `../orebit-p5` (`BlockPathfinder.java` only, +77/−23):
+  **CL-H** — `relax` reuses `nodes.h[row]` when the row's old `g` is finite instead of recomputing `h`
+  (exact: `g`/`h` are written only at the start-row seed and in relax's improvement branch, `h` is a pure
+  function of (x,y,z) and per-search finals, strict FP makes the recompute bit-identical); **MB-N** —
+  `canImprove` records `(probeKey, probeSlot, probeRow, probeMapSize)` and `relax` reuses the slot/row when
+  the key and `mapSize` still match (`mapSize` changes only in the extracted `insertAt`, nothing removes a
+  key). Byte-identical on all 24 oracle files incl. the relax census. In the 4-arm stack, STACK_C vs
+  STACK_B (computed from the per-order means): QUARRY −2.6% / −3.4%; CLIFFS +1.1% / −7.7% (mixed); FLOOD
+  −4.9% / +1.4%; OPEN +2.6% / −4.1%; SHORT +1.8% / −3.0%; MULTI +1.1% / −4.5%; SPIRAL +3.8% / +3.8%; **BRIDGE
+  +9.3% / +8.4% worse than the P2 arm**; TOWER 0.0% / +1.6%. Too entangled with the rejected P2 arm to call.
+  **P5 verdict (pinned SA vs SA+P5, one arm per JVM, A B B A): HELD — not landed.** Mixed 6-scenario run
+  (both orders / pooled): OPEN −2.2% / −7.1% / **−4.7%**, QUARRY −3.4% / −2.1% / −2.8%, CLIFFS −0.7% / −0.4%,
+  SHORT −1.2% / +2.0%, but FLOOD **+1.0% / +4.3% / +2.6%** and BRIDGE **+1.5% / +4.6% / +3.1%** — same sign in
+  both orders. Pinned fresh-JVM pairs: QUARRY −5.1% / −4.7% (**−4.9%**), BRIDGE +3.5% / +1.2% (**+2.3%**). A
+  real QUARRY/OPEN win against a real FLOOD/BRIDGE tax at the noise edge, so it fails the "no scenario worse
+  than noise" rule as one commit. Next step: split the halves and bench each alone — the stored-`h` reuse
+  (CL-H) is the OPEN/QUARRY candidate, the four memo stores per probed candidate (MB-N) are the likely
+  FLOOD/BRIDGE tax. Commit `c03528b` in `../orebit-p5`; stack worktree `../orebit-stack-a5` = STACK_A + P5.
+- **P4 FLAT-BODIES, P7 LOOP — never built.** Their build agents produced no commits (rate-limit
+  casualties). Both remain exactly as specified in `ranked-ideas.md` §4; P7's motivation is §14.3 fact 1
+  (c1 is the precondition for every loop-level change getting a fair compile; CL-8 mode-split dispatch is
+  verified line-by-line on all 21 `candidates` prologues).
+- Not attempted: P0 DIAG-GC, P5 arm B (CL-1/c2 relax split — its own arm, watch `Traverse`/`Climb` trees),
+  P9 D1 (needs the >1024-navtype ruling), MB-I / MB-C / CL-4 / CL-9 / CL-6 / E9 / CL-13, c3/c4 robustness
+  splits.
+
+### 14.7 Open after this session
+
+- **Owner rulings:** P8 keep-or-drop (§14.6); D1 (`NavBlock` descriptors `static final` — throw or clamp
+  above 1024); the behaviour-changing list (CL-16 indexed heap FLOOD −4…−5% but plateau tie order; E11/MB-D
+  scratch-aware `placeable` for open-air macro Pillar/bridge; D7 nibble split + JUMP_CLEAR, rulings R1–R5).
+- **Next builds, in the synthesis' order:** P7 LOOP (c1 first, alone, as its own arm) → P4 FLAT-BODIES → P5
+  arm B → c3/c4 → the §14.6 P8 generation stamp if P8 is kept.
+- **Era-owned plumbing:** the `-Pdepthcache` Gradle property pass-through landed on `mc-1.21` as `f83ccef` (one line on the `jmh` task,
+  beside the `-Poverlay`/`-Plazy` hooks; it is deliberately NOT on `core`, whose `build.gradle.kts` carries none of the bench
+  arms); the `-Pjitlog` hook and the `jitsplit.py`/`jitparse.py`/
+  `bcsize.py` tooling (scratch only; worth promoting to `internal_docs/tools/` if the audit is repeated).
+- **Not re-measured:** in-game per-search timing (§13's flagship table is still the live-game reference);
+  the CLAUDE.md JMH paragraph's "~600–900 ns/node" and its `@Param` scenario list (QUARRY, GAPS, LATTICE,
+  PLUNGE, CUSHION, HATCHES exist and are not listed) are stale and out of this record's scope.
