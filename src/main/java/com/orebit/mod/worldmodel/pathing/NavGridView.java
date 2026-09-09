@@ -68,10 +68,33 @@ public final class NavGridView {
     // weaves across chunk boundaries thousands of times missed it every crossing, and {@code chunks.get}
     // takes {@code Object}, so each miss BOXED the primitive long key onto the heap (the same boxing the
     // custom open-addressed maps elsewhere were built to avoid — docs/Optimizations/04_custom_hash_map.md).
+    //
+    // NEVER-NULL ROWS (the read-path branch diet): the cached sections row and read-array row are never
+    // null. An unbuilt chunk is represented by the EMPTY sentinels (CC_UNBUILT / EMPTY_ROW / EMPTY_DEPTHS,
+    // all length 0), so a per-read section lookup is ONE unsigned range compare against the row length
+    // (which also folds the sectionIndex < 0 test) plus the per-section null test — the "row == null" and
+    // "sectionIndex < 0" branches that used to sit on every read are gone. The sentinels are shared and
+    // read-only: overlayWrite only ever writes into the row of a BUILT chunk (it returns UNBUILT on a
+    // zero-length sections row first), and clearOverlays visits only rows that received an overlay.
     private long cacheChunkKey = Long.MIN_VALUE; // sentinel: nothing cached yet
-    private NavSection[] cacheSections;          // sections for cacheChunkKey (null = that chunk isn't built)
+    private NavSection[] cacheSections = CC_UNBUILT; // sections for cacheChunkKey (CC_UNBUILT = that chunk isn't built)
     private int cacheSlot = -1;                  // ccKeys/ccVals slot of the cached chunk (-1 = saturation fallback)
-    private short[][] cacheArrays;               // the cached chunk's per-section READ arrays (see ccArrays)
+    private short[][] cacheArrays = EMPTY_ROW;   // the cached chunk's per-section READ arrays (see ccArrays)
+    private byte[][] cacheDepths = EMPTY_DEPTHS; // the cached chunk's per-section live DEPTH arrays (see ccDepths)
+
+    // PREVIOUS-chunk quad (the refill miss path's first stop): the single slot above hits on consecutive
+    // same-chunk reads, but a pop whose prism straddles a chunk seam alternates A,B,A,B between two chunks
+    // — every alternation used to be a full refill (murmur hash + probe + the row stores; refill was 8.0%
+    // SELF on the OPEN scenario, whose (8,8)→(50,50) walk hugs seams). Holding the chunk the slot LAST
+    // pointed at turns a return to it into one key compare plus a swap of the two quads — no hash, no
+    // probe. Consulted only on the miss path, so the hit path keeps its single key compare (no new per-read
+    // branch). The quads hold the ccArrays / ccDepths ROW objects, which overlayWrite and clearOverlays
+    // mutate in place, so a re-selected previous chunk sees every overlay installed or cleared meanwhile.
+    private long prevChunkKey = Long.MIN_VALUE;
+    private NavSection[] prevSections = CC_UNBUILT;
+    private int prevSlot = -1;
+    private short[][] prevArrays = EMPTY_ROW;
+    private byte[][] prevDepths = EMPTY_DEPTHS;
 
     // Behind the single slot: a per-search open-addressed long→sections cache, so a chunk key is boxed at
     // most ONCE per distinct chunk (its cold miss) and every later crossing back to it is a primitive array
@@ -82,6 +105,10 @@ public final class NavGridView {
     private static final int CC_CAP = 512;
     private static final int CC_MASK = CC_CAP - 1;
     private static final NavSection[] CC_UNBUILT = new NavSection[0]; // negative-cache sentinel: chunk not built
+    /** The read-array row of an unbuilt chunk: a shared zero-length row, so every section index is out of range. */
+    private static final short[][] EMPTY_ROW = new short[0][];
+    /** The depth-array row of an unbuilt chunk (see {@link #ccDepths}). */
+    private static final byte[][] EMPTY_DEPTHS = new byte[0][];
     private final long[] ccKeys = new long[CC_CAP];
     private final NavSection[][] ccVals = new NavSection[CC_CAP][]; // null slot = cold (never looked up)
     // Per cached chunk, the per-section READ array the fine reads index (slotAt): the section's live packed
@@ -91,6 +118,24 @@ public final class NavGridView {
     // NavSection/TraversalGrid indirection and NO overlay test at all: attaching an overlay swaps the array
     // pointer, and clearOverlays swaps the live one back.
     private final short[][][] ccArrays = new short[CC_CAP][][];
+    // Per cached chunk, the per-section LIVE depth arrays (TraversalGrid.depthRaw()) the nibble reads index
+    // (floorGapAt / runUpAt / depthRawAt) — the depth-side twin of ccArrays, so a nibble read is the same
+    // "chunk row -> section array -> cell" shape as a packed read instead of the NavSection -> TraversalGrid
+    // -> byte[] indirection through cacheSections (two dependent loads fewer per read). Depth is never
+    // overlaid (overlayWrite touches the packed array only), so the row always holds the live arrays.
+    // A/B-armed by DEPTH_VIA_CACHE: when off, the row is not allocated or filled and the nibble reads take
+    // the historical cacheSections path — that arm exists because the row costs ~2 KB of zeroed refs per
+    // view (the per-search-setup trap the SHORT scenario guards).
+    private final byte[][][] ccDepths;
+
+    /**
+     * A/B arm for {@link #ccDepths}: {@code true} = the nibble reads ({@link #floorGapAt}, {@link #runUpAt},
+     * {@link #depthRawAt}) resolve through the per-chunk depth rows; {@code false} = the historical
+     * {@link #sectionAt} indirection. Results are identical either way (depth is never overlaid); only the
+     * read shape and the per-view row allocation differ. Plain static so the benchmark can pin it per JVM
+     * ({@code -Pdepthcache=}); read on the nibble read path and in the chunk-cache cold path only.
+     */
+    public static boolean DEPTH_VIA_CACHE = true;
 
     // ---- Per-search EDIT OVERLAY (the read side of the pathfinder's PathEdits diff) --------------------
     // The block-A* prices each node against the world AS THE PATH WILL HAVE EDITED IT (placed pillar blocks,
@@ -128,6 +173,7 @@ public final class NavGridView {
         this.level = level;
         this.minY = LevelBounds.minY(level);
         this.chunks = NavStore.chunksOf(level);
+        this.ccDepths = DEPTH_VIA_CACHE ? new byte[CC_CAP][][] : null;
     }
 
     /**
@@ -156,6 +202,7 @@ public final class NavGridView {
         this.level = null;
         this.minY = minY;
         this.chunks = chunks;
+        this.ccDepths = DEPTH_VIA_CACHE ? new byte[CC_CAP][][] : null;
     }
 
     /**
@@ -186,17 +233,55 @@ public final class NavGridView {
      * {@link #UNBUILT}. One chunk-key compare, then two dependent loads ({@link #ccArrays} row -> section
      * array -> cell). Whether the section's array is the live grid or this search's overlay copy is decided
      * when the array pointer is installed, never here: there is no overlay field load and no overlay branch.
+     *
+     * <p>Three tests on the read path, none of them data-dependent on the cell's contents: the chunk-key
+     * compare, ONE unsigned range compare of the section index against the row length (the row is never
+     * null — an unbuilt chunk's row is the zero-length {@link #EMPTY_ROW}, and the unsigned compare folds
+     * the below-{@code minY} case, whose index is negative, into the same out-of-range branch), and the
+     * per-section null test (an unbuilt section inside a built chunk — {@code ChunkNavBuilder} leaves it
+     * null). The section index is derived after the refill so the JIT keeps the key compare first.
      */
     private int slotAt(int x, int y, int z) {
-        int sectionIndex = (y - minY) >> 4;
-        if (sectionIndex < 0) return UNBUILT;
         long chunkKey = NavStore.key(x >> 4, z >> 4);
         if (chunkKey != cacheChunkKey) refill(chunkKey);
+        int sectionIndex = (y - minY) >> 4;
         short[][] arrs = cacheArrays;
-        if (arrs == null || sectionIndex >= arrs.length) return UNBUILT;
+        if (Integer.compareUnsigned(sectionIndex, arrs.length) >= 0) return UNBUILT;
         short[] a = arrs[sectionIndex];
         if (a == null) return UNBUILT;
         return a[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] & 0xFFFF;
+    }
+
+    /**
+     * The per-pop PRISM seam for {@code MovementContext.resolveNode}: the READ array (live grid, or this
+     * search's overlay copy — exactly the array {@link #slotAt} indexes) of the section covering world cell
+     * {@code (x,y,z)}, but only when the whole read prism of a node at that floor cell — the floor, feet and
+     * head cells {@code (x, y..y+2, z)} plus the twelve ring cells {@code (x±1, y..y+1, z±1)} — lies inside
+     * that ONE section: {@code 1 ≤ x&15 ≤ 14}, {@code 1 ≤ z&15 ≤ 14}, {@code y&15 ≤ 13}. Returns
+     * {@code null} when the prism straddles a section or chunk boundary, or when the section is unbuilt;
+     * the caller then falls back to fifteen {@link #packedAt} reads. On a hit the caller indexes the
+     * fifteen cells at {@code idx + {0, ±1, ±16, ±15, ±17, 256, 257, 255, 272, 240, 512}} from the node's
+     * own linear index, and each value equals {@code packedAt} of that cell during this pop: same chunk
+     * resolve, same row, same array, same masking. (Two thirds of a flat walk's pops are interior; the
+     * fifteen separate resolves each paid the key compare, the range compare and the row load.)
+     *
+     * <p>Relies on the level's {@code minY} being a multiple of 16 (a vanilla dimension invariant that the
+     * cell index {@code y & 15} in every read here already assumes), so {@code y & 15 ≤ 13} guarantees
+     * {@code y+2} maps to the same section index.
+     */
+    public short[] prismRowAt(int x, int y, int z) {
+        // Interior test first, so a straddling prism never pays a refill for a row it will not use.
+        if (Integer.compareUnsigned((x & 15) - 1, 14) >= 0
+                || Integer.compareUnsigned((z & 15) - 1, 14) >= 0
+                || (y & 15) > 13) {
+            return null;
+        }
+        long chunkKey = NavStore.key(x >> 4, z >> 4);
+        if (chunkKey != cacheChunkKey) refill(chunkKey);
+        int sectionIndex = (y - minY) >> 4;
+        short[][] arrs = cacheArrays;
+        if (Integer.compareUnsigned(sectionIndex, arrs.length) >= 0) return null;
+        return arrs[sectionIndex];
     }
 
     /**
@@ -298,8 +383,28 @@ public final class NavGridView {
      * full resolve.
      */
     public int floorGapAt(int x, int y, int z) {
+        if (DEPTH_VIA_CACHE) {
+            byte[] d = depthArrayAt(x, y, z);
+            return d == null ? TraversalGrid.DEPTH_UNKNOWN
+                    : d[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] & 0xF;
+        }
         NavSection section = sectionAt(x, y, z);
         return section == null ? TraversalGrid.DEPTH_UNKNOWN : section.getFloorGap(x & 15, y & 15, z & 15);
+    }
+
+    /**
+     * The LIVE depth array ({@link TraversalGrid#depthRaw()}) of the section covering {@code (x,y,z)}
+     * through the per-chunk depth rows ({@link #ccDepths}), or {@code null} where unbuilt — the same
+     * chunk-key compare + unsigned range compare + per-section null test as {@link #slotAt}, on the depth
+     * row instead of the read-array row. {@link #DEPTH_VIA_CACHE} arm only (callers test it first).
+     */
+    private byte[] depthArrayAt(int x, int y, int z) {
+        long chunkKey = NavStore.key(x >> 4, z >> 4);
+        if (chunkKey != cacheChunkKey) refill(chunkKey);
+        int sectionIndex = (y - minY) >> 4;
+        byte[][] deps = cacheDepths;
+        if (Integer.compareUnsigned(sectionIndex, deps.length) >= 0) return null;
+        return deps[sectionIndex];
     }
 
     /**
@@ -307,6 +412,11 @@ public final class NavGridView {
      * {@link TraversalGrid#DEPTH_UNKNOWN} where unbuilt — the cuboid extractor's stage-2 chain read.
      */
     public int runUpAt(int x, int y, int z) {
+        if (DEPTH_VIA_CACHE) {
+            byte[] d = depthArrayAt(x, y, z);
+            return d == null ? TraversalGrid.DEPTH_UNKNOWN
+                    : (d[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] >>> 4) & 0xF;
+        }
         NavSection section = sectionAt(x, y, z);
         return section == null ? TraversalGrid.DEPTH_UNKNOWN : section.getRunUp(x & 15, y & 15, z & 15);
     }
@@ -317,36 +427,64 @@ public final class NavGridView {
      * cuboid extractor's column-mode run reads (same per-search chunk cache, same indexing).
      */
     public byte[] depthRawAt(int x, int y, int z) {
+        if (DEPTH_VIA_CACHE) return depthArrayAt(x, y, z);
         NavSection section = sectionAt(x, y, z);
         return section == null ? null : section.getTraversalGrid().depthRaw();
     }
 
-    /** The {@link NavSection} covering world cell {@code (x,y,z)}, or {@code null} if it isn't built. */
+    /**
+     * The {@link NavSection} covering world cell {@code (x,y,z)}, or {@code null} if it isn't built. Same
+     * read shape as {@link #slotAt}: the sections row is never null (an unbuilt chunk's is the zero-length
+     * {@link #CC_UNBUILT}), so one unsigned range compare covers below-{@code minY}, above-the-column and
+     * unbuilt-chunk alike.
+     */
     private NavSection sectionAt(int x, int y, int z) {
-        int sectionIndex = (y - minY) >> 4;
-        if (sectionIndex < 0) return null;
         long chunkKey = NavStore.key(x >> 4, z >> 4);
         if (chunkKey != cacheChunkKey) refill(chunkKey);
+        int sectionIndex = (y - minY) >> 4;
         NavSection[] sections = cacheSections;
-        if (sections == null || sectionIndex >= sections.length) return null;
+        if (Integer.compareUnsigned(sectionIndex, sections.length) >= 0) return null;
         return sections[sectionIndex];
     }
 
-    /** Point the single-slot cache at {@code chunkKey}: sections, cache slot and that chunk's read arrays. */
+    /**
+     * Point the single-slot cache at {@code chunkKey}: sections, cache slot and that chunk's read/depth rows.
+     * The miss path's first stop is the PREVIOUS quad: returning to the chunk the slot last held (the A,B,A,B
+     * alternation of a seam-straddling prism) is one key compare and a swap of the two quads — the hash,
+     * the probe and the store lookup run only for a chunk that is neither of the two most recent.
+     */
     private void refill(long chunkKey) {
-        int slot = lookupSlot(chunkKey);
+        long pk = prevChunkKey;
+        NavSection[] ps = prevSections;
+        int pslot = prevSlot;
+        short[][] pa = prevArrays;
+        byte[][] pd = prevDepths;
+        prevChunkKey = cacheChunkKey;
+        prevSections = cacheSections;
+        prevSlot = cacheSlot;
+        prevArrays = cacheArrays;
+        prevDepths = cacheDepths;
         cacheChunkKey = chunkKey;
+        if (chunkKey == pk) {
+            cacheSections = ps;
+            cacheSlot = pslot;
+            cacheArrays = pa;
+            cacheDepths = pd;
+            return;
+        }
+        int slot = lookupSlot(chunkKey);
         cacheSlot = slot;
         if (slot >= 0) {
-            NavSection[] v = ccVals[slot];
-            cacheSections = v == CC_UNBUILT ? null : v;
+            cacheSections = ccVals[slot];
             cacheArrays = ccArrays[slot];
+            if (DEPTH_VIA_CACHE) cacheDepths = ccDepths[slot];
         } else {
             // Cache saturated: direct lookup, and no read-array row (nor overlay) can be attached -- the fine
-            // reads fall back to the live NavSection indirection below.
+            // reads index rows built for this refill alone (an unbuilt chunk gets the empty sentinels).
             NavSection[] v = chunks == null ? null : chunks.get(chunkKey);
-            cacheSections = v;
-            cacheArrays = v == null ? null : liveArrays(v);
+            cacheSections = v == null ? CC_UNBUILT : v;
+            cacheArrays = v == null ? EMPTY_ROW : liveArrays(v);
+            if (DEPTH_VIA_CACHE) cacheDepths = v == null ? EMPTY_DEPTHS : liveDepths(v);
         }
     }
 
@@ -360,12 +498,23 @@ public final class NavGridView {
         return arrs;
     }
 
+    /** The per-section live depth arrays of {@code sections} ({@code null} where a section is unbuilt). */
+    private static byte[][] liveDepths(NavSection[] sections) {
+        byte[][] deps = new byte[sections.length][];
+        for (int i = 0; i < sections.length; i++) {
+            NavSection s = sections[i];
+            deps[i] = s == null ? null : s.getTraversalGrid().depthRaw();
+        }
+        return deps;
+    }
+
     /**
      * Resolve a chunk's sections through the per-search cache and return its SLOT: a primitive-keyed
      * open-addressed lookup that boxes the long key (one {@code chunks.get}) only on a chunk's first touch,
      * then serves every later crossing back to it from {@link #ccKeys}/{@link #ccVals} with no allocation.
-     * {@code null} is a real cached value (chunk unbuilt), distinguished from an empty slot by the
-     * {@link #CC_UNBUILT} sentinel. Returns {@code -1} when the cache is saturated (the caller then degrades
+     * An unbuilt chunk is a real cached value, held as the zero-length {@link #CC_UNBUILT} sentinel (the
+     * single slot and the read paths keep that sentinel as-is: a zero-length sections row makes every section
+     * index out of range). Returns {@code -1} when the cache is saturated (the caller then degrades
      * to a direct, boxing store lookup and can attach no overlay).
      */
     private int lookupSlot(long key) {
@@ -383,8 +532,10 @@ public final class NavGridView {
                 NavSection[] sections = chunks == null ? null : chunks.get(key);
                 ccKeys[slot] = key;
                 ccVals[slot] = sections == null ? CC_UNBUILT : sections;
-                // The read-array row, built once per distinct chunk per search (~sections.length refs).
-                ccArrays[slot] = sections == null ? null : liveArrays(sections);
+                // The read-array row, built once per distinct chunk per search (~sections.length refs); an
+                // unbuilt chunk gets the shared zero-length row so the read path never tests for null.
+                ccArrays[slot] = sections == null ? EMPTY_ROW : liveArrays(sections);
+                if (DEPTH_VIA_CACHE) ccDepths[slot] = sections == null ? EMPTY_DEPTHS : liveDepths(sections);
                 return slot;
             }
             if (ccKeys[slot] == key) return slot;
@@ -405,12 +556,11 @@ public final class NavGridView {
      * caller must serve this pop's reads through per-read layering instead.
      */
     public int overlayWrite(int x, int y, int z, int navtype) {
-        int sectionIndex = (y - minY) >> 4;
-        if (sectionIndex < 0) return UNBUILT;
         long chunkKey = NavStore.key(x >> 4, z >> 4);
         if (chunkKey != cacheChunkKey) refill(chunkKey);
-        NavSection[] sections = cacheSections;
-        if (sections == null || sectionIndex >= sections.length || sections[sectionIndex] == null) return UNBUILT;
+        int sectionIndex = (y - minY) >> 4;
+        NavSection[] sections = cacheSections; // never null: CC_UNBUILT (length 0) for an unbuilt chunk
+        if (Integer.compareUnsigned(sectionIndex, sections.length) >= 0 || sections[sectionIndex] == null) return UNBUILT;
         int slot = cacheSlot;
         if (slot < 0) return OVERLAY_UNSUPPORTED;
         if (ccOverlay == null) ccOverlay = new short[CC_CAP][][];

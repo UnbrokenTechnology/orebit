@@ -51,6 +51,9 @@ public class BenchmarkRunnerTest {
         if (overlay != null && !overlay.isBlank()) opt.param("editOverlay", overlay.split(","));
         String lazy = System.getProperty("lazy");
         if (lazy != null && !lazy.isBlank()) opt.param("lazyIndex", lazy.split(","));
+        // -Pdepthcache=true,false pins the depth-row A/B arm (same order rule).
+        String depthcache = System.getProperty("depthcache");
+        if (depthcache != null && !depthcache.isBlank()) opt.param("depthCache", depthcache.split(","));
 
         // -Pprof=gc,stack → attach JMH's built-in profilers. GCProfiler reports the
         // allocation rate (the direct read on whether StepEdits churn is gone); the

@@ -555,8 +555,9 @@ public final class MovementContext {
      * The RING of the read prism (DESIGN-move-finders.md §4.1) — the twelve neighbour cells every ground
      * movement reads at a node-relative offset: the four cardinal FLOOR cells {@code (x±1,y,z)} /
      * {@code (x,y,z±1)}, the four cardinal FEET cells one up, and the four DIAGONAL floor cells
-     * {@code (x±1,y,z±1)}. Resolved ONCE per pop by {@link #resolveNode} (twelve {@link #packedAt}
-     * resolves) into plain {@code int} fields — the PACKED slot only ({@link #UNBUILT} where unbuilt);
+     * {@code (x±1,y,z±1)}. Resolved ONCE per pop by {@link #resolveNode} (twelve offset loads from the
+     * node's section row when the prism is section-interior, twelve {@link #packedAt} resolves otherwise)
+     * into plain {@code int} fields — the PACKED slot only ({@link #UNBUILT} where unbuilt);
      * flags derive with {@link #flagsFrom} and descriptors with {@link #descriptorFrom} (a table index on
      * a built slot, the {@link #descriptorAt} live-read/AIR fallback on an unbuilt one — §4.5 trap 1 is
      * kept by construction, and no live read is paid until a movement actually asks). Before this layer
@@ -684,8 +685,54 @@ public final class MovementContext {
      * or {@link #descriptorAt} itself where the slot is {@link #UNBUILT} (the live-read/AIR fallback).
      * Must run AFTER the pop's diff rebuild / overlay apply / {@link #setLayered}: the residents are a
      * snapshot of that read state, which nothing mutates until the next pop.
+     *
+     * <p><b>Single-section prism fill.</b> When the whole fifteen-cell prism lies inside ONE nav section
+     * ({@code 1 ≤ x&15 ≤ 14}, {@code 1 ≤ z&15 ≤ 14}, {@code y&15 ≤ 13} — about two thirds of the pops of a
+     * flat walk) and that section is built, {@link NavGridView#prismRowAt} hands back the section's READ
+     * array once (the overlay-installed array, exactly what each {@link #packedAt} would have indexed) and
+     * the fifteen residents are fifteen offset loads from it: one chunk resolve and one range compare for
+     * the pop instead of fifteen. Every cell of a built section is built, so no resident can be
+     * {@link #UNBUILT} on that path and the descriptors take the {@link #descriptorOf} branch, as they
+     * would have. The per-read fallback below is taken otherwise, and unconditionally under
+     * {@link ReadCensus#ENABLED} (a {@code static final}, so the test folds away in a shipped build) so a
+     * census session counts the fifteen reads exactly as before.
+     *
+     * <p>Fallback read order is <b>chunk-grouped</b>: each cardinal's floor and feet cell back to back,
+     * then the four diagonals. Both cells of a cardinal share a chunk column, so a prism that straddles one
+     * chunk seam alternates chunks at most ~3 times in this order (5 in the old floor-ring-then-feet-ring
+     * order); the reads are pure, so the order is free to choose.
      */
     public MovementContext resolveNode(int x, int y, int z) {
+        if (!ReadCensus.ENABLED) {
+            short[] a = grid.prismRowAt(x, y, z);
+            if (a != null) {
+                int i0 = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+                int p = a[i0] & 0xFFFF;
+                nodeFloorPacked = p;
+                nodeFloorFlags = flagsOf(p);
+                nodeFloorDesc = descriptorOf(x, y, z, p);
+                p = a[i0 + 256] & 0xFFFF;
+                nodeFeetPacked = p;
+                nodeFeetDesc = descriptorOf(x, y + 1, z, p);
+                p = a[i0 + 512] & 0xFFFF;
+                nodeHeadPacked = p;
+                nodeHeadDesc = descriptorOf(x, y + 2, z, p);
+                // Ring: linear index = (y<<8)|(z<<4)|x, so ±1 = ±x, ±16 = ±z, +256 = the feet row.
+                ringFloor0 = a[i0 + 1] & 0xFFFF;
+                ringFeet0 = a[i0 + 257] & 0xFFFF;
+                ringFloor1 = a[i0 - 1] & 0xFFFF;
+                ringFeet1 = a[i0 + 255] & 0xFFFF;
+                ringFloor2 = a[i0 + 16] & 0xFFFF;
+                ringFeet2 = a[i0 + 272] & 0xFFFF;
+                ringFloor3 = a[i0 - 16] & 0xFFFF;
+                ringFeet3 = a[i0 + 240] & 0xFFFF;
+                ringDiag0 = a[i0 + 17] & 0xFFFF;
+                ringDiag1 = a[i0 - 15] & 0xFFFF;
+                ringDiag2 = a[i0 + 15] & 0xFFFF;
+                ringDiag3 = a[i0 - 17] & 0xFFFF;
+                return this;
+            }
+        }
         int p = packedAt(x, y, z);
         nodeFloorPacked = p;
         nodeFloorFlags = p == UNBUILT ? 0 : flagsOf(p);
@@ -698,14 +745,15 @@ public final class MovementContext {
         nodeHeadDesc = p == UNBUILT ? descriptorAt(x, y + 2, z) : descriptorOf(x, y + 2, z, p);
         // The prism RING (twelve packed slots, CARDINALS / DIAGONALS order — see the field Javadoc). Packed
         // only: no descriptor is derived here, so an unbuilt ring cell costs nothing until a movement asks.
-        ringFloor0 = packedAt(x + 1, y, z);
-        ringFloor1 = packedAt(x - 1, y, z);
-        ringFloor2 = packedAt(x, y, z + 1);
-        ringFloor3 = packedAt(x, y, z - 1);
+        // Chunk-grouped read order (see above): cardinal by cardinal, floor then feet, then the diagonals.
         int fy = y + 1;
+        ringFloor0 = packedAt(x + 1, y, z);
         ringFeet0 = packedAt(x + 1, fy, z);
+        ringFloor1 = packedAt(x - 1, y, z);
         ringFeet1 = packedAt(x - 1, fy, z);
+        ringFloor2 = packedAt(x, y, z + 1);
         ringFeet2 = packedAt(x, fy, z + 1);
+        ringFloor3 = packedAt(x, y, z - 1);
         ringFeet3 = packedAt(x, fy, z - 1);
         ringDiag0 = packedAt(x + 1, y, z + 1);
         ringDiag1 = packedAt(x + 1, y, z - 1);

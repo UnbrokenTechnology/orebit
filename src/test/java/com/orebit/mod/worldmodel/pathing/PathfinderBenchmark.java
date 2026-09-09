@@ -148,6 +148,15 @@ public class PathfinderBenchmark {
     @Param({"true"})
     private String lazyIndex;
 
+    /**
+     * The depth-through-the-chunk-cache A/B arm ({@code NavGridView.DEPTH_VIA_CACHE}): {@code true} = the
+     * nibble reads resolve through per-chunk depth rows (two dependent loads fewer per read, ~2 KB more
+     * zeroed per view); {@code false} = the historical NavSection indirection. Byte-identical results;
+     * pinned with {@code -Pdepthcache=}. SHORT/MULTI are the guards (the per-view row is the E5 trap).
+     */
+    @Param({"true"})
+    private String depthCache;
+
     private NavGridView grid;
     private BlockPos start;
     private BlockPos goal;
@@ -182,6 +191,7 @@ public class PathfinderBenchmark {
         // AS A WHOLE by comparing "true" against "nofall".
         BlockPathfinder.EDIT_OVERLAY = Boolean.parseBoolean(editOverlay);
         com.orebit.mod.pathfinding.blockpathfinder.PathEdits.LAZY_INDEX = Boolean.parseBoolean(lazyIndex);
+        NavGridView.DEPTH_VIA_CACHE = Boolean.parseBoolean(depthCache);
         boolean armNoFall = "nofall".equals(nibblePrefilter);
         boolean armParkour = "true".equals(nibblePrefilter) || "parkour".equals(nibblePrefilter);
         boolean armClimb = "true".equals(nibblePrefilter) || "climb".equals(nibblePrefilter);
