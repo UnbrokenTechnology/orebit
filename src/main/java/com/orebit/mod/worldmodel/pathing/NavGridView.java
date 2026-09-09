@@ -435,6 +435,16 @@ public final class NavGridView {
         return prev;
     }
 
+    /**
+     * The level's minimum build Y this view was constructed with -- the section-index origin
+     * ({@code sectionIndex = (y - minY) >> 4}) every cell resolve here uses, exposed so the edit overlay's
+     * write-path memo ({@code EditOverlay}) can key on the SAME {@code (chunkKey, sectionIndex)} pair
+     * {@link #overlayWrite} resolves, without a second resolve per cell.
+     */
+    public int minY() {
+        return minY;
+    }
+
     /** The overlay array the last {@link #overlayWrite} wrote into (valid only after a non-negative result). */
     public short[] lastOverlayArray() {
         return lastOverlayArr;

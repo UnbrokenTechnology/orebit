@@ -4,6 +4,7 @@ import java.util.Arrays;
 
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
+import com.orebit.mod.worldmodel.pathing.NavStore;
 import com.orebit.mod.worldmodel.pathing.TraversalGrid;
 
 import net.minecraft.core.BlockPos;
@@ -37,19 +38,41 @@ import net.minecraft.core.BlockPos;
  * historical per-read fold. The partial overlay writes are harmless under it: a layered read consults the
  * diff first for every edited cell, and un-edited cells read the same value from either array.
  *
+ * <p><b>The walk record is {@link PathEdits}' own pending list.</b> The search folds each edit-bearing step
+ * of the current→root walk into {@code PathEdits.add} (walk order); {@link #apply} replays that list from
+ * {@code pendingCount()-1} down to 0 — root→current — so the step order it applies is exactly the reverse of
+ * the fold order. There is deliberately no second per-pop array of the same references here: on the
+ * pillar-cone flood every pop records ~18 steps, and each reference store into a long-lived (old-generation)
+ * scratch array is a GC-barriered store, so the duplicate cost real time for nothing.
+ *
+ * <p><b>Write-path memo.</b> Consecutive cells of one pop overwhelmingly land in ONE section (a pillar
+ * column, a dug staircase), yet {@link NavGridView#overlayWrite} re-resolves the section per cell (section
+ * index, chunk key, chunk-cache compare, sections null/length/[si], cache slot, the overlay-row chain) and
+ * then hands the undo record back through two getters. An installed overlay copy's identity is stable for
+ * the whole search — installed on a section's first write, released only by {@code clearOverlays} from
+ * {@link #begin}/{@link #end} — so this class memoises the last {@code (chunkKey, sectionIndex)} → overlay
+ * array it wrote through. A hit is {@code prev = o[idx]; o[idx] = masked} plus the undo record, with no
+ * view call at all; the masked value and the returned {@code prev} are the same expressions
+ * {@code overlayWrite} computes, so the two paths are byte-identical. Only a NON-negative result fills the
+ * memo (an UNBUILT / unsupported cell keeps taking the view's full path and its exact negative answer).
+ *
  * <p>Per-thread, reused across searches; grows to its high-water mark and never allocates after warm-up.
  */
 final class EditOverlay {
-
-    // The current pop's edit-bearing steps, in walk order (current → root).
-    private StepEdits[] rows = new StepEdits[64];
-    private int rowCount;
 
     // Undo record: every overlay cell written this pop, in write order; restored in reverse.
     private short[][] undoArr = new short[256][];
     private int[] undoIdx = new int[256];
     private short[] undoPrev = new short[256];
     private int undoCount;
+
+    // Write-path memo (see the class note): the overlay array the last write landed in, keyed by the SAME
+    // (chunkKey, sectionIndex) pair overlayWrite resolves. NO_MEMO = nothing memoised (reset per search).
+    private static final long NO_MEMO = Long.MIN_VALUE;
+    private long memoChunkKey = NO_MEMO;
+    private int memoSection = -1;
+    private short[] memoArr;
+    private int minY; // the view's section-index origin, captured at begin()
 
     // The navtypes a planned edit reads as — resolved once, after the block tables are bootstrapped, from
     // the exact descriptor constants the per-read fold returns (so the two paths are byte-identical even if
@@ -68,44 +91,48 @@ final class EditOverlay {
     /** Search start: forget any stale records and drop overlays a reused view may still carry. */
     void begin(NavGridView grid) {
         undoCount = 0;
-        rowCount = 0;
+        forgetMemo();
+        minY = grid.minY();
         grid.clearOverlays();
     }
 
     /** Search end: undo the last pop's writes, then hand the view's section copies back to the pool. */
     void end(NavGridView grid) {
         restore();
+        forgetMemo();
         grid.clearOverlays();
     }
 
-    /** Undo every write of the previous pop, newest first, and clear the chain stack. */
+    /** Drop the write memo: the overlay arrays it names are about to be released by {@code clearOverlays}. */
+    private void forgetMemo() {
+        memoChunkKey = NO_MEMO;
+        memoSection = -1;
+        memoArr = null;
+    }
+
+    /** Undo every write of the previous pop, newest first. */
     void restore() {
         for (int i = undoCount - 1; i >= 0; i--) {
             undoArr[i][undoIdx[i]] = undoPrev[i];
         }
         undoCount = 0;
-        rowCount = 0;
-    }
-
-    /** Record one edit-bearing step of the current→root walk (called in walk order). */
-    void pushRow(StepEdits e) {
-        if (rowCount == rows.length) rows = Arrays.copyOf(rows, rowCount << 1);
-        rows[rowCount++] = e;
     }
 
     /**
-     * Write the collected diff (baseline first, then the chain root→current) into {@code grid}'s overlay.
-     * Returns {@code false} if any cell could not be represented; the caller then serves this pop through
-     * the per-read fold. Writes already made stay in place (undone at the next {@link #restore}).
+     * Write the pop's diff (baseline first, then {@code edits}' pending steps root→current) into
+     * {@code grid}'s overlay. Returns {@code false} if any cell could not be represented; the caller then
+     * serves this pop through the per-read fold. Writes already made stay in place (undone at the next
+     * {@link #restore}). {@code edits} must hold the current pop's walk (every {@code add} done, in walk
+     * order); its splice baseline is passed separately because {@code PathEdits} only retains one when it
+     * folds geometry, while the baseline's own apply is a no-op on an empty snapshot either way.
      */
-    boolean apply(NavGridView grid, EditSnapshot baseline) {
+    boolean apply(NavGridView grid, EditSnapshot baseline, PathEdits edits) {
         if (!resolved) resolveNavtypes();
         boolean ok = true;
         if (baseline != null) ok = applyBaseline(grid, baseline);
-        for (int i = rowCount - 1; i >= 0; i--) {
-            ok &= applyStep(grid, rows[i]);
+        for (int i = edits.pendingCount() - 1; i >= 0; i--) {
+            ok &= applyStep(grid, edits.pendingStep(i));
         }
-        rowCount = 0;
         return ok;
     }
 
@@ -138,11 +165,29 @@ final class EditOverlay {
     private boolean write(NavGridView grid, long pos, short navtype) {
         if (navtype < 0) return false; // a descriptor constant with no interned navtype (should not happen)
         int x = BlockPos.getX(pos), y = BlockPos.getY(pos), z = BlockPos.getZ(pos);
-        int prev = grid.overlayWrite(x, y, z, navtype);
-        if (prev < 0) return false;
+        // The same (chunkKey, sectionIndex) resolve overlayWrite performs (NavStore.key / (y - minY) >> 4).
+        int sectionIndex = (y - minY) >> 4;
+        long chunkKey = NavStore.key(x >> 4, z >> 4);
+        short[] o;
+        int idx = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+        int prev;
+        if (chunkKey == memoChunkKey && sectionIndex == memoSection) {
+            // Memo hit: the installed overlay copy for this section is stable for the search, so write
+            // straight into it -- the identical masked store overlayWrite would have made.
+            o = memoArr;
+            prev = o[idx] & 0xFFFF;
+            o[idx] = (short) ((prev & ~TraversalGrid.NAVTYPE_MASK) | (navtype & TraversalGrid.NAVTYPE_MASK));
+        } else {
+            prev = grid.overlayWrite(x, y, z, navtype);
+            if (prev < 0) return false; // UNBUILT / unsupported: memo untouched, caller falls back
+            o = grid.lastOverlayArray();
+            memoChunkKey = chunkKey;
+            memoSection = sectionIndex;
+            memoArr = o;
+        }
         if (undoCount == undoArr.length) growUndo();
-        undoArr[undoCount] = grid.lastOverlayArray();
-        undoIdx[undoCount] = grid.lastOverlayIndex();
+        undoArr[undoCount] = o;
+        undoIdx[undoCount] = idx;
         undoPrev[undoCount] = (short) prev;
         undoCount++;
         return true;

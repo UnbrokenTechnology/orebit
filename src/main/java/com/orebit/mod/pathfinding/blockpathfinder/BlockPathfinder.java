@@ -1023,11 +1023,8 @@ public final class BlockPathfinder {
             if (relaxer.anyEdits) {
                 for (int n = current; n != -1; n = nodes.parent[n]) {
                     StepEdits e = nodes.edits[n];
-                    if (e != null) {
-                        pathEdits.add(e);
-                        overlay.pushRow(e); // collected current->root; applied root->current (last-wins == first-seen-wins)
-                    }
-                }
+                    if (e != null) pathEdits.add(e); // collected current->root; the overlay replays this
+                }                                    // same pending list root->current (last-wins == first-seen-wins)
             }
             // Splice baseline seed (DESIGN-background-pathfinding.md §7): appended AFTER the chain walk so
             // the path's own edits shadow it, and OUTSIDE the anyEdits gate — a seeded search must see the
@@ -1036,7 +1033,7 @@ public final class BlockPathfinder {
             if (baseline != null) pathEdits.addSnapshot(baseline);
             // Write the diff into the grid view's overlay so every read below is a raw grid read; the per-read
             // layered fold (MovementContext.layered) is the fallback for a diff the overlay cannot represent.
-            ctx.setLayered(!pathEdits.isEmpty() && (!EDIT_OVERLAY || !overlay.apply(grid, baseline)));
+            ctx.setLayered(!pathEdits.isEmpty() && (!EDIT_OVERLAY || !overlay.apply(grid, baseline, pathEdits)));
 
             relaxer.current = current;
             relaxer.currentG = nodes.g[current];
@@ -1204,7 +1201,7 @@ public final class BlockPathfinder {
      * cell against the open set, tagging the edge with the movement currently expanding so the plan can
      * carry the chosen move per step.
      */
-    /** Per-thread edit overlay scratch (undo record + chain stack) -- see {@link EditOverlay}. */
+    /** Per-thread edit overlay scratch (the undo record + write memo) -- see {@link EditOverlay}. */
     private static final ThreadLocal<EditOverlay> OVERLAY = ThreadLocal.withInitial(EditOverlay::new);
 
     /**

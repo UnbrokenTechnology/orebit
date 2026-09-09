@@ -105,6 +105,11 @@ public final class StepEdits {
      * <p>{@code clutch}/{@code clutchAt} are plain scalar stores, unconditionally overwritten like the three
      * counts — that is what keeps a RECYCLED pool slot from leaking a previous edge's clutch onto a step that
      * chose none ({@link ClutchModel#NONE} is written, not skipped).
+     *
+     * <p>Each {@code arraycopy} pair is guarded on its count: the counts are the readers' bounds (nothing ever
+     * reads past {@code breakCount}/{@code placeCount}/{@code doorSetCount}, and {@link #copy} copies by
+     * count), so a zero-length copy is pure overhead — the intrinsic still pays its null/bounds checks and
+     * the call — and the common accept (a Pillar place, no break, no door) used to make four of them.
      */
     void load(long[] srcBreaks, byte[] srcBreakKind, int bn, long[] srcPlaces, int pn,
               long[] srcDoors, boolean[] srcDoorOpen, int dn,
@@ -113,18 +118,22 @@ public final class StepEdits {
             breaks = new long[Math.max(bn, breaks.length << 1)];
             breakKind = new byte[breaks.length];
         }
-        System.arraycopy(srcBreaks, 0, breaks, 0, bn);
-        System.arraycopy(srcBreakKind, 0, breakKind, 0, bn);
+        if (bn != 0) {
+            System.arraycopy(srcBreaks, 0, breaks, 0, bn);
+            System.arraycopy(srcBreakKind, 0, breakKind, 0, bn);
+        }
         breakCount = bn;
         if (places.length < pn) places = new long[Math.max(pn, places.length << 1)];
-        System.arraycopy(srcPlaces, 0, places, 0, pn);
+        if (pn != 0) System.arraycopy(srcPlaces, 0, places, 0, pn);
         placeCount = pn;
         if (doorSets.length < dn) {
             doorSets = new long[Math.max(dn, doorSets.length << 1)];
             doorSetOpen = new boolean[doorSets.length];
         }
-        System.arraycopy(srcDoors, 0, doorSets, 0, dn);
-        System.arraycopy(srcDoorOpen, 0, doorSetOpen, 0, dn);
+        if (dn != 0) {
+            System.arraycopy(srcDoors, 0, doorSets, 0, dn);
+            System.arraycopy(srcDoorOpen, 0, doorSetOpen, 0, dn);
+        }
         doorSetCount = dn;
         clutchKind = clutch;
         clutchCell = clutchAt;

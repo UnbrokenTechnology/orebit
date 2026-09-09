@@ -102,15 +102,22 @@ public final class PathEdits {
     // grows at 3/4 load so the list never overflows first). reset() just zeroes {@code size}.
     private long[] editList = new long[INITIAL_CAPACITY];
 
-    // Inclusive axis-aligned bounding box of every edited cell currently in the table — the cheap reject the
-    // per-cell {@link #kindAt(int, int, int)} read uses BEFORE hashing. A search's edits cluster in a tiny
-    // region (a pillar is one column; a dug step is a few cells), yet each expanded node reads ~100 cells
-    // spread around it, almost all far from any edit. Six int compares against this box short-circuit those
-    // far reads to NONE for the cost of a hash + probe each — the bulk of the per-node descriptor cost on an
-    // edit-heavy search (it was ~25% of the TOWER profile). Empty box (min>max) when {@code size==0}, so the
-    // {@code size==0} guard already rejects everything before the box is consulted.
-    private int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-    private int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+    // Inclusive axis-aligned bounding box of every edited cell currently folded — the cheap reject the
+    // per-cell {@link #kindAt(int, int, int)} read uses BEFORE hashing, and the extent the cuboid edit-shrink
+    // and the nibble trust gate ({@code MovementContext.editsDisjointFromColumn}) scan. A search's edits
+    // cluster in a tiny region (a pillar is one column; a dug step is a few cells), yet each expanded node
+    // reads ~100 cells spread around it, almost all far from any edit. Six int compares against this box
+    // short-circuit those far reads to NONE for the cost of a hash + probe each — the bulk of the per-node
+    // descriptor cost on an edit-heavy search (it was ~25% of the TOWER profile).
+    //
+    // NOT STORED: it is DERIVED on read as the union of the PLACE-only box below and the NON-place box
+    // (breaks + door-sets), {@code min(pMin, nMin)} / {@code max(pMax, nMax)} per axis. The fold used to
+    // grow a stored all-edits box beside the place box, which charged every placed cell a second BlockPos
+    // decode and six more compares (18.4 place cells per FLOOD pop); the union costs the READER six
+    // min/max per box read instead, and the box is read a handful of times per pop at most. Min/max folds
+    // are associative and idempotent, so the union over the two disjoint kind classes equals the fold over
+    // every cell — pinned by {@code PathEditsBoxTest}. Empty (min>max) when nothing is folded, so the
+    // {@code pendingCells==0} guard already rejects everything before the box is consulted.
 
     /** Whether any PLACE has been folded in since {@link #reset} (shadowed-by-a-break included —
      *  conservative). The {@code hasPlaces ⇒ size != 0} invariant holds (folding a place always claims
@@ -130,6 +137,11 @@ public final class PathEdits {
     // the box-scoped gate confines the slow path to columns actually adjacent to the scaffold.
     private int pMinX = Integer.MAX_VALUE, pMinY = Integer.MAX_VALUE, pMinZ = Integer.MAX_VALUE;
     private int pMaxX = Integer.MIN_VALUE, pMaxY = Integer.MIN_VALUE, pMaxZ = Integer.MIN_VALUE;
+    // The NON-place bounding box (breaks + door-sets) — the other half of the derived all-edits box above.
+    // Never exposed on its own: a consumer that needs "any edit" reads the union, one that needs "any
+    // place" reads the place box.
+    private int nMinX = Integer.MAX_VALUE, nMinY = Integer.MAX_VALUE, nMinZ = Integer.MAX_VALUE;
+    private int nMaxX = Integer.MIN_VALUE, nMaxY = Integer.MIN_VALUE, nMaxZ = Integer.MIN_VALUE;
 
     // ---- Deferred indexing (the per-pop rebuild is now O(cells) box arithmetic, not O(cells) hashing) ---
     // With the edit overlay (EditOverlay / NavGridView.overlayWrite) serving the movements' reads, the hash
@@ -140,6 +152,9 @@ public final class PathEdits {
     // by ensureIndexed() on the first kindAt / editAt / editCount of the pop -- replaying the pending steps
     // in the SAME order with the SAME first-seen-wins fold, so an indexed diff is byte-identical to the
     // eagerly-built one. Measured motivation: markIfAbsent was 12.8% of a FLOOD pop with ~18 cells/pop.
+    // The pending list is ALSO the overlay's walk record ({@link #pendingCount}/{@link #pendingStep}):
+    // EditOverlay.apply replays it root→current (highest index first), so the search records each
+    // edit-bearing step exactly once per pop instead of into two parallel arrays.
     private StepEdits[] pendingSteps = new StepEdits[64];
     private int pendingCount;
     private EditSnapshot pendingSnapshot;
@@ -156,11 +171,11 @@ public final class PathEdits {
             size = 0;
         }
         if (pendingCells != 0) {
-            minX = minY = minZ = Integer.MAX_VALUE;
-            maxX = maxY = maxZ = Integer.MIN_VALUE;
             hasPlaces = false;
             pMinX = pMinY = pMinZ = Integer.MAX_VALUE;
             pMaxX = pMaxY = pMaxZ = Integer.MIN_VALUE;
+            nMinX = nMinY = nMinZ = Integer.MAX_VALUE;
+            nMaxX = nMaxY = nMaxZ = Integer.MIN_VALUE;
             pendingCount = 0;
             pendingSnapshot = null;
             pendingCells = 0;
@@ -173,15 +188,15 @@ public final class PathEdits {
         return pendingCells == 0;
     }
 
-    /** Grow the all-edits box by one cell (what markIfAbsent's first claim did; idempotent on repeats). */
-    private void growBox(long pos) {
+    /** Grow the NON-place box by one broken / door-set cell (one decode + six compares; idempotent). */
+    private void growNonPlaceBox(long pos) {
         int cx = BlockPos.getX(pos), cy = BlockPos.getY(pos), cz = BlockPos.getZ(pos);
-        if (cx < minX) minX = cx;
-        if (cx > maxX) maxX = cx;
-        if (cy < minY) minY = cy;
-        if (cy > maxY) maxY = cy;
-        if (cz < minZ) minZ = cz;
-        if (cz > maxZ) maxZ = cz;
+        if (cx < nMinX) nMinX = cx;
+        if (cx > nMaxX) nMaxX = cx;
+        if (cy < nMinY) nMinY = cy;
+        if (cy > nMaxY) nMaxY = cy;
+        if (cz < nMinZ) nMinZ = cz;
+        if (cz > nMaxZ) nMaxZ = cz;
     }
 
     /** Materialise the hash table + dense list from the pending steps (first-seen-wins, pending order). */
@@ -233,12 +248,20 @@ public final class PathEdits {
     // Inclusive bounding box of every edited cell — exposed so a consumer can scan only the box ∩ edits
     // intersection instead of its own (possibly huge) volume (the cuboid edit-shrink, MACRO-IMPLEMENTATION
     // §5: "check the handful of current-path edits against the one box"). Meaningful only when !isEmpty().
-    public int editMinX() { return minX; }
-    public int editMinY() { return minY; }
-    public int editMinZ() { return minZ; }
-    public int editMaxX() { return maxX; }
-    public int editMaxY() { return maxY; }
-    public int editMaxZ() { return maxZ; }
+    // Derived per read as the union of the place box and the non-place box (see the field note above).
+    public int editMinX() { return Math.min(pMinX, nMinX); }
+    public int editMinY() { return Math.min(pMinY, nMinY); }
+    public int editMinZ() { return Math.min(pMinZ, nMinZ); }
+    public int editMaxX() { return Math.max(pMaxX, nMaxX); }
+    public int editMaxY() { return Math.max(pMaxY, nMaxY); }
+    public int editMaxZ() { return Math.max(pMaxZ, nMaxZ); }
+
+    /** Number of edit-bearing steps folded since {@link #reset} (walk order, current → root) — the record
+     *  {@link EditOverlay#apply} replays; excludes any {@linkplain #addSnapshot splice baseline}. */
+    int pendingCount() { return pendingCount; }
+
+    /** The {@code i}-th folded step, {@code 0 <= i < pendingCount()}, in walk order (0 = nearest the node). */
+    StepEdits pendingStep(int i) { return pendingSteps[i]; }
 
     /** Number of edited cells — the bound for {@link #editAt} iteration. */
     public int editCount() { ensureIndexed(); return size; }
@@ -261,12 +284,12 @@ public final class PathEdits {
         pendingCells += cells;
         if (!LAZY_INDEX) { foldStep(se); return; }
         indexed = false;
-        for (int i = 0; i < np; i++) { long c = se.placeAt(i); growPlaceBox(c); growBox(c); }
-        for (int i = 0; i < nb; i++) growBox(se.breakAt(i));
-        for (int i = 0; i < nd; i++) growBox(se.doorSetAt(i));
+        for (int i = 0; i < np; i++) growPlaceBox(se.placeAt(i));
+        for (int i = 0; i < nb; i++) growNonPlaceBox(se.breakAt(i));
+        for (int i = 0; i < nd; i++) growNonPlaceBox(se.doorSetAt(i));
     }
 
-    /** The eager fold of one step (first-seen-wins; markIfAbsent grows the all-edits box itself). */
+    /** The eager fold of one step (first-seen-wins; markIfAbsent grows the non-place box on a claim). */
     private void foldStep(StepEdits se) {
         for (int i = 0, n = se.placeCount(); i < n; i++) {
             growPlaceBox(se.placeAt(i));
@@ -298,33 +321,36 @@ public final class PathEdits {
             return;
         }
         indexed = false;
-        for (int i = 0; i < np; i++) { long c = s.placeAt(i); growPlaceBox(c); growBox(c); }
-        for (int i = 0; i < nb; i++) growBox(s.breakAt(i));
-        for (int i = 0; i < nd; i++) growBox(s.doorSetAt(i));
+        for (int i = 0; i < np; i++) growPlaceBox(s.placeAt(i));
+        for (int i = 0; i < nb; i++) growNonPlaceBox(s.breakAt(i));
+        for (int i = 0; i < nd; i++) growNonPlaceBox(s.doorSetAt(i));
     }
 
     /**
      * The planned edit kind at cell {@code (x,y,z)}, or {@link #NONE} — the read-once form the movement
-     * layer uses. Rejects cells outside the edits' {@linkplain #minX bounding box} with six int compares
-     * before paying the hash + probe of {@link #kindAt(long)}; since a search's edits cluster tightly while
-     * a node's reads fan out around it, most reads reject here. Equivalent to {@code kindAt(BlockPos.asLong(
-     * x,y,z))} for in-box cells, and to {@link #NONE} (the same answer) for out-of-box ones.
+     * layer uses. Rejects cells outside the edits' {@linkplain #editMinX bounding box} with six int compares
+     * (against the derived union box) before paying the hash + probe of {@link #kindAt(long)}; since a
+     * search's edits cluster tightly while a node's reads fan out around it, most reads reject here.
+     * Equivalent to {@code kindAt(BlockPos.asLong(x,y,z))} for in-box cells, and to {@link #NONE} (the same
+     * answer) for out-of-box ones.
      */
     public int kindAt(int x, int y, int z) {
         if (pendingCells == 0) return NONE;
-        if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) return NONE;
+        if (!boxContains(x, y, z)) return NONE;
         return kindAt(BlockPos.asLong(x, y, z));
     }
 
     /**
-     * Whether cell {@code (x,y,z)} lies inside the edits' {@linkplain #minX bounding box} — the exact
+     * Whether cell {@code (x,y,z)} lies inside the edits' {@linkplain #editMinX bounding box} — the exact
      * six-compare test {@link #kindAt(int, int, int)} performs before paying its hash + probe, exposed so
      * {@link ReadCensus} can decompose a read's edit-layer cost into "empty / bbox-rejected / probed"
      * without re-running the probe (which would change what it measures). Undefined-but-harmless when the
      * diff is empty: the box is inverted, so every cell reports outside.
      */
     public boolean boxContains(int x, int y, int z) {
-        return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+        return x >= Math.min(pMinX, nMinX) && x <= Math.max(pMaxX, nMaxX)
+                && y >= Math.min(pMinY, nMinY) && y <= Math.max(pMaxY, nMaxY)
+                && z >= Math.min(pMinZ, nMinZ) && z <= Math.max(pMaxZ, nMaxZ);
     }
 
     /** The planned edit kind at a packed-{@code BlockPos.asLong} cell, or {@link #NONE}. */
@@ -349,13 +375,10 @@ public final class PathEdits {
                 keys[slot] = pos;
                 kinds[slot] = kind;
                 editList[size] = pos;         // dense iteration list — first claim only, so no duplicates
-                int cx = BlockPos.getX(pos), cy = BlockPos.getY(pos), cz = BlockPos.getZ(pos);
-                if (cx < minX) minX = cx;
-                if (cx > maxX) maxX = cx;
-                if (cy < minY) minY = cy;
-                if (cy > maxY) maxY = cy;
-                if (cz < minZ) minZ = cz;
-                if (cz > maxZ) maxZ = cz;
+                // Box upkeep for the EAGER arm (the place box is grown by the caller for every place; a
+                // claimed non-place cell grows the non-place box here). On the lazy arm ensureIndexed
+                // replays cells add()/addSnapshot() already boxed, so this is idempotent there.
+                if (kind != PLACED) growNonPlaceBox(pos);
                 if (++size >= growAt) grow();
                 return;
             }
