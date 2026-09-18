@@ -242,6 +242,22 @@ zero extra builder cost — it is derived from the same `colA` counter) or keep 
 
 ### 4.1 Builder — `JUMP_CLEAR` as a 4-deep delay line in the existing ascending sweep
 
+> **Amended 2026-09-18 (build-cost fix, `perf(depth): per-navtype class table`).** As shipped, the bit is
+> NOT a delay line in the ascending sweep any more: the delay line cost a second read-modify-write into row
+> `y−4` on every open-air cell (the commonest cell of a surface/ocean column) plus the seam branch, which
+> was part of the +36–49% column-build regression the bits layout measured. The bit is now written by the
+> **descending** runUp sweep (`NavSectionBuilder.sweepRunUpAndJumpClear`), which sees the cells above first:
+> a per-column carry `colU[c]` = consecutive uninterrupted cells strictly above (saturating at 4), and
+> `JUMP_CLEAR = (colU == 4)` OR-ed into the runUp store that sweep already makes — zero extra depth
+> writes. The carry resets to 0 above the top built section and at a column hole, so the boundary rules
+> below hold unchanged; the ascending sweep stores bit 1 = 0 on every cell it reaches, and an unreached
+> cell holds the `0xFF` UNKNOWN fill (`0xF | JUMP_CLEAR == 0xF`), so OR is authoritative. Every per-cell
+> predicate in both sweeps is now one bit of a per-navtype class table (`NavSectionBuilder.depthClasses`,
+> sized by `TraversalGrid.NAVTYPE_CAPACITY`, refilled when `NavBlock.navtypeCount()` grows); the descriptor
+> is decoded only inside the scatter branch. Output bytes are unchanged (`DepthNibbleTest` oracle,
+> `ScatterIdentityTest` mirror — which keeps the delay-line formulation as an independent derivation).
+> The text below is the original design as ratified.
+
 The ascending sweep already decodes every cell's descriptor `d` for the standability carry (`:487–490`).
 Add a per-column saturating counter `colU[c]` (a third `ThreadLocal<int[256]>` beside `DEPTH_COL_A/B`):
 

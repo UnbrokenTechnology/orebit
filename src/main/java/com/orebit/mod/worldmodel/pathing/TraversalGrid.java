@@ -118,9 +118,11 @@ public class TraversalGrid {
     //      MovementContext.cellTransitCost of exactly 0f (the damage term needs isDamaging, the slow terms
     //      need transitSlow != NONE — both excluded unconditionally, which is what keeps the bit
     //      caps-independent: an immune bot over a fire column simply takes the fallback walk). Written by
-    //      the column sweep's 4-deep delay line (the top four rows of a built column, and the four rows
-    //      under a column hole, stay 0 — the bit needs four BUILT rows above) and maintained by
-    //      NavSectionBuilder.patchJumpClear's 7-row window. A CLEAR bit proves nothing: every consumer is a
+    //      the column build's DESCENDING sweep (NavSectionBuilder.sweepRunUpAndJumpClear: a per-column
+    //      carry of consecutive uninterrupted cells strictly above, folded into the runUp store — the top
+    //      four rows of a built column, and the four rows under a column hole, stay 0: the bit needs four
+    //      BUILT rows above) and maintained by NavSectionBuilder.patchJumpClear's 7-row window. A CLEAR
+    //      bit proves nothing: every consumer is a
     //      fast-path ACCEPT with today's per-cell walk as the fallback, so emission is byte-identical.
     //      Under 0xFF (UNKNOWN) the bit reads SET — the pair test comes first, always. ----
 

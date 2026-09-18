@@ -431,6 +431,11 @@ class ScatterIdentityTest {
      * {@link TraversalGrid#DEEP_4_ROWS} (gate 3 dropped the fourteen-row arm). The SHELL gather runs AFTER
      * this sweep and only ever ORs bit 3, so it cannot clobber a delay-line bit 1 (and the delay line ORs
      * bit 1 into a byte whose bits 0/2 were already stored, never rewriting them).
+     *
+     * <p>Deliberately NOT updated when the builder moved JUMP_CLEAR out of the ascending delay line and into
+     * its descending sweep (the per-navtype class-table arc): this copy keeps the original delay-line
+     * formulation and the raw descriptor predicates, so it is an INDEPENDENT derivation of the same bytes
+     * — the point of an identity oracle.
      */
     private static void legacyDepthBits(NavSection[] sections) {
         int[] colA = new int[256]; // the scan-transparent run entering the cell (0 at the lowest built row)
