@@ -154,6 +154,20 @@ public final class DiagonalParkour implements Movement {
      */
     public static final double GATE_SETBACK = BotSteering.BODY_RADIUS + GATE_MARGIN;
 
+    /**
+     * A/B switch for the {@link com.orebit.mod.worldmodel.pathing.TraversalGrid#JUMP_CLEAR JUMP_CLEAR}
+     * fast-path ACCEPT on this move's arc (gate 2 of
+     * the water-surface-flood arc, DESIGN-jump-clear-bit.md §2/§5): {@link #verifyArc}'s per-gap-cell
+     * prism and every swept corner column ({@link #cornerColumnCost}, reached from both
+     * {@link #cornerPairCost} call sites). A set bit (UNKNOWN-tested, edits-disjoint over
+     * {@code y+1..y+4} — {@link MovementContext#jumpClearProves}) proves the column's four prism cells
+     * {@code arcPassable} with {@code cellTransitCost == 0f}, so the column is accepted at {@code +0f} —
+     * bit-identical to the reads it replaces (proof at each site). Clear ⇒ today's walk. Inert under
+     * the nibble layout. The takeoff {@code y+3} rides {@link Ascend#JUMP_CLEAR_TAKEOFF}. Pinned ON vs
+     * OFF byte-identical by {@code DepthIdentityTest}; benched {@code -Pjumpclear=dparkour}.
+     */
+    public static boolean JUMP_CLEAR_ARC = true;
+
     private static final int[][] DIAGONALS = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
     @Override
@@ -173,8 +187,11 @@ public final class DiagonalParkour implements Movement {
         // CLIMBING state (no horizontal launch), not a ground jump (cardinal Parkour's exact gate).
 
         // Takeoff head-clearance (source y+3) — direction-independent, proven once (cardinal Parkour's
-        // exact check; no break folding).
-        if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)) {
+        // exact check; no break folding). Second proof (Ascend.JUMP_CLEAR_TAKEOFF): the node's own
+        // JUMP_CLEAR bit certifies y+1..y+4 built and uninterrupted ⇒ y+3 built and passable, the read's
+        // accept outcome — only ever skips a read that would have passed.
+        if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)
+                && !(Ascend.JUMP_CLEAR_TAKEOFF && ctx.nodeJumpClearProves(x, y, z))) {
             int p3 = ctx.packedAt(x, y + 3, z);
             if (p3 == MovementContext.UNBUILT
                     || !ctx.passable(ctx.descriptorOf(x, y + 3, z, p3))) {
@@ -341,6 +358,19 @@ public final class DiagonalParkour implements Movement {
             // arcPassable (owner ruling 2026-07-31): no vine/ladder anywhere the arc flies through.
             // y+4 is the apex head row (owner ruling 2026-08-17): the head-top reaches takeoff-feet
             // +3.0522 at the apex — a ceiling there bonks the head and zeroes the arc's velocity.
+            // JUMP_CLEAR fast-path ACCEPT (JUMP_CLEAR_ARC): the bit at the gap cell certifies the prism
+            // built, arcPassable and free with no edit in the column, so the four reads below would all
+            // pass and their priced terms would be 0f each. The historical sum is
+            // `transit += corner + t1 + t2 + t3 + t4` = transit + ((((corner+t1)+t2)+t3)+t4); with every
+            // t = 0f that is transit + corner exactly (corner is a sum of non-negative terms from +0f,
+            // never -0f, so corner + 0f == corner bit for bit). The corner pair keeps its own reads.
+            if (JUMP_CLEAR_ARC && ctx.jumpClearProves(kx, y, kz)) {
+                float corner = cornerPairCost(ctx, x + dx * k, z + dz * (k - 1),
+                        x + dx * (k - 1), z + dz * k, y);
+                if (corner < 0f) return Float.NaN;
+                transit += corner;
+                continue;
+            }
             int p1 = ctx.packedAt(kx, y + 1, kz);
             if (p1 == MovementContext.UNBUILT) return Float.NaN;
             long d1 = ctx.descriptorOf(kx, y + 1, kz, p1);
@@ -392,6 +422,10 @@ public final class DiagonalParkour implements Movement {
         // Node level: open/fluid, or solid no taller than a full block (arced over like flat ground). A
         // fence/wall (topY ≈ 24) pokes into the feet path and rejects. Geometry-only — unpriced.
         if (!ctx.overJumpable(d)) return -1f;
+        // JUMP_CLEAR fast-path ACCEPT (JUMP_CLEAR_ARC): the bit at this corner's node-level cell certifies
+        // its y+1..y+4 built, arcPassable and free — the loop below would pass every cell and return
+        // t = (((0f+0f)+0f)+0f)+0f = +0f, which is what is returned here.
+        if (JUMP_CLEAR_ARC && ctx.jumpClearProves(x, y, z)) return 0f;
         float t = 0f;
         for (int k = 1; k <= 4; k++) { // y+4 = the apex head row (owner ruling 2026-08-17)
             int pk = ctx.packedAt(x, y + k, z);

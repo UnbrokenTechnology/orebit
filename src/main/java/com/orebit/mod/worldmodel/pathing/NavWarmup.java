@@ -281,6 +281,9 @@ public final class NavWarmup {
         // Depth sweep per column, matching the live ChunkNavBuilder pass 3 (see the class doc). The slot-2
         // air section is shared by all three columns: every column's run/gap has saturated by y=32, so the
         // three sweeps write identical bytes into it; each column's divergent slot 1 is its own instance.
+        // (Under the BITS layout the JUMP_CLEAR bit is a fact about the four cells ABOVE and is written
+        // into the shared instance from every slot's section above — slot-invariant here because every
+        // slot has plain air above it, the same reason runUp is; the fixture-sharing rule is unchanged.)
         NavSectionBuilder.computeDepth(flatColumn);
         NavSectionBuilder.computeDepth(wallColumn);
         NavSectionBuilder.computeDepth(pondColumn);

@@ -552,6 +552,15 @@ public final class MovementContext {
     private long nodeFloorDesc, nodeFeetDesc, nodeHeadDesc;
     private int nodeFloorFlags;
     /**
+     * The node's own LIVE depth byte ({@link #depthByteAt} of the floor cell), resolved LAZILY — the
+     * {@code -1} sentinel means "not read this pop"; {@link #resolveNode} resets it (one int store per
+     * pop, the whole flat-path cost) and the first {@link #nodeJumpClearProves} of the pop reads it, so
+     * a pop that never asks (the canonical flat pop: every takeoff's {@code y+3} is flag-proven on 13/16
+     * of rows) pays no depth resolve at all. Shared by the takeoff-clearance sites of Ascend / Parkour /
+     * DiagonalParkour / DiagonalAscend and by Parkour's rising takeoff {@code y+4}.
+     */
+    private int nodeDepthByte = -1;
+    /**
      * The RING of the read prism (DESIGN-move-finders.md §4.1) — the twelve neighbour cells every ground
      * movement reads at a node-relative offset: the four cardinal FLOOR cells {@code (x±1,y,z)} /
      * {@code (x,y,z±1)}, the four cardinal FEET cells one up, and the four DIAGONAL floor cells
@@ -703,6 +712,7 @@ public final class MovementContext {
      * order); the reads are pure, so the order is free to choose.
      */
     public MovementContext resolveNode(int x, int y, int z) {
+        nodeDepthByte = -1; // the lazily-read node depth byte (see the field) — one store per pop
         if (!ReadCensus.ENABLED) {
             short[] a = grid.prismRowAt(x, y, z);
             if (a != null) {
@@ -1522,6 +1532,53 @@ public final class MovementContext {
      *  ({@link #descriptorAt}, edit-aware — one extra read; diagnostics and tests). */
     public boolean sourceInterior(int x, int y, int z) {
         return sourceInterior(descriptorAt(x, y, z), x, y, z);
+    }
+
+    /**
+     * BITS layout, gate 2 (DESIGN-jump-clear-bit.md §1.2/§5): whether the LIVE
+     * {@link TraversalGrid#JUMP_CLEAR} bit at cell {@code (x,y,z)} PROVES that the four cells
+     * {@code (x, y+1..y+4, z)} are all built, {@link #arcPassable} and carry a {@link #cellTransitCost} of
+     * exactly {@code 0f} under this search's caps — so a jump-arc consumer may ACCEPT that prism (adding
+     * {@code +0f} to its transit sum) without reading it. Four conditions, in order:
+     * <ol>
+     *   <li>{@link TraversalGrid#DEPTH_LAYOUT_BITS} — under the nibble layout bit 1 is part of the floorGap
+     *       COUNT and proves nothing; every consumer is inert there (one static load).</li>
+     *   <li>not {@link TraversalGrid#depthUnknown UNKNOWN} — the 0xFF fill (unbuilt / unswept) reads the
+     *       bit SET, so the pair test must come first.</li>
+     *   <li>the bit is set — the builder's {@code NavSectionBuilder.uninterrupted} over all four cells.</li>
+     *   <li>{@link #editsDisjointFromColumn} over exactly {@code y+1..y+4}: the byte is committed state
+     *       and never sees this path's edits. A PLACED cell in the column would wrong-admit (the live
+     *       cell is air, the path's fold makes it solid); a BROKEN / SET cell is fail-safe on its own (the
+     *       live cell was not uninterrupted, so the bit is clear), but the ALL-edits box is one gate for
+     *       both and is over-conservative only.</li>
+     * </ol>
+     * A {@code false} answer proves nothing: the caller runs its per-cell walk unchanged, so emission is
+     * byte-identical either way (the HEADROOM contract). One depth resolve ({@link #depthByteAt}) plus
+     * the bbox compares.
+     */
+    public boolean jumpClearProves(int x, int y, int z) {
+        if (!TraversalGrid.DEPTH_LAYOUT_BITS) return false;
+        int b = depthByteAt(x, y, z);
+        return !TraversalGrid.depthUnknown(b) && TraversalGrid.jumpClear(b)
+                && editsDisjointFromColumn(x, y + 1, y + TraversalGrid.JUMP_CLEAR_ROWS, z);
+    }
+
+    /**
+     * {@link #jumpClearProves} for the NODE's own floor cell — {@code (x,y,z)} MUST be the node handed to
+     * {@link #resolveNode} for this pop (every {@code candidates} caller passes exactly that). The depth
+     * byte is read at most once per pop and cached in {@link #nodeDepthByte}, so the four takeoff sites
+     * that share it (Ascend's {@code srcClear}, the three jump takeoffs' {@code y+3}, Parkour's rising
+     * takeoff {@code y+4}) cost one resolve between them, and a pop that never asks costs nothing.
+     */
+    public boolean nodeJumpClearProves(int x, int y, int z) {
+        if (!TraversalGrid.DEPTH_LAYOUT_BITS) return false;
+        int b = nodeDepthByte;
+        if (b < 0) {
+            b = depthByteAt(x, y, z);
+            nodeDepthByte = b;
+        }
+        return !TraversalGrid.depthUnknown(b) && TraversalGrid.jumpClear(b)
+                && editsDisjointFromColumn(x, y + 1, y + TraversalGrid.JUMP_CLEAR_ROWS, z);
     }
 
     /** Walkable clearance above the floor encoded in {@code flags} (none/crawl/walk/jump). */

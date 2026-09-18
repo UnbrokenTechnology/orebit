@@ -79,6 +79,25 @@ public final class Ascend implements Movement {
      */
     static final int SAME_LEVEL_MAX_START_TOP = 16 - (MovementContext.STEP_ASSIST_MAX_RISE + 1);
 
+    /**
+     * A/B switch for the {@link com.orebit.mod.worldmodel.pathing.TraversalGrid#JUMP_CLEAR JUMP_CLEAR}
+     * fast path on the TAKEOFF-CLEARANCE site family
+     * (gate 2 of the water-surface-flood arc, DESIGN-jump-clear-bit.md §2 "Ascend takeoff y+3" and the
+     * three jump takeoffs' row): the {@code y+3} jump-headroom cell of a takeoff column, which the source
+     * HEADROOM_JUMP bit refuses positionally on 3/16 of rows ({@code y&15 ∈ {13,14,15}} —
+     * {@link MovementContext#headroomProves}). The node's own depth byte — read lazily, once per pop
+     * ({@link MovementContext#nodeJumpClearProves}) — has no positional clause: set ⇒ {@code y+1..y+4}
+     * built and uninterrupted ⇒ {@code y+3} passable, which is exactly the outcome that makes
+     * {@code requireAir} return without folding (here) or the direct read accept (Parkour /
+     * DiagonalParkour / DiagonalAscend, and Parkour's rising takeoff {@code y+4}). The bit only ever
+     * short-circuits the PROVEN-CLEAR outcome: a clear bit leaves {@code requireAir}'s break fold and the
+     * reads exactly as they were, so emission and cost are byte-identical. Covers {@code srcClear}, the
+     * same-level arm's {@code src} AND its DEST column ({@link MovementContext#jumpClearProves} at the
+     * dest floor), and the three other movements' takeoff sites. Inert under the nibble layout. Pinned ON
+     * vs OFF byte-identical by {@code DepthIdentityTest}; benched {@code -Pjumpclear=ascend}.
+     */
+    public static boolean JUMP_CLEAR_TAKEOFF = true;
+
     private static final int[][] CARDINALS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     @Override
@@ -119,8 +138,11 @@ public final class Ascend implements Movement {
         int uy = y + 1;
 
         // Source facts are the same for all four directions — read once. The bot stands on (x,y,z) so its
-        // feet/head are clear; HEADROOM == JUMP iff the takeoff head-clearance (y+3) is also clear.
-        boolean srcClear = ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP);
+        // feet/head are clear; HEADROOM == JUMP iff the takeoff head-clearance (y+3) is also clear. The
+        // second proof (JUMP_CLEAR_TAKEOFF) is the node's own JUMP_CLEAR bit: y+1..y+4 built and
+        // uninterrupted ⇒ y+3 passable ⇒ requireAir(x,y+3,z) would return free — so srcClear may skip it.
+        boolean srcClear = ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)
+                || (JUMP_CLEAR_TAKEOFF && ctx.nodeJumpClearProves(x, y, z));
         // The START surface height (sixteenths) — a partial start (slab, top 8) eats into the jump
         // budget: every rise below is measured from THIS surface (MovementContext.rise). Read the start
         // descriptor ONCE and derive both the scalar surface (== floorSurface: a non-standable float node's
@@ -294,8 +316,11 @@ public final class Ascend implements Movement {
         }
         if (!srcClear) e.requireAir(x, y + 3, z);
         // Jump headroom over the DEST column too — whole-cell conservative (§4 v1): the y+3 cell above
-        // the dest floor, proven by its resident JUMP bit, else required air (the takeoff pattern).
-        if (!ctx.headroomProves(lvlFlags, nx, y, nz, MovementContext.HEADROOM_JUMP)) {
+        // the dest floor, proven by its resident JUMP bit, else by the dest floor's JUMP_CLEAR bit
+        // (JUMP_CLEAR_TAKEOFF: y+1..y+4 uninterrupted ⇒ y+3 passable ⇒ requireAir would return free),
+        // else required air (the takeoff pattern).
+        if (!ctx.headroomProves(lvlFlags, nx, y, nz, MovementContext.HEADROOM_JUMP)
+                && !(JUMP_CLEAR_TAKEOFF && ctx.jumpClearProves(nx, y, nz))) {
             e.requireAir(nx, y + 3, nz);
         }
         ctx.requireBodyClearToward(e, nx, y, nz, lvlFlags, d[0], d[1], lvlTop);

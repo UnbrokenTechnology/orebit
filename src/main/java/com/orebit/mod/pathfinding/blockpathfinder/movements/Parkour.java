@@ -592,6 +592,21 @@ public final class Parkour implements Movement {
      */
     public static boolean NIBBLE_DOWNSCAN = true;
 
+    /**
+     * A/B switch for the {@link TraversalGrid#JUMP_CLEAR} fast-path ACCEPT on this move's arc prisms
+     * (gate 2 of the water-surface-flood arc, DESIGN-jump-clear-bit.md §2/§5): {@link #verifyPrisms}'
+     * per-gap-column prism, {@link #emitRising}'s landing body + landing {@code y+4}, and
+     * {@link #emitOffset}'s cover columns. A set bit (UNKNOWN-tested, edits-disjoint over {@code y+1..y+4}
+     * — {@link MovementContext#jumpClearProves}) proves every cell of that column's prism
+     * {@code arcPassable} with {@code cellTransitCost == 0f}, so the column is accepted and contributes
+     * exactly {@code +0f} to the transit sum — bit-identical to the four reads it replaces (the proof is
+     * at each site). A clear bit runs today's walk unchanged. Inert under the nibble layout (the helper
+     * tests {@code DEPTH_LAYOUT_BITS} first). The takeoff {@code y+3} site rides
+     * {@link Ascend#JUMP_CLEAR_TAKEOFF} instead (the shared node-resident bit). Pinned byte-identical
+     * ON vs OFF on every benchmark fixture by {@code DepthIdentityTest}; benched {@code -Pjumpclear=parkour}.
+     */
+    public static boolean JUMP_CLEAR_PRISMS = true;
+
     private static final int[][] CARDINALS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     @Override
@@ -615,7 +630,11 @@ public final class Parkour implements Movement {
         // Takeoff head-clearance (source y+3) — direction-independent, proven once. The bot stands here so
         // its feet/head are clear; HEADROOM == JUMP iff y+3 is also clear. No break folding (you cannot
         // mine mid-jump): an unproven bit falls back to reading the real cell, and a blocked cell rejects.
-        if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)) {
+        // Second proof (Ascend.JUMP_CLEAR_TAKEOFF): the node's own JUMP_CLEAR bit certifies y+1..y+4 built
+        // and uninterrupted ⇒ (x,y+3,z) built and passable — exactly the read's accept outcome, with no
+        // positional clause (the depth sweep is seam-exact). Only ever skips a read that would have passed.
+        if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)
+                && !(Ascend.JUMP_CLEAR_TAKEOFF && ctx.nodeJumpClearProves(x, y, z))) {
             int p3 = ctx.packedAt(x, y + 3, z);
             if (p3 == MovementContext.UNBUILT
                     || !ctx.passable(ctx.descriptorOf(x, y + 3, z, p3))) {
@@ -1006,6 +1025,16 @@ public final class Parkour implements Movement {
         while (verified < n) {
             int kx = x + dx * (verified + 1);
             int kz = z + dz * (verified + 1);
+            // JUMP_CLEAR fast-path ACCEPT (JUMP_CLEAR_PRISMS): the bit at this column's node-level cell
+            // certifies (kx, y+1..y+4, kz) all built, arcPassable and cellTransitCost == 0f under every
+            // caps, with no path edit in the column — so the four reads below would all pass and add
+            // cTC(d1)+cTC(d2)+cTC(d3)+cTC(d4) = ((0f+0f)+0f)+0f = +0f. `transit` starts at +0f and only
+            // ever accumulates non-negative terms, so it is never -0f and transit + 0f == transit bit
+            // for bit: advancing the cursor without touching the sum is exact.
+            if (JUMP_CLEAR_PRISMS && ctx.jumpClearProves(kx, y, kz)) {
+                verified++;
+                continue;
+            }
             // Prism cells use arcPassable (owner ruling 2026-07-31): a vine/ladder in the flight path
             // arrests the arc mid-air (vanilla's ±0.15 climbable clamp) — reject, don't fly through.
             int p1 = ctx.packedAt(kx, y + 1, kz);
@@ -1069,29 +1098,48 @@ public final class Parkour implements Movement {
         }
         int cx = x + dx * c;
         int cz = z + dz * c;
-        // Landing body: feet y+2, head y+3 (arcPassable — no vine anywhere the arc's body passes).
-        int p2 = ctx.packedAt(cx, y + 2, cz);
-        if (p2 == MovementContext.UNBUILT) return false;
-        long d2 = ctx.descriptorOf(cx, y + 2, cz, p2);
-        if (!ctx.arcPassable(d2)) return false;
-        int p3 = ctx.packedAt(cx, y + 3, cz);
-        if (p3 == MovementContext.UNBUILT) return false;
-        long d3 = ctx.descriptorOf(cx, y + 3, cz, p3);
-        if (!ctx.arcPassable(d3)) return false;
-        // The raised arc's remaining y+4 cells: the gap columns' y+4 row is already proven + priced by
-        // verifyPrisms (the shared apex head row, 2026-08-17); only the takeoff (k=0) and landing (k=c)
-        // columns are owed here — clearance-only, unpriced (the Ascend source-cell precedent).
-        int p4t = ctx.packedAt(x, y + 4, z);
-        if (p4t == MovementContext.UNBUILT) return false;
-        if (!ctx.arcPassable(ctx.descriptorOf(x, y + 4, z, p4t))) return false;
-        int p4l = ctx.packedAt(cx, y + 4, cz);
-        if (p4l == MovementContext.UNBUILT) return false;
-        if (!ctx.arcPassable(ctx.descriptorOf(cx, y + 4, cz, p4l))) return false;
+        // Landing body: feet y+2, head y+3 (arcPassable — no vine anywhere the arc's body passes), and
+        // the landing column's y+4 (clearance-only). JUMP_CLEAR fast path (JUMP_CLEAR_PRISMS): the bit at
+        // the LANDING FLOOR (cx, y+1, cz) certifies (cx, y+2..y+5, cz) built, arcPassable and free —
+        // over-strict at y+5 on the set side only (a blocked y+5 just sends this down the reads). When it
+        // proves, the three reads would all pass and the two priced terms are cTC(d2) = cTC(d3) = 0f.
+        float t2, t3;
+        if (JUMP_CLEAR_PRISMS && ctx.jumpClearProves(cx, y + 1, cz)) {
+            t2 = 0f;
+            t3 = 0f;
+        } else {
+            int p2 = ctx.packedAt(cx, y + 2, cz);
+            if (p2 == MovementContext.UNBUILT) return false;
+            long d2 = ctx.descriptorOf(cx, y + 2, cz, p2);
+            if (!ctx.arcPassable(d2)) return false;
+            int p3 = ctx.packedAt(cx, y + 3, cz);
+            if (p3 == MovementContext.UNBUILT) return false;
+            long d3 = ctx.descriptorOf(cx, y + 3, cz, p3);
+            if (!ctx.arcPassable(d3)) return false;
+            int p4l = ctx.packedAt(cx, y + 4, cz);
+            if (p4l == MovementContext.UNBUILT) return false;
+            if (!ctx.arcPassable(ctx.descriptorOf(cx, y + 4, cz, p4l))) return false;
+            t2 = ctx.cellTransitCost(d2);
+            t3 = ctx.cellTransitCost(d3);
+        }
+        // The raised arc's remaining y+4 cell: the gap columns' y+4 row is already proven + priced by
+        // verifyPrisms (the shared apex head row, 2026-08-17) and the landing column's was just done;
+        // only the takeoff (k=0) column is owed here — clearance-only, unpriced (the Ascend source-cell
+        // precedent). The node's own JUMP_CLEAR bit (Ascend.JUMP_CLEAR_TAKEOFF, the shared node resident)
+        // covers (x, y+1..y+4, z) ⊇ this cell: set ⇒ built and arcPassable, the read's accept outcome.
+        if (!(Ascend.JUMP_CLEAR_TAKEOFF && ctx.nodeJumpClearProves(x, y, z))) {
+            int p4t = ctx.packedAt(x, y + 4, z);
+            if (p4t == MovementContext.UNBUILT) return false;
+            if (!ctx.arcPassable(ctx.descriptorOf(x, y + 4, z, p4t))) return false;
+        }
         // Cost: the flat arc credited RISE_EARLY_TICKS (the +1 floor intercepts the arc early), plus the
         // gap transit already accumulated (y+1..y+4 per column), and the landing body priced off the
         // descriptors in hand (equivalent to the flags-gated bodyTransitCost, with zero extra reads).
+        // The association is the historical one (…+ transit) + t2) + t3) + hazard; on the fast path
+        // t2 = t3 = 0f and the partial sum before them is > 0 (RUNUP_COST alone is), so X + 0f == X
+        // bit for bit — the cost is identical to the priced walk.
         float cost = RUNUP_COST + (AIR_COST[g] - RISE_EARLY_TICKS) + COMMIT_PENALTY
-                + transit + ctx.cellTransitCost(d2) + ctx.cellTransitCost(d3)
+                + transit + t2 + t3
                 + ctx.floorHazardCost(landDesc); // ISSUE-3: landing ON a damaging floor is priced too
         out.accept(cx, y + 1, cz, cost);
         return true;
@@ -1198,6 +1246,11 @@ public final class Parkour implements Movement {
             // Floor cell arc-safe: open/fluid, or solid no taller than a full block (arced over like flat
             // ground — the shared corner rule; a fence's topY ≈ 24 clips the feet path).
             if (!ctx.overJumpable(df)) return;
+            // JUMP_CLEAR fast-path ACCEPT (JUMP_CLEAR_PRISMS): the bit at this cover column's floor-level
+            // cell certifies its y+1..y+4 prism built, arcPassable and free — the four reads below would
+            // pass and each `transit += cTC(dk)` would add +0f (transit is never -0f: it starts at +0f and
+            // only grows by non-negative terms), so skipping the k loop leaves `transit` bit-identical.
+            if (JUMP_CLEAR_PRISMS && ctx.jumpClearProves(kx, y, kz)) continue;
             for (int k = 1; k <= 4; k++) { // y+4 = the apex head row (owner ruling 2026-08-17)
                 int pk = ctx.packedAt(kx, y + k, kz);
                 if (pk == MovementContext.UNBUILT) return;

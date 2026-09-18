@@ -46,6 +46,9 @@ public final class NavSectionBuilder {
     // cell below / navtype of the cell above). Same per-thread pattern as the scratches above.
     private static final ThreadLocal<int[]> DEPTH_COL_A = ThreadLocal.withInitial(() -> new int[256]);
     private static final ThreadLocal<int[]> DEPTH_COL_B = ThreadLocal.withInitial(() -> new int[256]);
+    // The BITS-layout JUMP_CLEAR delay line (gate 2): per column, the number of consecutive
+    // uninterrupted cells ending at the cell being swept, saturating at JUMP_CLEAR_ROWS (4).
+    private static final ThreadLocal<int[]> DEPTH_COL_U = ThreadLocal.withInitial(() -> new int[256]);
     // (A third per-column carry, DEPTH_COL_FLUID, used to live here: it held "the cell below was fluid",
     // the second half of the old FLOWING test. The fluid term (now HAS_FLUID_NEIGHBOR) is ANY-FLUID and
     // UNCONDITIONAL — no cell-below read — so the carry is gone; see NavFlags' HAS_FLUID_NEIGHBOR section.)
@@ -452,11 +455,36 @@ public final class NavSectionBuilder {
                 && NavBlock.fluid(d) == 0;
     }
 
+    /**
+     * <b>UNINTERRUPTED (gate 2, DESIGN-jump-clear-bit.md §1.2) — the ONE predicate {@link
+     * TraversalGrid#JUMP_CLEAR} is defined on</b>, used by the column sweep's delay line, the patch window
+     * and the tests, so builder, patch and oracle cannot drift: a built cell a jump ARC flies through for
+     * free under every caps configuration. Term by term against the consumers' own predicates (all in
+     * {@code MovementContext}): {@code isPassable && fluid == 0 && !isPortal} is exactly {@code passable(long)};
+     * {@code && !isClimbable} makes it {@code arcPassable(long)} (the vine/ladder mid-air arrest); and
+     * {@code transitSlow == TRANSIT_NONE && !isDamaging} zeroes both terms of {@code cellTransitCost(long)}
+     * — the slow term unconditionally, the damage term whether or not the bot {@code takesDamage} (an
+     * immune bot's cost is 0 either way; a mortal bot's is 0 because the cell is not damaging). The damage
+     * exclusion is deliberately NOT caps-gated: that is what makes one stored bit valid for every caps.
+     * Fluid is already excluded by the passable term (water is geometrically passable but never arc-clear).
+     * Five mask tests on an already-decoded descriptor. Pinned against the consumer predicates for every
+     * live navtype by {@code DepthNibbleTest.uninterruptedImpliesArcPassableAndFree}.
+     */
+    public static boolean uninterrupted(long d) {
+        return NavBlock.isPassable(d) && NavBlock.fluid(d) == 0 && !NavBlock.isPortal(d)
+                && !NavBlock.isClimbable(d)
+                && NavBlock.transitSlow(d) == NavBlock.TRANSIT_NONE
+                && !NavBlock.isDamaging(d);
+    }
+
     /** The low-nibble predicate bits for a cell whose cell-below standability is {@code standBelow} and
      *  whose transparent run entering it (cells strictly below, saturated at {@link
-     *  TraversalGrid#DEEP_4_ROWS}) is {@code run}. Bit 1 (JUMP_CLEAR) is written 0 by gate 1; bit 3
-     *  (SHELL, gate 3) is written 0 here and OR-ed in afterwards by the water-cell gather
-     *  ({@link #shellAtBuild} at build, {@link NavFlags#shellGather} at patch). */
+     *  TraversalGrid#DEEP_4_ROWS}) is {@code run}. Bit 1 (JUMP_CLEAR, gate 2) is written 0 HERE — the
+     *  sweep's delay line ORs it in four rows later, once the four cells above the cell have all been swept
+     *  and found uninterrupted ({@link #sweepFloorBits}); bit 3 (SHELL, gate 3) is written 0 here and OR-ed
+     *  in afterwards by the water-cell gather ({@link #shellAtBuild} at build, {@link NavFlags#shellGather}
+     *  at patch). Both later writes are ORs into a byte whose bits 0/2 this store already fixed, so neither
+     *  clobbers the other or these. */
     static int depthBits(boolean standBelow, int run) {
         return (standBelow ? TraversalGrid.STANDABLE_BELOW : 0)
                 | (run >= TraversalGrid.DEEP_4_ROWS ? TraversalGrid.DEEP_4 : 0);
@@ -474,11 +502,16 @@ public final class NavSectionBuilder {
      *       reader's legacy tail scan below minY reads UNBUILT and breaks, reproducing the pre-nibble
      *       behaviour exactly). Under the BITS layout ({@link #sweepFloorBits}) the same sweep carries the
      *       cell-below standability and a saturating {@link #scanTransparent} run counter and writes
-     *       {@code STANDABLE_BELOW / DEEP_4} (bit 1 = 0), plus — at each swimmable-water cell, inside the
-     *       scatter branch that cell already takes — the gate-3 {@code SHELL} gather (bit 3). The counter
-     *       starts at 0 at the lowest built row — NO seed-row claim — so a set DEEP_4 bit always certifies
-     *       four real built cells, which is what makes the consumers' hops provably byte-identical to the
-     *       legacy scan.</li>
+     *       {@code STANDABLE_BELOW / DEEP_4} (bit 1 = 0 at write time), plus — at each swimmable-water
+     *       cell, inside the scatter branch that cell already takes — the gate-3 {@code SHELL} gather
+     *       (bit 3). The counter starts at 0 at the lowest built row — NO seed-row claim — so a set DEEP_4
+     *       bit always certifies four real built cells, which is what makes the consumers' hops provably
+     *       byte-identical to the legacy scan. The same sweep carries the gate-2
+     *       {@link TraversalGrid#JUMP_CLEAR} DELAY LINE: a per-column count of consecutive
+     *       {@link #uninterrupted} cells, which ORs bit 1 into the cell FOUR rows below whenever it reaches
+     *       four (crossing into the section below from rows 0..3) — so a set bit certifies four real built
+     *       rows above, and the top four rows of a built column (and the four under a column hole) stay
+     *       clear.</li>
      *   <li><b>runUp</b> (descending, both layouts) —
      *       {@code run(y) = nav(y+1)==nav(y) ? min(run(y+1)+1, 14) : 0}, seeded 0 at the top of the built
      *       column (unbuilt above = "differs", the same hard wall the extractor's legacy scan reports).</li>
@@ -505,7 +538,7 @@ public final class NavSectionBuilder {
         final int[] colB = DEPTH_COL_B.get();
 
         if (TraversalGrid.DEPTH_LAYOUT_BITS) {
-            sweepFloorBits(sections, colA, colB);
+            sweepFloorBits(sections, colA, colB, DEPTH_COL_U.get());
         } else {
             sweepFloorNibble(sections, colA, colB);
         }
@@ -597,24 +630,57 @@ public final class NavSectionBuilder {
     /**
      * The BITS-layout ascending sweep (ruling R1 / R-DEEP4 / R-SHELL): the same section/row/column walk and
      * the same scatter dispatch as {@link #sweepFloorNibble}, but the per-column carries are colB =
-     * standability of the cell below (1/0) and colA = the {@link #scanTransparent} run entering the cell —
+     * standability of the cell below (1/0), colA = the {@link #scanTransparent} run entering the cell —
      * the number of consecutive transparent cells strictly below it, saturating at
      * {@link TraversalGrid#DEEP_4_ROWS}, reset to 0 by any non-transparent cell, and starting at 0 at the
-     * lowest built row (nothing below the built column is ever counted: no seed claim). Each cell stores
-     * {@code STANDABLE_BELOW = colB}, {@code DEEP_4 = run >= 4}, bit 1 = 0 — one navtype read, one
-     * descriptor decode, two mask tests and one byte store, the same per-cell budget as the nibble sweep.
+     * lowest built row (nothing below the built column is ever counted: no seed claim) — and colU, the
+     * gate-2 delay line below. Each cell stores {@code STANDABLE_BELOW = colB}, {@code DEEP_4 = run >= 4},
+     * bit 1 = 0 (at write time), bit 3 = 0 — one navtype read, one descriptor decode, two mask tests and
+     * one byte store, the same per-cell budget as the nibble sweep.
+     *
+     * <p><b>Three writers, one byte, no clobber.</b> The {@code depthBits} store fixes bits 0/2 of the cell
+     * being swept (and preserves the runUp high nibble). The two later writes into a low nibble are both
+     * ORs: the delay line ORs bit 1 into a cell FOUR ROWS BELOW (already stored this sweep — ascending), and
+     * the SHELL gather ORs bit 3 into the cell just stored in the SAME iteration. Neither rewrites bits 0/2,
+     * neither touches the other's bit, and the descending runUp sweep afterwards preserves the whole low
+     * nibble ({@code setRunUp}); so the three compose in any order. The delay line's target row {@code y-4}
+     * is never the row being SHELL-gathered (that is row {@code y}), and a row-0..3 target in the section
+     * below was stored — with its SHELL gather — when that section was swept.
      *
      * <p><b>SHELL (gate 3) rides the cold branch.</b> The bit is a GATHER at each swimmable-water cell
      * ({@link #shellAtBuild}: any of its six orthogonal neighbours not water), NOT a scatter from every dry
      * cell — a water cell is fluid, so it already takes the {@code SCATTER_MASK} branch, and the ordinary
      * cell keeps paying exactly its one predictable not-taken test (PERF-DESIGN-navgrid-build §C1). The
      * gather ORs into the byte the {@code depthBits} store of the same iteration just wrote with bit 3
-     * clear; nothing rewrites that low nibble afterwards (each cell is written once by this sweep, and the
-     * runUp sweep preserves it). With {@link #SHELL_MAINTAIN} off every water cell is written SHELL instead.
+     * clear; nothing rewrites that low nibble afterwards (each cell's bits 0/2 are written once by this
+     * sweep, and the runUp sweep preserves it). With {@link #SHELL_MAINTAIN} off every water cell is
+     * written SHELL instead.
+     *
+     * <p><b>The {@link TraversalGrid#JUMP_CLEAR} delay line (gate 2, DESIGN-jump-clear-bit.md §4.1).</b>
+     * {@code colU[c]} counts the consecutive {@link #uninterrupted} cells ENDING at the cell just swept,
+     * saturating at {@link TraversalGrid#JUMP_CLEAR_ROWS} (4). When it reaches 4 at row {@code y}, rows
+     * {@code y-3..y} are all built and uninterrupted, which is exactly {@code JUMP_CLEAR} of the cell FOUR
+     * rows below — so bit 1 is OR-ed into row {@code y-4}: this section's own row when {@code y >= 4},
+     * else row {@code y+12} of the section BELOW (the same column array; {@code null} there — the column
+     * bottom or a hole — means the target does not exist and nothing is written). The target has always
+     * been swept already (this sweep is ascending), so its {@link #depthBits} store — which writes bit 1
+     * as 0 — precedes the OR; rows that no delay-line write ever reaches (the top four rows of the built
+     * column, and the four rows under a column hole, where the sweep breaks) therefore stay 0: the bit
+     * needs four BUILT rows above, and those cells have none. {@code colU} starts at 0 at the lowest built
+     * row like the other carries, so a set bit never counts an unbuilt cell. Cost per cell: five mask
+     * tests on the descriptor already decoded, one saturating increment, one compare, one conditional OR.
+     *
+     * <p><b>Shared section instances.</b> A fixture that places ONE {@code NavSection} instance in two
+     * column slots (the JMH flat world, {@code NavWarmup}) gets bit 1 written into that instance from
+     * BOTH slots' sections above — the value is slot-invariant only if the four cells above the instance
+     * are uninterrupted in every slot alike. The existing rule ("instances may be shared only between
+     * byte-identical columns") already demands that, since {@code runUp} (the high nibble) is likewise a
+     * fact about the cells ABOVE; pinned by {@code DepthNibbleTest.sharedInstanceBytesAreSlotInvariant}.
      */
-    private static void sweepFloorBits(NavSection[] sections, int[] colA, int[] colB) {
+    private static void sweepFloorBits(NavSection[] sections, int[] colA, int[] colB, int[] colU) {
         Arrays.fill(colA, 0, 256, 0); // run entering the lowest built row: nothing below is counted
         Arrays.fill(colB, 0, 256, 0); // ...and nothing below it is standable
+        Arrays.fill(colU, 0, 256, 0); // ...and no uninterrupted run has started
         final boolean shellGather = SHELL_MAINTAIN;
         boolean seeded = false;
         for (int i = 0; i < sections.length; i++) {
@@ -631,6 +697,8 @@ public final class NavSectionBuilder {
                     ? sections[i - 1].getTraversalGrid() : null;
             TraversalGrid above = (i + 1 < sections.length && sections[i + 1] != null)
                     ? sections[i + 1].getTraversalGrid() : null;
+            // The delay line's cross-seam target rows (rows 12..15 of the section below, for y = 0..3).
+            final byte[] belowDepth = below == null ? null : below.depthRaw();
             for (int y = 0; y < 16; y++) {
                 for (int c = 0; c < 256; c++) {
                     int idx = (y << 8) | c;
@@ -639,6 +707,16 @@ public final class NavSectionBuilder {
                     long d = NavBlock.descriptor((short) (raw[idx] & TraversalGrid.NAVTYPE_MASK));
                     colA[c] = scanTransparent(d) ? Math.min(run + 1, TraversalGrid.DEEP_4_ROWS) : 0;
                     colB[c] = NavBlock.isStandable(d) ? 1 : 0;
+                    // JUMP_CLEAR delay line: four uninterrupted rows ending here ⇒ bit 1 four rows down.
+                    int u = uninterrupted(d) ? Math.min(colU[c] + 1, TraversalGrid.JUMP_CLEAR_ROWS) : 0;
+                    colU[c] = u;
+                    if (u == TraversalGrid.JUMP_CLEAR_ROWS) {
+                        if (y >= TraversalGrid.JUMP_CLEAR_ROWS) {
+                            depth[idx - (TraversalGrid.JUMP_CLEAR_ROWS << 8)] |= TraversalGrid.JUMP_CLEAR;
+                        } else if (belowDepth != null) {
+                            belowDepth[idx + ((16 - TraversalGrid.JUMP_CLEAR_ROWS) << 8)] |= TraversalGrid.JUMP_CLEAR;
+                        }
+                    }
                     if ((d & NavBlock.SCATTER_MASK) != 0) {
                         scatterDispatch(d, grid, below, above, raw, idx, y, c);
                         // SHELL (gate 3): the water-cell gather, on the branch a fluid cell already took.
@@ -801,6 +879,14 @@ public final class NavSectionBuilder {
      * vertical neighbours — the headless/test convenience when no chunk column exists. Overscan reads
      * resolve to air and no below-seam propagation happens; the live block-update hook
      * ({@link NavGridUpdater}) must pass the column neighbours.
+     *
+     * <p><b>Single-section (never column-swept) grids ONLY.</b> Under the BITS depth layout a change in
+     * rows {@code ly <= 3} can flip the {@link TraversalGrid#JUMP_CLEAR} bit of cells in the section
+     * BELOW, which this form cannot reach ({@code below == null}) — on a column-swept grid that would
+     * leave a stale SET bit there, which is a wrong-admit (where a stale nibble was only a slower answer).
+     * On an unswept grid every depth cell is UNKNOWN and the repairs write nothing, so the hazard cannot
+     * arise; every caller (verified 2026-09-17: {@code NavGridPatchTest}, {@code NetherPortalIndexTest})
+     * runs on {@link #classifyInto} grids that never saw {@link #computeDepth}. Keep it that way.
      */
     public static void patchCell(NavSection section, int lx, int ly, int lz, BlockState newState) {
         patchCell(section, null, null, lx, ly, lz, newState);
@@ -911,8 +997,10 @@ public final class NavSectionBuilder {
         //      DEPTH_SAT guarantees that within the 15-cell cap on a maintained column. The BITS repair is
         //      a bounded EXACT recompute instead — equal predicate bits do not imply equal counts above, so
         //      the stored-value fixpoint is unsound there (see patchFloorBits for the two early-outs it does
-        //      use, each with its proof); it preserves bits 1 and 3, whose owners (gate 2; the SHELL
-        //      re-derive in recomputeWindow above) maintain them separately. On a never-swept
+        //      use, each with its proof); it preserves bits 1 and 3, whose owners maintain them separately:
+        //      the JUMP_CLEAR window (patchJumpClear, run right after it: the cell's uninterruptedness enters
+        //      bit 1 of exactly the four cells BELOW it, ≤1 seam into `below`, read from a 7-row window ≤1
+        //      seam into `above`) and the SHELL re-derive in recomputeWindow above (gate 3). On a never-swept
         //      (single-section) grid every repair writes UNKNOWN or exact values only — never a stale claim.
         //      Measured cost (nibble): worst scenario ~+3% ns/patch (PatchStormBenchmark, ~1.4–2.1 µs/patch).
         patchFloorGap(grid, aboveGrid, belowGrid, lx, ly, lz);
@@ -1077,7 +1165,8 @@ public final class NavSectionBuilder {
     /**
      * Low-nibble recompute after a navtype change at {@code (lx,ly,lz)}: dispatches on the layout — the
      * NIBBLE layout keeps the historical E3 fixpoint walk below byte-for-byte, the BITS layout takes
-     * {@link #patchFloorBits}. Under the nibble layout {@code belowGrid} is unused. Upward floorGap recompute
+     * {@link #patchFloorBits} (bits 0/2/3, the cells above) then {@link #patchJumpClear} (bit 1, the four
+     * cells below). Under the nibble layout {@code belowGrid} is unused. Upward floorGap recompute
      * (E3 invalidation): re-derive the cells above from the §2 recurrence, seeded by the changed cell's OWN
      * (unchanged — it depends only on cells below) stored gap and its NEW standability, stopping at the
      * first fixpoint. {@code aboveGrid} nullable (world-top/unbuilt: nothing stored there to fix).
@@ -1086,6 +1175,7 @@ public final class NavSectionBuilder {
                                       int lx, int ly, int lz) {
         if (TraversalGrid.DEPTH_LAYOUT_BITS) {
             patchFloorBits(grid, aboveGrid, belowGrid, lx, ly, lz);
+            patchJumpClear(grid, aboveGrid, belowGrid, lx, ly, lz);
             return;
         }
         boolean prevStand = standableAt(grid, lx, ly, lz);
@@ -1206,6 +1296,63 @@ public final class NavSectionBuilder {
             if (!scanTransparent(d)) return; // first non-transparent cell: the run above resets to 0 either way
             prevStand = false;               // transparent ⇒ not standable
             run = Math.min(run + 1, TraversalGrid.DEEP_4_ROWS);
+        }
+    }
+
+    /**
+     * BITS-layout {@link TraversalGrid#JUMP_CLEAR} (bit 1) repair after a navtype change at
+     * {@code c = (lx,ly,lz)} — a FIXED 7-row window, no fixpoint (DESIGN-jump-clear-bit.md §4.2).
+     *
+     * <p><b>What can change.</b> {@code JUMP_CLEAR(t)} is a function of the four cells {@code t+1..t+4}
+     * only, so the changed cell {@code c} enters exactly the targets {@code t = c-4 .. c-1}; {@code c}'s own
+     * bit and every cell above {@code c} are untouched (their windows lie above {@code c}), and
+     * {@link #patchFloorBits} preserves bit 1 on the cells it rewrites for the same reason. The union of
+     * the four targets' windows is rows {@code c-3 .. c+3}: seven descriptor decodes, crossing at most one
+     * seam into {@code aboveGrid} (rows {@code c+1..c+3} when {@code ly >= 13}) and at most one into
+     * {@code belowGrid} (rows {@code c-3..c-1}, needed only by targets that themselves lie in
+     * {@code belowGrid}, {@code ly <= 3}). A row outside the built column (a {@code null} grid — the world
+     * edge, a column hole, or an unbuilt neighbour) is NOT uninterrupted: the bit demands four BUILT
+     * cells, and this is precisely the sweep's rule for the top four rows of a built column, so patch and
+     * rebuild agree there ({@code DepthNibbleTest} pins patch == from-scratch on both seams).
+     *
+     * <p><b>The write is authoritative</b> — set or clear, a sliding-window AND over the seven-bit mask —
+     * on every target that is KNOWN; a target whose low nibble is the UNKNOWN pair is left untouched, so
+     * an unswept grid (the single-section producers, cells above a column hole) never gains a claim and
+     * keeps the "UNKNOWN or exact" contract. A target in a {@code null} {@code belowGrid} does not exist
+     * (the column bottom); the one caller shape that could hand a {@code null} below for an EXISTING
+     * section — the 5-arg {@link #patchCell(NavSection, int, int, int, BlockState)} — is restricted to
+     * never-swept grids, where the targets are UNKNOWN anyway (its Javadoc).
+     *
+     * <p><b>Batch soundness</b> ({@link #patchCells} P1, one repair per changed cell right after its
+     * navtype write, in ascending cell order): a target's value is correct once the LAST repair to write it
+     * saw every changed cell in its window at its final navtype — and the last such repair belongs to the
+     * highest changed cell in that window, by which time every lower one has been written. Across two
+     * sections drained in either order the same holds: the first section's cells are all final before the
+     * second section's repairs run. So the final bits equal a from-scratch rebuild whatever the drain
+     * order ({@code BatchDrainIdentityTest}, {@code ScatterPatchIdentityTest}).
+     *
+     * <p>Cost: 7 decodes (navtype read + table index each, mostly in-section) + 4 read-modify-writes.
+     */
+    private static void patchJumpClear(TraversalGrid grid, TraversalGrid aboveGrid, TraversalGrid belowGrid,
+                                       int lx, int ly, int lz) {
+        // Bit k of `mask` ⇔ row c-3+k is built and uninterrupted (k = 0..6).
+        int mask = 0;
+        for (int k = 0; k < 7; k++) {
+            int wy = ly - 3 + k;
+            TraversalGrid g = wy < 0 ? belowGrid : (wy < NavSection.SIZE ? grid : aboveGrid);
+            if (g != null && uninterrupted(descriptorAt(g, lx, wy & 15, lz))) mask |= 1 << k;
+        }
+        // Target t = c-4+j (j = 0..3) needs rows t+1..t+4 = c-3+j .. c+j: mask bits j..j+3, all set.
+        for (int j = 0; j < TraversalGrid.JUMP_CLEAR_ROWS; j++) {
+            int wy = ly - TraversalGrid.JUMP_CLEAR_ROWS + j;
+            TraversalGrid g = wy < 0 ? belowGrid : grid; // wy <= ly-1 <= 14: never the grid above
+            if (g == null) continue;                     // the column bottom: no such cell
+            int cy = wy & 15;
+            int stored = g.depthByte(lx, cy, lz) & 0x0F;
+            if (TraversalGrid.depthUnknown(stored)) continue; // unswept: keep UNKNOWN, fabricate nothing
+            int fresh = ((mask >>> j) & 0xF) == 0xF
+                    ? (stored | TraversalGrid.JUMP_CLEAR) : (stored & ~TraversalGrid.JUMP_CLEAR);
+            if (fresh != stored) g.setDepthLow(lx, cy, lz, fresh);
         }
     }
 

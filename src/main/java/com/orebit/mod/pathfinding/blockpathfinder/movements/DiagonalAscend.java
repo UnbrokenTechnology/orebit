@@ -63,6 +63,19 @@ public final class DiagonalAscend implements Movement {
      */
     public static final float COST = Traverse.FLAT_COST * 1.41421356f;
 
+    /**
+     * A/B switch for the {@link com.orebit.mod.worldmodel.pathing.TraversalGrid#JUMP_CLEAR JUMP_CLEAR}
+     * fast-path ACCEPT on the two corner columns
+     * (gate 2 of the water-surface-flood arc, DESIGN-jump-clear-bit.md §2/§5): the bit at the X-step
+     * cardinal floor cell {@code (nx,y,z)} certifies {@code c1..c3} ({@code y+1..y+3}, plus {@code y+4} —
+     * over-strict on the set side only) built, {@code arcPassable} and {@code cellTransitCost == 0f};
+     * the bit at {@code (x,y,nz)} the same for {@code c4..c6}. Set ⇒ the column's three cost terms are
+     * {@code 0f} and its two descriptor reads are skipped; clear ⇒ today's reads. Inert under the nibble
+     * layout. The takeoff {@code y+3} rides {@link Ascend#JUMP_CLEAR_TAKEOFF}. Pinned ON vs OFF
+     * byte-identical by {@code DepthIdentityTest}; benched {@code -Pjumpclear=dascend}.
+     */
+    public static boolean JUMP_CLEAR_CORNERS = true;
+
     private static final int[][] DIAGONALS = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
     @Override
@@ -79,8 +92,11 @@ public final class DiagonalAscend implements Movement {
         if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off
         if (!ctx.solidFooting(startDesc, ctx.nodeFeetDesc())) return;  // R1: no jump launches from climbable stances
         // Takeoff head-clearance (y+3) as a REFUSAL, not Ascend's requireAir fold (O2): proven by the
-        // source HEADROOM_JUMP bit, else read directly — clearance-only, unpriced (Ascend's convention).
+        // source HEADROOM_JUMP bit, else by the node's own JUMP_CLEAR bit (Ascend.JUMP_CLEAR_TAKEOFF —
+        // y+1..y+4 built and uninterrupted ⇒ y+3 passable, the read's accept outcome), else read
+        // directly — clearance-only, unpriced (Ascend's convention).
         if (!ctx.headroomProves(srcFlags, x, y, z, MovementContext.HEADROOM_JUMP)
+                && !(Ascend.JUMP_CLEAR_TAKEOFF && ctx.nodeJumpClearProves(x, y, z))
                 && !ctx.passable(x, y + 3, z)) {
             return;
         }
@@ -131,24 +147,39 @@ public final class DiagonalAscend implements Movement {
             // arc's feet path crosses the corner columns, and a vine there arrests it mid-gap.
             // The y+1 corners are the cardinal FEET ring residents of this diagonal's X step (cardinal
             // i >> 1) and Z step (cardinal 2 + (i & 1)), UNBUILT fallback kept via descriptorFrom.
-            long c1 = ctx.descriptorFrom(nx, y + 1, z, ctx.ringFeetPacked(i >> 1));
-            if (!ctx.arcPassable(c1)) continue;
-            long c2 = ctx.descriptorAt(nx, y + 2, z);
-            if (!ctx.arcPassable(c2)) continue;
-            long c3 = ctx.descriptorAt(nx, y + 3, z);
-            if (!ctx.arcPassable(c3)) continue;
-            long c4 = ctx.descriptorFrom(x, y + 1, nz, ctx.ringFeetPacked(2 + (i & 1)));
-            if (!ctx.arcPassable(c4)) continue;
-            long c5 = ctx.descriptorAt(x, y + 2, nz);
-            if (!ctx.arcPassable(c5)) continue;
-            long c6 = ctx.descriptorAt(x, y + 3, nz);
-            if (!ctx.arcPassable(c6)) continue;
+            // JUMP_CLEAR fast path (JUMP_CLEAR_CORNERS): the bit at the corner column's floor cell
+            // certifies y+1..y+4 (⊇ the y+1..y+3 sweep) built, arcPassable and free with no edit in the
+            // column, so the three tests would pass and the three priced terms are 0f each — the cost sum
+            // below keeps its historical left-to-right association with t1..t6 as the per-cell terms.
+            float t1, t2, t3, t4, t5, t6;
+            if (JUMP_CLEAR_CORNERS && ctx.jumpClearProves(nx, y, z)) {
+                t1 = 0f; t2 = 0f; t3 = 0f;
+            } else {
+                long c1 = ctx.descriptorFrom(nx, y + 1, z, ctx.ringFeetPacked(i >> 1));
+                if (!ctx.arcPassable(c1)) continue;
+                long c2 = ctx.descriptorAt(nx, y + 2, z);
+                if (!ctx.arcPassable(c2)) continue;
+                long c3 = ctx.descriptorAt(nx, y + 3, z);
+                if (!ctx.arcPassable(c3)) continue;
+                t1 = ctx.cellTransitCost(c1); t2 = ctx.cellTransitCost(c2); t3 = ctx.cellTransitCost(c3);
+            }
+            if (JUMP_CLEAR_CORNERS && ctx.jumpClearProves(x, y, nz)) {
+                t4 = 0f; t5 = 0f; t6 = 0f;
+            } else {
+                long c4 = ctx.descriptorFrom(x, y + 1, nz, ctx.ringFeetPacked(2 + (i & 1)));
+                if (!ctx.arcPassable(c4)) continue;
+                long c5 = ctx.descriptorAt(x, y + 2, nz);
+                if (!ctx.arcPassable(c5)) continue;
+                long c6 = ctx.descriptorAt(x, y + 3, nz);
+                if (!ctx.arcPassable(c6)) continue;
+                t4 = ctx.cellTransitCost(c4); t5 = ctx.cellTransitCost(c5); t6 = ctx.cellTransitCost(c6);
+            }
 
             float cost = (ctx.isSlow(dstDesc) ? COST * Traverse.SLOW_COST_FACTOR : COST)
                     + ctx.floorHazardCost(dstDesc)
                     + ctx.bodyTransitCost(flags, nx, uy, nz) // destination body, via the resident flag bits
-                    + ctx.cellTransitCost(c1) + ctx.cellTransitCost(c2) + ctx.cellTransitCost(c3)
-                    + ctx.cellTransitCost(c4) + ctx.cellTransitCost(c5) + ctx.cellTransitCost(c6);
+                    + t1 + t2 + t3
+                    + t4 + t5 + t6;
             out.accept(nx, uy, nz, cost);
         }
     }

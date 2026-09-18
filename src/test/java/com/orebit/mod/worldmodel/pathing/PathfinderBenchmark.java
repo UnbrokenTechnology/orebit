@@ -193,6 +193,17 @@ public class PathfinderBenchmark {
     @Param({"true"})
     private String shellMaintain;
 
+    /**
+     * The gate-2 {@link TraversalGrid#JUMP_CLEAR} CONSUMER arm ({@link JumpClearArm}): {@code false} (every
+     * consumer off — the default, so the gate-1 {@code -Pdepth=} arms stay comparable) / {@code true} /
+     * {@code parkour} / {@code dparkour} / {@code dascend} / {@code ascend} (one consumer alone). Pinned
+     * with {@code -Pjumpclear=}; applied in {@link #setup} beside the layout arm, before any fixture is
+     * built or searched. Inert under the nibble layout (the bit is only maintained by the bits sweep).
+     * Search results are byte-identical across arms ({@code DepthIdentityTest}).
+     */
+    @Param({"false"})
+    private String jumpClear;
+
     private NavGridView grid;
     private BlockPos start;
     private BlockPos goal;
@@ -255,9 +266,12 @@ public class PathfinderBenchmark {
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_REJECT = j1;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_LANDING = j2;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_WINDOW = j3;
-        // The depth-byte layout + SHELL-maintenance arms — BEFORE the switch below builds a single fixture.
+        // The depth-byte layout + SHELL-maintenance arms — BEFORE the switch below builds a single fixture —
+        // and the gate-2 JUMP_CLEAR consumer arm beside them (the sanity dry runs below search, so it must
+        // be set here).
         DepthArm.apply(depthLayout);
         DepthArm.applyShell(shellMaintain);
+        JumpClearArm.apply(jumpClear);
 
         switch (scenario) {
             case "TOWER":
@@ -736,8 +750,11 @@ public class PathfinderBenchmark {
 
         // All-air sections (the onlyAir shortcut path). The middle instance is shared by column slots 1+2
         // (its depth nibbles are uniform there: floorGap saturates ≥15 above the ground and runUp saturates
-        // ≥14 below the built-column top); the TOP slot needs its OWN instance because its runUp grades
-        // 0..14 down from the unbuilt boundary — instance-shared cells must hold identical depth values.
+        // ≥14 below the built-column top, and under the BITS layout the JUMP_CLEAR bit — a fact about the
+        // four cells ABOVE, written into the shared instance from BOTH slots' sections above — is set on
+        // every row because both slots see plain air above); the TOP slot needs its OWN instance because
+        // its runUp grades 0..14 down from the unbuilt boundary and its top four rows carry no JUMP_CLEAR
+        // — instance-shared cells must hold identical depth values (DepthNibbleTest pins this fixture).
         PalettedContainer<BlockState> airStates = new PalettedContainer<>(
                 air, Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY));
         NavSection airMid = NavSection.create(BlockPos.ZERO);

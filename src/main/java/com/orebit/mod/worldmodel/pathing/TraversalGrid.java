@@ -72,7 +72,7 @@ public class TraversalGrid {
     //
     //        BITS (DEPTH_LAYOUT_BITS == true, ruling R1 2026-09-17; bit 3 per ruling R-SHELL, gate 3):
     //          bit 0  STANDABLE_BELOW  (x,y-1,z) is NavBlock.isStandable            (== nibble fg == 0)
-    //          bit 1  JUMP_CLEAR       (x,y+1..y+4,z) all built and uninterrupted   (gate 2; gate 1 writes 0)
+    //          bit 1  JUMP_CLEAR       (x,y+1..y+4,z) all built and UNINTERRUPTED   (gate 2 — see below)
     //          bit 2  DEEP_4           (x,y-1..y-4,z) all built and SCAN-TRANSPARENT
     //          bit 3  SHELL            for a SWIMMABLE-WATER cell (NavSectionBuilder.shellWater): at least
     //                                  one of its 6 orthogonal neighbours is NOT swimmable water — unbuilt,
@@ -106,7 +106,23 @@ public class TraversalGrid {
     //      four cells it summarises, so a consumer may hop over them and resume the legacy loop at the first
     //      unproven cell with byte-identical emission. NO SEED-ROW CLAIM: the transparent-run counter starts
     //      at 0 at the lowest built row (the nibble layout seeds DEPTH_SAT there over unbuilt cells) and
-    //      saturates at DEEP_4_ROWS, so a SET bit always certifies four REAL built cells. ----
+    //      saturates at DEEP_4_ROWS, so a SET bit always certifies four REAL built cells.
+    //
+    //      UNINTERRUPTED (gate 2, DESIGN-jump-clear-bit.md §1.2; the ONE predicate is
+    //      NavSectionBuilder.uninterrupted): a cell is uninterrupted iff it is BUILT and
+    //          isPassable(d) && fluid(d) == 0 && !isPortal(d)     (== MovementContext.passable)
+    //          && !isClimbable(d) && transitSlow(d) == TRANSIT_NONE && !isDamaging(d).
+    //      A SET JUMP_CLEAR bit at (x,y,z) therefore proves, for EVERY caps configuration, that the four
+    //      cells (x,y+1..y+4,z) — the jump-arc prism of a takeoff or gap column whose node-level cell is
+    //      (x,y,z) — are all MovementContext.arcPassable (passable && !climbable) AND each carries a
+    //      MovementContext.cellTransitCost of exactly 0f (the damage term needs isDamaging, the slow terms
+    //      need transitSlow != NONE — both excluded unconditionally, which is what keeps the bit
+    //      caps-independent: an immune bot over a fire column simply takes the fallback walk). Written by
+    //      the column sweep's 4-deep delay line (the top four rows of a built column, and the four rows
+    //      under a column hole, stay 0 — the bit needs four BUILT rows above) and maintained by
+    //      NavSectionBuilder.patchJumpClear's 7-row window. A CLEAR bit proves nothing: every consumer is a
+    //      fast-path ACCEPT with today's per-cell walk as the fallback, so emission is byte-identical.
+    //      Under 0xFF (UNKNOWN) the bit reads SET — the pair test comes first, always. ----
 
     /**
      * A/B arm for the low-nibble LAYOUT (see the field comment): {@code false} = the historical exact
@@ -121,8 +137,11 @@ public class TraversalGrid {
 
     /** BITS layout, bit 0: the cell directly below is standable ({@code NavBlock.isStandable}). */
     public static final int STANDABLE_BELOW = 1;
-    /** BITS layout, bit 1: the four cells above are built and uninterrupted (gate 2; gate 1 writes 0). */
+    /** BITS layout, bit 1: the four cells above are built and uninterrupted ({@code NavSectionBuilder
+     *  .uninterrupted} — see the field comment; gate 2 of the water-surface-flood arc). */
     public static final int JUMP_CLEAR = 1 << 1;
+    /** Rows a set {@link #JUMP_CLEAR} certifies (the jump-arc prism height, {@code y+1..y+4}). */
+    public static final int JUMP_CLEAR_ROWS = 4;
     /** BITS layout, bit 2: the four cells below are built and scan-transparent. */
     public static final int DEEP_4 = 1 << 2;
     /**
@@ -157,6 +176,12 @@ public class TraversalGrid {
     /** BITS layout: {@link #STANDABLE_BELOW} is set (only meaningful after {@link #depthUnknown} is false). */
     public static boolean standableBelow(int b) {
         return (b & STANDABLE_BELOW) != 0;
+    }
+
+    /** BITS layout: {@link #JUMP_CLEAR} is set (only meaningful after {@link #depthUnknown} is false — the
+     *  0xFF fill reads it SET). */
+    public static boolean jumpClear(int b) {
+        return (b & JUMP_CLEAR) != 0;
     }
 
     /** BITS layout: {@link #DEEP_4} is set (only meaningful after {@link #depthUnknown} is false). */

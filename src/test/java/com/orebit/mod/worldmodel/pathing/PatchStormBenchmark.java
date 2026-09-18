@@ -63,7 +63,11 @@ import net.minecraft.world.level.chunk.Strategy;
  * (nothing reads water-ness in patchCell today) so its number is the baseline the SHELL bit's build/patch
  * cost is judged against), and {@code POND} (gate 3's own patch fixture: the strata column with a LAKE cut
  * into its surface band — x/z 2..13, y 37..44 — and uniform-random water<->stone toggles inside it, so every
- * patch moves standability AND the SHELL bit of up to seven cells).
+ * patch moves standability AND the SHELL bit of up to seven cells), and {@code ARC} (uniform-random cells of the AIR
+ * body cycling {@code cobweb / air / vine / air} — every patch toggles {@code uninterrupted} WITHOUT
+ * toggling standability, isolating the gate-2 {@link TraversalGrid#JUMP_CLEAR} 7-row patch window; the
+ * cobweb half leaves scan-transparency untouched too, the vine half flips it, so the DEEP-bit repair is
+ * exercised on alternate ops).
  *
  * <p>Run: {@code ./gradlew :<ver>:jmh -Pbench=PatchStormBenchmark}.
  */
@@ -75,7 +79,7 @@ import net.minecraft.world.level.chunk.Strategy;
 @Fork(2) // overridden to forks(0) by BenchmarkRunnerTest (must stay in the bootstrapped-MC JVM)
 public class PatchStormBenchmark {
 
-    @Param({"SCATTER", "DIG", "TOGGLE", "SEAM", "WATER", "POND"})
+    @Param({"SCATTER", "DIG", "TOGGLE", "SEAM", "WATER", "POND", "ARC"})
     private String scenario;
 
     /** The depth-byte LAYOUT arm ({@link DepthArm}; {@code -Pdepth=}). {@code nibble} = the historical
@@ -312,9 +316,19 @@ public class PatchStormBenchmark {
                             y & 15, POND_MIN_XZ + rng.nextInt(POND_MAX_XZ - POND_MIN_XZ + 1) });
                 }
                 break;
+            case "ARC":
+                // Uniform-random cells of the air body above the surface (y 45..95): the state cycle below
+                // toggles uninterrupted-ness only, never standability.
+                for (int i = 0; i < 4096; i++) {
+                    int y = SURFACE_TOP + 1 + rng.nextInt(SECTIONS * 16 - SURFACE_TOP - 1);
+                    cells.add(new int[] { y >> 4, rng.nextInt(16), y & 15, rng.nextInt(16) });
+                }
+                break;
             default:
                 throw new IllegalArgumentException("unknown scenario: " + scenario);
         }
+        BlockState[] arcCycle = {
+                Blocks.COBWEB.defaultBlockState(), air, Blocks.VINE.defaultBlockState(), air };
 
         // Round the cycle down to a power of two so the measured op indexes with a mask.
         int n = Integer.highestOneBit(cells.size());
@@ -333,7 +347,12 @@ public class PatchStormBenchmark {
             // Alternate so every patch toggles standability — the depth maintenance's worst case. DIG
             // alternates per PASS (dig the shaft out, then refill it), everything else per op. WATER
             // carries its state per entry (the paired water-out / water-back cycle above); POND toggles
-            // stone <-> WATER instead of stone <-> air.
+            // stone <-> WATER instead of stone <-> air; ARC instead cycles cobweb / air / vine / air
+            // (uninterrupted toggles, standability never does).
+            if ("ARC".equals(scenario)) {
+                opState[i] = arcCycle[i & 3];
+                continue;
+            }
             if (c.length > 4) {
                 opState[i] = c[4] == ST_WATER ? water : c[4] == ST_STONE ? stone : air;
             } else {

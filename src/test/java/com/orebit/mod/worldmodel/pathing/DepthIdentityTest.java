@@ -42,6 +42,9 @@ import net.minecraft.world.level.block.Blocks;
  *       BITS layout ({@link TraversalGrid#DEPTH_LAYOUT_BITS}) and searched with the bit consumers — in each
  *       {@link Fall#DEEP_MODE} — must equal the NIBBLE-layout search. Same JVM: flip the static, rebuild the
  *       fixture (a grid is built and read under one layout), search, compare.</li>
+ *   <li><b>JUMP_CLEAR on == off</b> (gate 2): under the BITS layout, each of the four
+ *       {@code JUMP_CLEAR_*} consumer flags alone, and all four together, must reproduce the all-off
+ *       search on every fixture — the fast-path-ACCEPT contract ({@link JumpClearArm}).</li>
  * </ul>
  * Every consumer's fast path is a memoization of a predicate the legacy scans already evaluate over the same
  * resident data (a set DEEP bit certifies cells the scan steps through; STANDABLE_BELOW is the scan's own
@@ -307,6 +310,41 @@ class DepthIdentityTest {
                 }
             });
         }
+    }
+
+    // ---- gate 2: every JUMP_CLEAR consumer is a fast-path ACCEPT — ON == OFF, bit for bit ------------
+
+    private static final String[] JUMP_CLEAR_FLAGS = {
+            "Parkour.JUMP_CLEAR_PRISMS", "DiagonalParkour.JUMP_CLEAR_ARC",
+            "DiagonalAscend.JUMP_CLEAR_CORNERS", "Ascend.JUMP_CLEAR_TAKEOFF" };
+
+    /**
+     * Under the BITS layout (the only layout that maintains bit 1), every scenario searched with each
+     * {@code JUMP_CLEAR_*} consumer flag ON alone, and with all four ON, must equal the all-OFF search —
+     * expansions, status, cost bits and every step. A set bit replaces reads whose only contribution to a
+     * transit sum is {@code +0f} (DESIGN-jump-clear-bit.md §5; the per-site proofs are in the movements),
+     * so any divergence is a bug in a proof, never a tuning outcome. The fixture is built ONCE per scenario
+     * (the flags read the grid, they do not shape it) and searched per arm; the shape guard keeps the
+     * identity from passing vacuously on a broken fixture.
+     */
+    @Test
+    void jumpClearConsumersAreByteIdenticalUnderBitsLayout() {
+        DepthArm.withLayout(true, () -> {
+            Fall.DEEP_MODE = Fall.DEEP4_ITER; // Fall reads no JUMP_CLEAR bit; any shape will do
+            for (Scenario sc : scenarios()) {
+                NavGridView view = sc.view().get();
+                Result off = JumpClearArm.with(false, false, false, false, () -> run(sc, view));
+                assertShape(sc, off);
+                for (int f = 0; f < JUMP_CLEAR_FLAGS.length; f++) {
+                    Result one = JumpClearArm.with(f == 0, f == 1, f == 2, f == 3, () -> run(sc, view));
+                    assertEquals(off, one, sc.name() + " [" + JUMP_CLEAR_FLAGS[f]
+                            + " alone]: JUMP_CLEAR fast path diverged from the per-cell walk");
+                }
+                Result all = JumpClearArm.with(true, true, true, true, () -> run(sc, view));
+                assertEquals(off, all, sc.name()
+                        + " [all four JUMP_CLEAR flags]: JUMP_CLEAR fast paths diverged from the per-cell walk");
+            }
+        });
     }
 
     // ---- gate 1: the bits layout reproduces the nibble layout's searches, in every DEEP_MODE -----------

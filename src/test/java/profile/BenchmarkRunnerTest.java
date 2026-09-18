@@ -58,6 +58,10 @@ public class BenchmarkRunnerTest {
         // PatchStormBenchmark and ChunkBuildBenchmark all declare it; same one-arm-per-JVM order rule).
         String depth = System.getProperty("depth");
         if (depth != null && !depth.isBlank()) opt.param("depthLayout", depth.split(","));
+        // -Pjumpclear=true|false|parkour|dparkour|dascend|ascend pins the gate-2 JUMP_CLEAR CONSUMER arm
+        // (PathfinderBenchmark only; inert under -Pdepth=nibble — pair it with a bits arm).
+        String jumpclear = System.getProperty("jumpclear");
+        if (jumpclear != null && !jumpclear.isBlank()) opt.param("jumpClear", jumpclear.split(","));
         // -Pshell=true|false pins the SHELL-bit MAINTENANCE arm (gate 3; the same three benchmarks declare
         // it; bits layout only — meaningless under -Pdepth=nibble). Same order rule.
         String shell = System.getProperty("shell");

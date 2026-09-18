@@ -424,14 +424,18 @@ class ScatterIdentityTest {
 
     /**
      * A verbatim copy of the scatter-free BITS-layout ascending sweep ({@code NavSectionBuilder.sweepFloorBits}
-     * minus the scatter and minus the SHELL gather — {@link #applyShellGather} supplies that independently)
-     * plus the same descending runUp sweep — the oracle's Pass 3 under {@link TraversalGrid#DEPTH_LAYOUT_BITS},
-     * mirrored here in lockstep with {@link #legacyDepthNibbles}. The transparent run saturates at
-     * {@link TraversalGrid#DEEP_4_ROWS} (gate 3 dropped the fourteen-row arm).
+     * minus the scatter and minus the SHELL gather — {@link #applyShellGather} supplies that independently:
+     * the STANDABLE_BELOW / DEEP_4 carries AND the gate-2 JUMP_CLEAR delay line) plus the same descending
+     * runUp sweep — the oracle's Pass 3 under {@link TraversalGrid#DEPTH_LAYOUT_BITS}, mirrored here in
+     * lockstep with {@link #legacyDepthNibbles}. The transparent run saturates at
+     * {@link TraversalGrid#DEEP_4_ROWS} (gate 3 dropped the fourteen-row arm). The SHELL gather runs AFTER
+     * this sweep and only ever ORs bit 3, so it cannot clobber a delay-line bit 1 (and the delay line ORs
+     * bit 1 into a byte whose bits 0/2 were already stored, never rewriting them).
      */
     private static void legacyDepthBits(NavSection[] sections) {
         int[] colA = new int[256]; // the scan-transparent run entering the cell (0 at the lowest built row)
         int[] colB = new int[256]; // standability of the cell below (nothing below the column is standable)
+        int[] colU = new int[256]; // the JUMP_CLEAR delay line: uninterrupted cells ending here, sat. 4
         boolean seeded = false;
         for (int i = 0; i < sections.length; i++) {
             NavSection s = sections[i];
@@ -443,6 +447,8 @@ class ScatterIdentityTest {
             TraversalGrid grid = s.getTraversalGrid();
             short[] raw = grid.raw();
             byte[] depth = grid.depthRaw();
+            byte[] belowDepth = (i > 0 && sections[i - 1] != null)
+                    ? sections[i - 1].getTraversalGrid().depthRaw() : null;
             for (int y = 0; y < 16; y++) {
                 for (int c = 0; c < 256; c++) {
                     int idx = (y << 8) | c;
@@ -454,6 +460,19 @@ class ScatterIdentityTest {
                     colA[c] = NavSectionBuilder.scanTransparent(d)
                             ? Math.min(run + 1, TraversalGrid.DEEP_4_ROWS) : 0;
                     colB[c] = NavBlock.isStandable(d) ? 1 : 0;
+                    // Gate 2: four uninterrupted rows ending here ⇒ JUMP_CLEAR on the cell four rows down
+                    // (rows 0..3 reach into the section below; a null below means no target).
+                    int u = NavSectionBuilder.uninterrupted(d)
+                            ? Math.min(colU[c] + 1, TraversalGrid.JUMP_CLEAR_ROWS) : 0;
+                    colU[c] = u;
+                    if (u == TraversalGrid.JUMP_CLEAR_ROWS) {
+                        if (y >= TraversalGrid.JUMP_CLEAR_ROWS) {
+                            depth[idx - (TraversalGrid.JUMP_CLEAR_ROWS << 8)] |= TraversalGrid.JUMP_CLEAR;
+                        } else if (belowDepth != null) {
+                            belowDepth[idx + ((16 - TraversalGrid.JUMP_CLEAR_ROWS) << 8)]
+                                    |= TraversalGrid.JUMP_CLEAR;
+                        }
+                    }
                 }
             }
         }
