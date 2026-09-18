@@ -1,5 +1,22 @@
 # DESIGN — Depth-byte rework (`DEEP_4`/`JUMP_CLEAR`/`SUBMERGED`) and water-scoped surface-area flood control
 
+> **STATUS UPDATE 2026-09-18 (overnight implementation, branch `water-surface-flood`; full record in
+> `PERF-ARC-STATUS.md` §15).** Gates 1–3 are BUILT and byte-identical on all 22 JMH fixtures (trace oracle,
+> every arm); their timings are in §15. **Gate 4 is REFUTED on both of its claims** and must not ship as
+> written: (a) the suppression rule is UNSOUND — a cell in front of a hole in a wall is "interior" (the hole
+> is water) while the only step through is cardinal and h-increasing, so a sealed room with its opening on
+> the goal's far side is proven unreachable; the lidded pocket (RISE needs feet+3 clear, the bit looks one
+> up), the chimney junction with a level/below goal, and the flowing-water-head pose fail the same way;
+> cardinal-only, 26-neighbour and destination-interior narrowings all still fail, and the one fuzz-clean
+> variant (both endpoints in FULL amount-8 water) has no completeness proof and unbounded suboptimality;
+> (b) it is INEFFECTIVE on the pathology it targets — on the new `COAST` fixture the flood is made of
+> h-DECREASING expansions (every water cell goal-ward of the beach face, which is a shell wall at every
+> depth), so ON and OFF both exhaust 40,001 pops. The premise in §0/§4 that the wasted expansions are
+> h-increasing was wrong. The code is parked on branch `wsf-g4` behind `WATER_FLOOD_SUPPRESS=false` with the
+> counterexamples pinned in `WaterFloodSuppressionTest`; the `SHELL` bit (gate 3) is maintained but unread.
+> §3's polarity/mechanism was also changed at build time (stored inverted as `SHELL`, a gather at water
+> cells — see `PERF-ARC-STATUS.md` §15 for why the literal "non-fluid scatters 0" was not built).
+
 **Status: DRAFT / UNRATIFIED. Nothing implemented, nothing measured.** Written 2026-09-17 as a pickup
 document for a fresh context window. Four gated stages sharing one resource (the parallel depth byte's
 spare bits); each stage is built, JMH A/B'd per the CLAUDE.md perf process (paired interleaved runs, ≥3%

@@ -1167,3 +1167,262 @@ fresh-JVM pairs before it is believed — P8's guards were re-measured exactly t
 - **Not re-measured:** in-game per-search timing (§13's flagship table is still the live-game reference);
   the CLAUDE.md JMH paragraph's "~600–900 ns/node" and its `@Param` scenario list (QUARRY, GAPS, LATTICE,
   PLUNGE, CUSHION, HATCHES exist and are not listed) are stale and out of this record's scope.
+
+## 15. 2026-09-17/18 overnight — the water-surface-flood arc: gates 1–3 BUILT (exact), gate 4 REFUTED
+
+Owner's design: `DESIGN-water-surface-flood.md` (four gates: `DEEP_4` → `JUMP_CLEAR` → `SUBMERGED` → water-scoped
+flood suppression, plus the "part 3.5" `COAST` fixture) with `DESIGN-jump-clear-bit.md` as gate 2's reference.
+Built overnight on branch `water-surface-flood` (worktree `../orebit-wsf`, off `mc-1.21`@34c39c0) by workflow
+agents: five code cartographers → a four-agent soundness panel → three parallel builders → two parallel
+builders → merge/oracle agents → gate 4. Everything below was VERIFIED (tests, trace oracle, fuzz, JMH) unless
+marked otherwise. Gate 4's fate is the headline; read §15.5 first if short on time.
+
+### 15.1 Rulings made overnight (the doc left them open; owner to confirm or overturn)
+
+| # | ruling | why |
+|---|---|---|
+| R1 | low nibble = bit0 `STANDABLE_BELOW`, bit1 `JUMP_CLEAR`, bit2 `DEEP_4`, bit3 `SHELL` (was a temporary `DEEP_14` arm in gate 1, deleted by gate 3); `runUp` nibble frozen; UNKNOWN = bit0∧bit2 (the 0xFF fill already yields it); every reader tests the pair first | the doc's §3.3 scheme; no free bit remains |
+| R-DEEP4 | a set `DEEP_4` certifies four BUILT cells that are scan-TRANSPARENT: `!isStandable && !(isPassable && isClimbable) && fluid()==0`; NO seed-row claim (the sweep's counter starts at 0 at the lowest built row) | makes iterated hops provably byte-identical to Fall's legacy scan in BOTH phases: the depth-consumers map found today's job 3 is vine-blind by design and its seed row claims non-standability over unbuilt cells |
+| R-JOB2 | Fall's exact-landing branch (`0<fg<14`) deleted, as the doc planned | it was also a latent bug: it bypassed `ballisticLandable`, emitting trample-unsafe (farmland/turtle-egg) landings the legacy scan refuses; no JMH fixture has farmland, so the suite stays identical |
+| R3 | Climb guard = two `STANDABLE_BELOW` reads (levels y and y−1), same depth row | the doc's R3 |
+| R-SHELL | `SUBMERGED` is stored INVERTED as `SHELL` (1 = some orthogonal neighbour is not swimmable water, or the cell is not water); built as a GATHER at water cells inside computeDepth's existing rare-source branch; unbuilt/off-chunk/null neighbours count as shell; EdgeScatter re-derives face cells exactly (set AND clear) at reconcileBuild/reconcileEdit | the doc's literal "assume 1, every non-fluid cell scatters 0" inverts the reason the scatter pattern is cheap (6 writes from ~every dry cell) and reads UNKNOWN (0xFF) as "submerged" — the unsafe direction. Inverted, 0xFF reads shell = never prune, and the common cell keeps its one not-taken branch |
+| R-WATER | "water" for `SHELL` = `NavBlock.isSwimmableWater` (kelp/seagrass yes; lava, bubble columns, waterlogged solids no) | the swim moves' own predicate (`MovementContext.water`) |
+| R-SUPPRESS | suppression implemented once, movement-agnostic, in `BlockPathfinder.Relaxer` before intern, comparing plain weighted octile (same function/goal as the Relaxer's h, no tie/region/premium terms), STRICT `>` | movements never see h; in-place pose toggles have equal h and must survive; Capture-sink unit tests untouched |
+
+### 15.2 Gate 1 — predicate-bit depth byte (commit `7eb4e4b`)
+
+`TraversalGrid.DEPTH_LAYOUT_BITS` (class default **false** = today's nibble path byte-for-byte; the bench arm
+flips it). Builder `sweepFloorBits` (standable carry + transparent-run counter), patch `patchFloorBits` (bounded
+exact recompute, the stored-value fixpoint early-out is unsound for predicate bits), read seam
+`NavGridView.depthByteAt` (both `DEPTH_VIA_CACHE` arms) + `ReadCensus.K_DEPTHBYTE`. Consumers: Fall
+(`DEEP_MODE` = `DEEP4_ITER` / `DEEP4_SINGLE`; iter hops through BOTH phases, each hop past the phase-1 window
+carrying its own `editsDisjointFromColumn`), WalkOff, Parkour `NIBBLE_DOWNSCAN` (`DEEP_4` ⇒ scan dead, exact
+because `capsDrop ≤ 3`), Climb (R3). One fixture change: `buildPoolColumn` / NavWarmup's pond column no longer
+share one air section across two slots (water is non-transparent, so a shared instance above water is
+slot-variant under bits).
+**Exactness:** `DepthNibbleTest` (independent brute-force oracle, both seams, edges, 600-patch storm, unswept
+contract), `DepthIdentityTest` (nibble vs bits in every DEEP mode, maintained vs erased, ALL 22 scenarios incl.
+`COAST`, with a shape guard), `ScatterIdentityTest` mirror, `TraceOracleTest` (§15.7) 22/22 SAME for
+nibble vs deep4iter / deep4 / deep14.
+
+### 15.3 Gate 2 — `JUMP_CLEAR` (commit `ced2b69`, merged `db6b29f`)
+
+`NavSectionBuilder.uninterrupted(d)` = passable ∧ !climbable ∧ transitSlow==NONE ∧ !damaging (damage NOT
+caps-gated) — one predicate for sweep, patch window, oracle and consumers; pinned per live navtype that
+uninterrupted ⇒ arcPassable with `cellTransitCost` bit-exactly +0f under mortal/immune/BREAK_PLACE caps.
+Builder: 4-deep delay line (`DEPTH_COL_U`) OR-ing bit1 into row y−4 (into `below` for y<4). Patch:
+`patchJumpClear` = 7 decodes (rows c−3..c+3) + sliding-window AND over the four targets, authoritative
+set/clear, UNKNOWN targets untouched. Consumers (all fast-path ACCEPT with today's walk as fallback, each behind
+its own flag, each gated by `editsDisjointFromColumn(x,y+1,y+4,z)`): `Parkour.JUMP_CLEAR_PRISMS`
+(verifyPrisms columns, emitRising landing/takeoff, emitOffset cover columns), `DiagonalParkour.JUMP_CLEAR_ARC`,
+`DiagonalAscend.JUMP_CLEAR_CORNERS` (c2,c3,c5,c6 — c1/c4 were already resident), `Ascend.JUMP_CLEAR_TAKEOFF`
+(the y+3 srcClear sites incl. the same-level DEST column, plus the three jump takeoffs). The node's byte is
+cached lazily per pop (`nodeDepthByte = -1` in resolveNode: one int store per pop, read only on demand).
+Class defaults of the four consumer flags are TRUE (inert under the nibble layout). **Exactness:** each flag
+alone and all-on vs all-off byte-identical on every scenario (`DepthIdentityTest`); `JumpClearEngagementTest`
+proves each fast path actually fires (stale-SET-bit scenes); `PatchStormBenchmark` gained `ARC`
+(cobweb/air/vine/air cycle isolating the window); trace oracle 22/22 SAME with all four flags on.
+Things the design doc got wrong against the current tree (from the cartographers): P10's cursor keep and the
+Diagonal/DiagonalDescend flags fast path had already shipped (its "free wins"); DiagonalAscend's corner cost is
+4 reads not 6; Ascend has a third y+3 site; the node's depth byte is NOT "one more index into a resolved
+section" (packed and depth rows are separate arrays).
+
+### 15.4 Gate 3 — `SHELL` (commit `da4a982`, merged `bfb0c52`)
+
+Per R-SHELL/R-WATER. `TraversalGrid.setShell` is the first non-monotone depth write (single-writer tick
+thread, one byte). Patch: `recomputeWindow` → `rederiveShellCell` (authoritative). Cross-chunk:
+`EdgeScatter.rederiveShell` rides the existing face walk (per-reader, exact, both chunks, also across a section
+hole). Read seam: `NavGridView.shellAt`, `MovementContext.shellAt` / `editsDisjointFromBox` /
+`sourceInterior(feetDesc,x,y,z)`. `/bot probe` prints the decoded depth bits. `-Pshell=true|false` arm
+(`NavSectionBuilder.SHELL_MAINTAIN`). **Exactness:** `ShellBitTest` (2×2 chunks, all 24 build orders,
+whole-world brute oracle, lone-chunk pessimism then per-neighbour clearing, patch == rebuild through the exact
+collect/drain/reconcile sequence), `DepthNibbleTest` water scenes, identity suites in both layouts, trace oracle
+22/22 SAME with the bit on and off (unread by the search). Fixtures: `PatchStormBenchmark` `WATER` + `POND`,
+`ChunkBuildBenchmark` `OCEAN`. **Known gap (accepted, needs a ruling):** a face water cell keeps its interior
+claim after the chunk across the face is UNLOADED (the search cannot enter an unbuilt chunk; a monotone SET
+walk at unload would close it). **EdgeScatter build-reconcile cost is unmeasured** by any bench (every face cell
+now pays a depth-byte read + navtype decode at reconcileBuild).
+
+### 15.5 Gate 4 — water-scoped flood suppression: REFUTED twice (branch `wsf-g4`, commit `ab927e1`, NOT merged)
+
+**(a) Unsound.** Soundness panel (prover / fuzzer / adversary / judge; `scratchpad/proof/verdict.md`,
+simulators `judge_fuzz.py`, `judge_adv.py`, `judge_hunt.py`, `judge_q2.py`): the rule "from a node whose 6
+orthogonal neighbours are all water, drop every candidate whose destination has strictly higher h" loses
+reachability on ordinary geometry. The 6-neighbour bit sees an OPENING (water) but not the obstruction that
+makes it one: the cell in front of a hole in a wall is interior while the only step through the hole is cardinal
+and h-increasing → dropped → a sealed room with its opening on the goal's far side is proven unreachable.
+Also: a 15-cell "star" (minimal), a lidded pocket (RISE needs feet+3 clear, the bit looks one up), a chimney
+junction with a level/below goal, and the flowing-water-head pose (feet full water, head amount-3 flow — the
+flagship bot's own pose at (1837,−10,1854)). Cardinal-only, 26-neighbour and destination-interior narrowings
+all still fail (fuzz: base rule 31/2,094 worlds unreachable; cardinal-only 28). The only fuzz-clean variant
+(`dstF`: source AND destination fully submerged in amount-8 water; 0/4,233) has no completeness proof (the
+global "shell layer is reachable and connected" lemma is unproven) and UNBOUNDED suboptimality (+3.93 ticks per
+cell of distance to the nearest shell: a (2R+1)³ room costs +3.93·(R−1); an N=20 open cube ×1.42). The doc's
+§0.3 argument ("cells around an obstruction are shell") is true but irrelevant — the necessary h-increasing move
+need not START at a shell cell. The gate-4 builder independently constructed the same aperture counterexample
+and pinned it: `WaterFloodSuppressionTest` — 2×2 hole: OFF finds 178.70, `MODE_ALL` unreachable, `MODE_CARDINAL`
+finds at +8.86 (a 3-axis corner move squeezes through); 1×1 hole: both modes unreachable.
+
+**(b) Ineffective on the pathology it targets.** On `COAST` (§15.7; mortal walk-only, 40k cap, beach → cliff
+plateau with a 46-block staircase detour and open ocean on the beeline): OFF 40,001 pops, ON 40,001 pops,
+CARDINAL 40,001 pops. ON suppressed 129,952 of 558,110 candidates (24%) and interned ~9% fewer rows — and
+changed NOTHING about which cells were popped (wet pops 39,988 vs 39,987, deepest wet floor y=31 on every arm).
+Mechanism: the flood is made of h-DECREASING expansions. Every water cell goal-ward of the beach face (a shell
+wall at every depth spanning the whole z range) and under the surface (a shell highway) is reachable by
+h-non-increasing moves, so an h-increase rule prunes only the open set's retreating fringe, never a pop. The
+design's premise — that the wasted expansions in the 09-01 flagship water crossing were h-increasing — was an
+assumption, and it is false: **the flood is A\* doing its job with a heuristic that cannot see that the water is
+a dead end.** The lever is heuristic information (the region tier's `RegionCostField` that `/bot rtrace` already
+A/Bs, or a per-search dead-end signal), not candidate pruning. Per the doc's own rule a failed gate is a STOP;
+nothing else was built. Also verified along the way: SWIMPOOL/SWIM1X1/SHORELINE plans are byte-identical
+OFF/ON (31/31/28 pops) — those fixtures never flood; oxbow channels of width 1–3 keep cost (ε = 0);
+a goal in water is found identically.
+
+### 15.6 Measurements (JMH, JDK 21, one arm per JVM, A B C D D C B A, full 22-scenario suite, 00:03–01:10 on 2026-09-18)
+
+Arms: **A** `-Pdepthlayout=nibble` (today) · **B** `deep4iter` (gate 1, JUMP_CLEAR consumers off) · **C** `deep4iter
+-Pjumpclear=true` (gates 1+2) · **D** `deep4` single-shot (gate 1, one hop). All with `-Pnibble=true`, SHELL
+maintained (unread). Each cell is "order-1 delta / order-2 delta (pooled)" vs A. **Noise floor tonight:** the
+untouched `RegionPathfinderBenchmark` rows in the same JVMs moved −9…+7% per order and up to ±7% pooled, so a
+pooled delta under ~5% with a sign flip between orders is noise; same-sign in both orders is the bar.
+
+| scenario | A µs | B gate 1 | C gates 1+2 | D deep4 single |
+|---|---|---|---|---|
+| SHORELINE | 94.1 | −6.1 / −11.9 (**−9.0**) | −10.6 / −13.5 (**−12.0**) | −2.5 / −0.1 (−1.3) |
+| CUSHION | 143.6 | −2.8 / −1.9 (−2.3) | −7.6 / −10.7 (**−9.1**) | +4.6 / +4.6 (+4.6) |
+| LATTICE | 317.1 | −8.9 / −5.9 (**−7.4**) | −8.5 / −3.4 (**−6.0**) | +6.2 / +7.9 (+7.0) |
+| QUARRY | 2566 | +0.5 / +3.4 (+1.9) | −6.7 / −3.4 (**−5.0**) | −1.3 / +2.1 (+0.4) |
+| UPOVER_WALL | 95.6 | +2.2 / +0.2 (+1.2) | −6.5 / −2.9 (**−4.7**) | −7.7 / +1.2 (−3.4) |
+| GAPS | 192.5 | +5.1 / +6.6 (**+5.9**) | −2.6 / −5.8 (**−4.2**) | +11.9 / +12.1 (+12.0) |
+| BRIDGE | 33.2 | −2.9 / −1.2 (−2.1) | −4.4 / −1.2 (−2.9) | −1.6 / −0.1 (−0.8) |
+| MULTI | 266.0 | −4.3 / +0.6 (−2.0) | −14.2 / −1.4 (−8.1) | −11.3 / +0.5 (−5.8) |
+| FLOOD | 14494 | +2.1 / +1.2 (+1.7) | −12.7 / −0.4 (−6.9) | −6.0 / +3.8 (−1.4) |
+| COAST | 19790 | +1.6 / +2.8 (+2.2) | −4.3 / +1.3 (−1.6) | −2.7 / +0.4 (−1.2) |
+| TOWER | 63.3 | +5.4 / +2.1 (**+3.8**) | −5.2 / +1.8 (−1.7) | +0.8 / +1.2 (+1.0) |
+| UPOVER_OPEN | 103.8 | +8.8 / +0.8 (+4.8) | −2.7 / +1.4 (−0.7) | +2.2 / +1.9 (+2.0) |
+| HATCHES | 73.8 | +3.8 / −1.0 (+1.4) | +9.8 / +4.4 (**+7.1**) | +3.3 / +2.7 (+3.0) |
+| PLUNGE | 123.8 | +5.1 / +0.9 (+3.0) | +10.0 / +1.3 (**+5.6**) | +3.7 / +22.2 (+13.0) |
+| SETUP_MACRO | 3.30 | +5.3 / +2.5 (+3.9) | +8.6 / +2.3 (+5.5) | −1.1 / +10.4 (+4.6) |
+| SPIRAL | 186.2 | −4.0 / +0.2 (−2.0) | +0.3 / +3.2 (+1.7) | +0.8 / +9.7 (+5.2) |
+| SHORT (guard) | 14.18 | +4.8 / −1.5 (+1.7) | −3.0 / +0.9 (−1.1) | −5.7 / −3.4 (−4.5) |
+| SETUP (guard) | 0.97 | −2.2 / −0.5 (−1.4) | −0.1 / −0.9 (−0.5) | −9.8 / +9.1 (−0.7) |
+| OPEN | 22.9 | +0.9 / +1.0 (+0.9) | −4.2 / +2.3 (−1.0) | −3.5 / +0.1 (−1.7) |
+| CLIFFS | 24.9 | +2.4 / −0.4 (+1.0) | −4.5 / +0.8 (−1.9) | −2.6 / +0.1 (−1.2) |
+| SWIMPOOL | 21.5 | +5.3 / −0.6 (+2.4) | +5.7 / −0.4 (+2.7) | −2.2 / +7.4 (+2.6) |
+| SWIM1X1 | 18.0 | −0.2 / −0.2 (−0.2) | +3.2 / −0.7 (+1.2) | −2.1 / −0.6 (−1.3) |
+
+Reading: **gate 1 alone** is the doc's predicted shape — real wins where iterated `DEEP_4` hops through deep air
+(SHORELINE's 96-cell phase-2 scans, LATTICE's void, CUSHION's 40-deep drop) and a real cost on the fixtures
+whose columns are 5–14 deep and were one `DEEP_14` hop before (GAPS +6%, TOWER +4%). **Gates 1+2** turn GAPS
+into a win (−4%) and add QUARRY −5% / UPOVER_WALL −5% / CUSHION −9% / SHORELINE −12% with the SHORT/SETUP guards
+flat; the FLOOD/MULTI order-1 readings (−13%/−14%) did not reproduce in order 2 (−0.4%/−1.4%) and are NOT
+claimed. **Single-shot `DEEP_4` (D) is strictly worse than iterated** (GAPS +12%, PLUNGE +13%, LATTICE +7%) —
+the doc's open question is settled: iterate. **Same-sign regressions under C that need pinned fresh-JVM
+confirmation before a keep call:** HATCHES +7.1% (many partially blocked prism columns ⇒ the bit read plus the
+fallback walk — the design's "clear" column), PLUNGE +5.6% (a 20-deep mortal drop = five `DEEP_4` hops where
+`DEEP_14` was one — the doc's §1 "Regression Note" class, exactly), SETUP_MACRO +5.5% (0-expansion, the
+cuboid/goal-probe setup — no depth read should be on that path; suspect layout noise).
+
+**Pinned fresh-JVM pairs, C vs A** (`-Pscenario=HATCHES,PLUNGE,SETUP_MACRO,GAPS,QUARRY,SHORELINE,SHORT`,
+A C C A A C C A, 01:31–01:51; per-pair deltas then pooled): QUARRY −5.9 / −4.1 / −1.1 / −9.0 (**−5.1%**),
+SHORELINE −10.4 / −5.6 / −2.5 / −4.1 (**−5.7%**), GAPS −1.2 / −3.8 / −6.3 / +1.0 (−2.6%), SETUP_MACRO −0.5 /
++1.1 / +1.2 / −1.7 (**0.0%** — the suite's +5.5% was layout noise), SHORT +2.6 / +0.3 / −0.6 / +4.1 (+1.6%,
+inside noise; the one new flat-pop cost is the `nodeDepthByte = -1` store). **HATCHES and PLUNGE are
+INCONCLUSIVE tonight:** their JMH error bars in BOTH arms were 20–75% of the mean (HATCHES 83 ± 18, PLUNGE
+184 ± 138 in single runs — bimodal timing on those two fixtures, not seen in the full-suite runs where PLUNGE
+read ±2.5), and the pair deltas swing −12.6…+44.4%. No regression can be called on them either way; a quiet-
+machine re-run is needed if the owner wants the PLUNGE five-hop cost quantified. **Search-side verdict for
+gates 1+2: KEEP** (targeted wins ≥3% on QUARRY/SHORELINE/CUSHION/UPOVER_WALL/LATTICE with same sign in every
+order, guards flat, no confirmed regression). The build-side verdict is below and it BLOCKS landing until fixed.
+
+**PatchStormBenchmark** (ns/patch, A B C C B A, 01:10–01:25): **A** nibble · **B** bits + `SHELL` maintained ·
+**C** bits, `SHELL_MAINTAIN=false`. Order-1 readings of B on the four dry scenarios (+15…+18%) collapsed to
+≈0% in order 2 — a position effect (B ran second in the first cycle, straight after the pathfinder phase); the
+same-sign rows are the verdict:
+
+| scenario | A ns | B bits + SHELL | C bits, no SHELL |
+|---|---|---|---|
+| WATER (ocean column, water↔stone/air) | 1986 | +19.0 / +19.5 (**+19.3**) | +2.3 / +0.3 (+1.3) |
+| POND (lake in strata, water↔stone) | 2233 | +10.3 / +8.9 (**+9.6**) | +3.4 / +4.4 (+3.9) |
+| ARC (air↔cobweb/vine, the JUMP_CLEAR window) | 2137 | +5.3 / +2.8 (+4.1) | +3.8 / +3.2 (+3.5) |
+| SCATTER | 2180 | +17.7 / +0.1 | +2.7 / +0.4 (+1.5) |
+| DIG | 2188 | +15.6 / −0.4 | +1.3 / −1.4 (−0.1) |
+| TOGGLE | 1986 | +17.0 / −0.3 | +2.2 / −1.7 (+0.2) |
+| SEAM | 2569 | +15.4 / +0.8 | +2.0 / +0.6 (+1.3) |
+
+Reading: the gate-1+2 repair (`patchFloorBits` + `patchJumpClear`, arm C) costs +1…+4% per patch — inside the
+standing ≤+10% bar and the design's own ≤+5% expectation. **`SHELL` maintenance fails gate 3's own criterion:**
++19% on every water patch and +10% on the pond, same sign both orders, for a bit nothing reads now that gate 4
+is refuted. Recommendation: `SHELL_MAINTAIN` default false (one line; the bit then reads "shell" everywhere,
+i.e. safe) or delete the bit outright before landing.
+
+**ChunkBuildBenchmark `navgrid` stage** (µs per 24-section column: classify + flags + depth; A B C C B A,
+01:25–01:31), same arms:
+
+| terrain | A µs | B bits + SHELL | C bits, no SHELL |
+|---|---|---|---|
+| SURFACE | 364 | +35.0 / +28.1 (**+31.6**) | +37.1 / +34.5 (**+35.8**) |
+| OCEAN | 441 | +66.8 / +61.8 (**+64.3**) | +49.5 / +47.9 (**+48.7**) |
+| CAVE | 1415 | +9.5 / +2.4 (+6.0) | +6.8 / +11.8 (**+9.3**) |
+
+**This is the night's real regression and it is the bits SWEEP, not SHELL:** with SHELL off the navgrid stage is
++36% on SURFACE and +49% on OCEAN (CAVE, dominated by classify/flags over a mixed palette, +9%). Cause (read
+from the code, not yet profiled): per cell the bits sweep decodes the 64-bit descriptor and evaluates
+`isStandable`, `scanTransparent` (3 field tests) and `uninterrupted` (5 field tests) plus two saturating
+counters and the delay-line read-modify-write into row y−4, where the nibble sweep decoded once and tested
+`isStandable`. The classify pass has ~1024 navtypes at most, so all four predicates are a function of the
+10-bit navtype: a per-navtype class byte table (L1-resident) turns the per-cell work into one byte load and
+a few bit ops. Built and measured as the next step (§15.6a); the arc does not land with this regression.
+
+**§15.6a — the class table did NOT fix it** (commit `6d3885a`: `NavSectionBuilder.DEPTH_CLASS`, one byte load per
+cell for standable/transparent/uninterrupted/water/scatter; the JUMP_CLEAR carry moved from an ascending delay
+line with a second depth write into the descending runUp sweep's existing store; byte-identical, 1228/0/0).
+Re-bench A C C A, 02:04–02:09, landing config (bits, SHELL off) vs nibble: **SURFACE +28.2 / +29.0 (+28.6%),
+OCEAN +32.4 / +33.4 (+32.9%), CAVE +35.8 / +36.2 (+36.0%)**. So the per-cell predicate arithmetic was not the
+cost. What remains structurally different per cell: the bits ascending sweep carries two per-column arrays
+(standable + transparent run) instead of one count, and the bits descending sweep adds the JUMP_CLEAR carry
+(load/test/min/store + OR) to every cell of the runUp sweep — on SURFACE/OCEAN that is every sky cell of a
+24-section column. The nibble sweep is ~10 ops per cell; the depth pass is evidently a large enough share of
+the navgrid stage that +6…+10 ops per cell over two sweeps is +30%. **Not landed with the bits layout as the
+default.** Next step (not built): a per-section uniform-air/uniform-solid fast path in BOTH depth sweeps (the
+classify pass already knows uniform sections; in a uniform-air section every row past the first four is the
+saturated byte and JUMP_CLEAR is decidable from the section above), and/or a JFR attribution of the navgrid
+stage under both arms (`-Pprof=cpu` on `ChunkBuildBenchmark.navgrid -Pscenario=SURFACE`) before any further
+change.
+
+### 15.7 Tooling that landed with the arc
+
+- **`TraceOracleTest` + `scripts/trace-oracle.ps1 -Arm <name> [-Pins "Class.FIELD=value;…"]` +
+  `scripts/trace-diff.ps1 -A <arm> -B <arm>`** — the rebuilt cross-invocation byte-identity oracle: all 22
+  scenarios with `BlockPathfinder.TRACE` on, E/C lines + a footer (expansions/partial/budgetHit/found/cost
+  bits/steps), one arm per gradle invocation (refuses to run if `MiningModel` is already baked), extra pins via
+  `-Ptracepin.<Class>.<FIELD>=<value>` (reflection; `static final` fails loudly), files under
+  `versions/1.21.11/build/trace-oracle/<arm>/` (COAST 27 MB, FLOOD 6.7 MB). An ungated sibling test pins the
+  scenario table against the bench's `@Param` so a new scenario cannot be missed.
+- **`COAST`** — the water-flood fixture (DenseWorld, chunks 0..3, y 0..63): ocean x 0..31 / z 0..51 / y 3..40,
+  beach x 32..35 at y=40, plateau x ≥ 36 to y=52 with a sheer 12-high face, headland x 0..35 / z 52..63 to
+  y=52, the ONLY way up a 1-wide staircase at x=36, z 0..11 (floor y=40+z); start (34,40,46), goal (4,52,60);
+  `COAST_CAPS` mortal walk-only, maxNodes 40,000. Unfixed: 40,001 pops, wet share 1.000, ~510 ns/pop. The
+  drained copy (`buildCoastWorld(null)`) FINDS in 309 pops / 123 steps, which is the sanity's reachability
+  proof. The sanity is arm-aware and tallies a traced census (`outcomes={OK,worse,suppressed}`).
+- `PatchStormBenchmark` `WATER` / `POND` / `ARC`; `ChunkBuildBenchmark` `OCEAN`; `-Pdepthlayout`, `-Pjumpclear`,
+  `-Pshell` (and `-Pflood` on `wsf-g4`) arms; `BenchFixtureSmokeTest`; `/bot probe` depth-byte decode.
+- **Trap: `-Pdepth` cannot be a Gradle property name.** Gradle's `Project` has a built-in `depth` property (the
+  project's nesting level), so `project.property("depth")` returns `1` for every version node and the bench arm
+  silently read `depthLayout = "1"`. The Gradle-side name is `-Pdepthlayout` (system property stays `depth`).
+
+### 15.8 Open for the owner (in order of consequence)
+
+1. **Gate 4 is dead as designed.** Decide: delete `wsf-g4`, or keep the counterexample tests as a guard against
+   re-proposal. Recommendation: keep `WaterFloodSuppressionTest`'s worlds (they are cheap and pin the four
+   failure classes) and delete the suppression code.
+2. **Landing shape for gates 1–3** (after §15.6): if the bits layout wins, delete the nibble arm (the losing arm
+   never stays) — `DepthArm`, `Fall`'s nibble block, `computeDepth`'s nibble sweep, `patchFloorGap`'s nibble
+   branch, `floorGapAt`; if it loses, revert gates 1–3 entirely (the `SHELL` bit has no consumer now).
+3. **`SHELL` without a consumer:** it costs a gather per water cell at build and a re-derive per water cell per
+   patch (§15.6). With gate 4 refuted it is pure cost until a heuristic-side consumer exists — default
+   `SHELL_MAINTAIN=false`, or drop the bit and keep bit3 free.
+4. The job-2 trample-landing correction (R-JOB2) is a behaviour change in-game on farmland under ledges.
+5. The chunk-UNLOAD `SHELL` gap (§15.4) if the bit stays.
+6. The real water-flood fix: heuristic information (region cost field as the block-tier h floor, or a
+   per-search "water body is a dead end" signal). Not designed; `COAST` is the fixture to measure it on.
