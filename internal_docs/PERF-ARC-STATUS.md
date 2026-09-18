@@ -1390,6 +1390,32 @@ saturated byte and JUMP_CLEAR is decidable from the section above), and/or a JFR
 stage under both arms (`-Pprof=cpu` on `ChunkBuildBenchmark.navgrid -Pscenario=SURFACE`) before any further
 change.
 
+**§15.6b — JFR attribution of the navgrid stage (SURFACE, `-Pprof=cpu`, one JVM per arm, 02:15; samples whose
+stack contains the build):** nibble arm 827 samples — `sweepFloorNibble` 55.5% inclusive (44.1% self +
+`NavBlock.descriptor` 11.5%), `sweepRunUp` 23.1%, classify 12.9%, flags 3.4%: **the depth pass is ~78% of the
+navgrid stage on a sky-dominated column** (classify and flags already bypass uniform-air sections; the depth
+sweeps do not). Bits arm 898 samples — `sweepFloorBits` 41.4%, `sweepRunUpAndJumpClear` 42.8%. Scaling by the
+measured column times (436 µs vs 563 µs): ascending sweep 242 → 233 µs (the class table BEAT the nibble's
+descriptor decode), descending sweep 101 → 241 µs (**2.4×**). The whole +29% is the JUMP_CLEAR carry riding the
+descending sweep over every cell of the column — the nibble sweeps run at ~2.5 ns per cell, so ~6 extra ops per
+cell is +140 µs per 24-section column. Conclusion: **there is no per-cell budget for a fourth column fact; the
+bit is affordable only by NOT visiting cells** — a uniform-section fast path in both depth sweeps (the classify
+pass already knows a section is uniform air/solid: in uniform air every row past the first four is the saturated
+byte and JUMP_CLEAR is decidable from the section above; in uniform solid every row is STANDABLE_BELOW with runUp
+saturating), which would also cut the nibble arm's own sky cost. Not built tonight. Until then the bits layout
+stays flag-OFF in-game.
+
+### 15.6c Landed (02:20–02:45)
+
+Gates 1–3 + the class table are on `core` (replayed as `86d95cb…6095ffd`: the work branch descends from
+`mc-1.21`, so a merge would have dragged the era lineage onto core — the landing agent cherry-picked only the
+arc's commits, holding core's `build.gradle.kts`), merged into `mc-1.21` (`77a140d`) and `main` (`7c00295`).
+Gates: mc-1.21 `:1.21.11:test` 1227/0/0, `chiseledCompileCommon` all 28 versions green, main `:26.2:compileJava`
+green. **Defaults as landed: `DEPTH_LAYOUT_BITS=false` (today's nibble behaviour in-game), `DEEP_MODE=DEEP4_ITER`,
+the four JUMP_CLEAR consumer flags true (inert under nibble), `SHELL_MAINTAIN=false`.** The bench arms
+(`-Pdepthlayout`, `-Pjumpclear`, `-Pshell`) and the trace-oracle `test`-task forwards are era-owned on mc-1.21
+only. Gate 4 stays on `wsf-g4`. Nothing pushed.
+
 ### 15.7 Tooling that landed with the arc
 
 - **`TraceOracleTest` + `scripts/trace-oracle.ps1 -Arm <name> [-Pins "Class.FIELD=value;…"]` +
