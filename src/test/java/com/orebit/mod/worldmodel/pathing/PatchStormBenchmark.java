@@ -66,6 +66,12 @@ public class PatchStormBenchmark {
     @Param({"SCATTER", "DIG", "TOGGLE", "SEAM"})
     private String scenario;
 
+    /** The depth-byte LAYOUT arm ({@link DepthArm}; {@code -Pdepth=}). {@code nibble} = the historical
+     *  fixpoint floorGap repair; any bits arm = the bounded exact predicate-bit repair. Applied before the
+     *  column is built. */
+    @Param({"nibble"})
+    private String depthLayout;
+
     private static final int SECTIONS = 6;    // y 0..95
     private static final int SURFACE_TOP = 44; // grass at y=44; stone 1..40, dirt 41..43, bedrock 0
 
@@ -90,6 +96,7 @@ public class PatchStormBenchmark {
             bootstrapped = true;
         }
 
+        DepthArm.apply(depthLayout); // before the column is built: a grid is built and patched under one layout
         column = buildStrataColumn();
         buildOps();
     }

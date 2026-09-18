@@ -912,11 +912,23 @@ public final class Parkour implements Movement {
                 //
                 // Raw grid read, so trusted only when maintained AND no path edit intersects the column --
                 // the same two-part gate Fall applies to its own floorGap fast path.
+                //
+                // BITS layout (gate 1): the reject is `DEEP_4 set` — four scan-transparent (hence
+                // non-standable) rows y-1..y-4 ⊇ y-1..y-capsDrop (capsDrop <= 3), so no landing exists in
+                // the window and the loop below could only run to exhaustion: a superset reject, exact for
+                // the outcome. UNKNOWN-pair test first (the 0xFF fill reads the bit SET); the edits gate
+                // covers exactly the four rows the bit summarises.
                 boolean scanDead = false;
                 if (NIBBLE_DOWNSCAN) {
-                    int fg = ctx.floorGapAt(cx, y, cz);
-                    scanDead = fg != TraversalGrid.DEPTH_UNKNOWN && fg >= capsDrop
-                            && ctx.editsDisjointFromColumn(cx, y - capsDrop, y - 1, cz);
+                    if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+                        int b = ctx.depthByteAt(cx, y, cz);
+                        scanDead = !TraversalGrid.depthUnknown(b) && TraversalGrid.deep4(b)
+                                && ctx.editsDisjointFromColumn(cx, y - TraversalGrid.DEEP_4_ROWS, y - 1, cz);
+                    } else {
+                        int fg = ctx.floorGapAt(cx, y, cz);
+                        scanDead = fg != TraversalGrid.DEPTH_UNKNOWN && fg >= capsDrop
+                                && ctx.editsDisjointFromColumn(cx, y - capsDrop, y - 1, cz);
+                    }
                 }
                 float descTransit = 0f; // descended-cell surcharges, accumulated during detection
                 for (int dr = 1; !scanDead && dr <= capsDrop; dr++) {

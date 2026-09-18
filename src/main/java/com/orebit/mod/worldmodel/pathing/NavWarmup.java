@@ -267,13 +267,19 @@ public final class NavWarmup {
         // instance-shared cells must hold identical depth values (same rule as the JMH fixtures).
         NavSection wallAirMid = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.computeFlags(wallAirMid.getTraversalGrid(), true, null);
+        // So does the pond column, since 2026-09-17: under the BITS depth layout water is NOT
+        // scan-transparent (TraversalGrid's layout note), so the transparent run entering y=16 is 13 over
+        // the pond (rows 3..15) against a saturated 14 over the flat ground — DEEP_14 differs at y=16.
+        // (Under the nibble layout both saturate, which is why one instance used to serve.)
+        NavSection pondAirMid = NavSection.create(BlockPos.ZERO);
+        NavSectionBuilder.computeFlags(pondAirMid.getTraversalGrid(), true, null);
 
         NavSection[] flatColumn = { ground, airMid, airMid, airTop };
         NavSection[] wallColumn = { wallLow, wallAirMid, airMid, airTop };
-        NavSection[] pondColumn = { pondLow, airMid, airMid, airTop };
-        // Depth sweep per column, matching the live ChunkNavBuilder pass 3 (see the class doc). The pond
-        // column's shared air slots re-derive the flat column's exact values (water is not standable, so
-        // its gaps saturate identically); the wall's divergent slot is the distinct wallAirMid above.
+        NavSection[] pondColumn = { pondLow, pondAirMid, airMid, airTop };
+        // Depth sweep per column, matching the live ChunkNavBuilder pass 3 (see the class doc). The slot-2
+        // air section is shared by all three columns: every column's run/gap has saturated by y=32, so the
+        // three sweeps write identical bytes into it; each column's divergent slot 1 is its own instance.
         NavSectionBuilder.computeDepth(flatColumn);
         NavSectionBuilder.computeDepth(wallColumn);
         NavSectionBuilder.computeDepth(pondColumn);
@@ -286,7 +292,7 @@ public final class NavWarmup {
         chunks.put(NavStore.key(0, 1), wallColumn);
         chunks.put(NavStore.key(2, -2), pondColumn); // the pond chunk (x 32..47, z -32..-17)
 
-        return new NavSection[] { ground, airMid, airTop, wallLow, wallAirMid, pondLow };
+        return new NavSection[] { ground, airMid, airTop, wallLow, wallAirMid, pondLow, pondAirMid };
     }
 
     /** Stone plane at local y=0, air navtypes above (flags 0 — {@code computeFlags} recomputes them). */

@@ -373,14 +373,16 @@ public final class NavGridView {
     }
 
     /**
-     * The E3 floorGap nibble at world cell {@code (x,y,z)} ({@link TraversalGrid#floorGap}), or
-     * {@link TraversalGrid#DEPTH_UNKNOWN} where that chunk's nav data isn't built. Resolution shares the
-     * same per-search chunk cache as {@link #packedAt}. There are TWO consumers, and the free-second-resolve
-     * argument covers only one (corrected 2026-08-11, which named {@code Fall} as "the consumer"):
-     * {@code Fall} reads the flags slot of the same cell immediately before, so its call really is a
-     * cache-key compare plus an array index; {@code WalkOff} reads the nibble as the FIRST touch of that
-     * cell in each direction — by design, since on flat ground it alone ends the direction — and so pays a
-     * full resolve.
+     * NIBBLE layout ({@link TraversalGrid#DEPTH_LAYOUT_BITS} false): the E3 floorGap nibble at world cell
+     * {@code (x,y,z)} ({@link TraversalGrid#floorGap}), or {@link TraversalGrid#DEPTH_UNKNOWN} where that
+     * chunk's nav data isn't built. Resolution shares the same per-search chunk cache as {@link #packedAt}.
+     * There are FOUR consumers ({@code Fall}, {@code WalkOff}, {@code Parkour}'s falling down-scan and
+     * {@code Climb}'s standability guard — the Javadoc said two until 2026-09-17), and the
+     * free-second-resolve argument covers only some: {@code Fall} reads the flags slot of the same cell
+     * immediately before, so its call really is a cache-key compare plus an array index; {@code WalkOff}
+     * reads the nibble as the FIRST touch of that cell in each direction — by design, since on flat ground
+     * it alone ends the direction — and so pays a full resolve. Under the BITS layout the same consumers
+     * read {@link #depthByteAt} instead.
      */
     public int floorGapAt(int x, int y, int z) {
         if (DEPTH_VIA_CACHE) {
@@ -390,6 +392,31 @@ public final class NavGridView {
         }
         NavSection section = sectionAt(x, y, z);
         return section == null ? TraversalGrid.DEPTH_UNKNOWN : section.getFloorGap(x & 15, y & 15, z & 15);
+    }
+
+    /**
+     * The whole LIVE depth byte at world cell {@code (x,y,z)} as an unsigned {@code 0..255} int
+     * ({@link TraversalGrid#depthByte}) — the BITS-layout read ({@link TraversalGrid#DEPTH_LAYOUT_BITS}).
+     * Where that chunk's nav data isn't built it reports {@code 0xFF}, which the layout's UNKNOWN-pair test
+     * ({@link TraversalGrid#depthUnknown}) answers "no claim" for, so a consumer needs no separate unbuilt
+     * test. Same resolution shape as {@link #floorGapAt} on either {@link #DEPTH_VIA_CACHE} arm; the byte is
+     * never overlaid by the per-search edit overlay, so every consumer keeps its edits trust gate.
+     */
+    public int depthByteAt(int x, int y, int z) {
+        if (DEPTH_VIA_CACHE) {
+            byte[] d = depthArrayAt(x, y, z);
+            return d == null ? (TraversalGrid.DEPTH_UNKNOWN_BYTE & 0xFF)
+                    : d[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] & 0xFF;
+        }
+        NavSection section = sectionAt(x, y, z);
+        return section == null ? (TraversalGrid.DEPTH_UNKNOWN_BYTE & 0xFF)
+                : section.getDepthByte(x & 15, y & 15, z & 15);
+    }
+
+    /** Test seam: the section map this view reads (package-private — the depth-identity oracle erases
+     *  depth bytes on a built fixture through it). */
+    ConcurrentHashMap<Long, NavSection[]> sectionMap() {
+        return chunks;
     }
 
     /**

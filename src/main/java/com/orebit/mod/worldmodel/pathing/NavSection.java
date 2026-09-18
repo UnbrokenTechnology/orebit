@@ -57,9 +57,14 @@ public class NavSection {
         return grid.packed(x, y, z);
     }
 
-    /** The E3 floorGap nibble at this cell (see {@link TraversalGrid#floorGap}). */
+    /** The E3 floorGap nibble at this cell (see {@link TraversalGrid#floorGap}; NIBBLE layout only). */
     public int getFloorGap(int x, int y, int z) {
         return grid.floorGap(x, y, z);
+    }
+
+    /** The whole depth byte at this cell, unsigned (see {@link TraversalGrid#depthByte}; the BITS-layout read). */
+    public int getDepthByte(int x, int y, int z) {
+        return grid.depthByte(x, y, z);
     }
 
     /** The E4 runUp nibble at this cell (see {@link TraversalGrid#runUp}). */

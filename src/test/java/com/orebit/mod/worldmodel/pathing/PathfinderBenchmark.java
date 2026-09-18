@@ -157,6 +157,16 @@ public class PathfinderBenchmark {
     @Param({"true"})
     private String depthCache;
 
+    /**
+     * The depth-byte LAYOUT arm ({@link DepthArm}): {@code nibble} (the historical exact floorGap nibble —
+     * the default, so the suite numbers stay comparable) / {@code deep14} / {@code deep4} / {@code deep4iter}
+     * (the predicate-bit layout with {@code Fall}'s three window-skip shapes). Pinned with
+     * {@code -Pdepth=}; applied in {@link #setup} BEFORE any fixture is built, because a grid must be built
+     * and read under one layout. Search results are byte-identical across arms ({@code DepthIdentityTest}).
+     */
+    @Param({"nibble"})
+    private String depthLayout;
+
     private NavGridView grid;
     private BlockPos start;
     private BlockPos goal;
@@ -219,6 +229,8 @@ public class PathfinderBenchmark {
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_REJECT = j1;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_LANDING = j2;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_WINDOW = j3;
+        // The depth-byte layout arm — BEFORE the switch below builds a single fixture.
+        DepthArm.apply(depthLayout);
 
         switch (scenario) {
             case "TOWER":
@@ -1462,15 +1474,23 @@ public class PathfinderBenchmark {
         NavSection sec0 = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.classifyInto(s0, false, sec0.getTraversalGrid());
 
-        // Sections 1..3: all air (the water tops out at y=6, well inside section 0).
+        // Sections 1..3: all air (the water tops out at y=6, well inside section 0). Slot 1 gets its OWN
+        // instance (unlike buildFlatChunks): under the BITS depth layout water is not scan-transparent, so
+        // the transparent run entering y=16 is 9 (rows 7..15) — DEEP_14 stays clear until y=21 — while the
+        // slot-2 pass sees a saturated run; a shared instance would end up holding the slot-2 bytes for
+        // rows 16..20, a false DEEP_14 claim over the water. Instance-shared cells must hold identical
+        // depth values (the buildFlatChunks rule); under the nibble layout both slots saturate, which is
+        // why one instance used to serve.
         PalettedContainer<BlockState> airStates = new PalettedContainer<>(
                 air, Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY));
+        NavSection airLow = NavSection.create(BlockPos.ZERO);
+        NavSectionBuilder.classifyInto(airStates, true, airLow.getTraversalGrid());
         NavSection airMid = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.classifyInto(airStates, true, airMid.getTraversalGrid());
         NavSection airTop = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.classifyInto(airStates, true, airTop.getTraversalGrid());
 
-        NavSection[] column = { sec0, airMid, airMid, airTop }; // y 0..63
+        NavSection[] column = { sec0, airLow, airMid, airTop }; // y 0..63
         NavSectionBuilder.computeDepth(column);
         return column;
     }

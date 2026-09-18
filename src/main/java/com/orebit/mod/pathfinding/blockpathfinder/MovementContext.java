@@ -1424,20 +1424,36 @@ public final class MovementContext {
     }
 
     /**
-     * The E3 floorGap nibble at cell {@code (x,y,z)} ({@link TraversalGrid#floorGap}) —
-     * {@link TraversalGrid#DEPTH_UNKNOWN} where unbuilt or unmaintained, in which case the caller
-     * legacy-scans.
+     * NIBBLE layout ({@link TraversalGrid#DEPTH_LAYOUT_BITS} false): the E3 floorGap nibble at cell
+     * {@code (x,y,z)} ({@link TraversalGrid#floorGap}) — {@link TraversalGrid#DEPTH_UNKNOWN} where unbuilt
+     * or unmaintained, in which case the caller legacy-scans.
      *
-     * <p><b>Two consumers, and the free-second-resolve argument holds for only one</b> (corrected
-     * 2026-08-11 — this named {@code Fall} as "the consumer"). {@code Fall} reads it right after
+     * <p><b>Four consumers</b> — {@code Fall} (jobs 1/2/3), {@code WalkOff} (the {@code fg == 0} reject),
+     * {@code Parkour} (the falling down-scan's {@code fg >= capsDrop} reject) and {@code Climb} (the
+     * {@code fg <= 1} standability guard); this Javadoc said two until 2026-09-17 — and the
+     * free-second-resolve argument holds for only some. {@code Fall} reads it right after
      * {@link #flagsAt} on the SAME cell, so its resolve really is a cache-key compare plus an array index.
      * {@code WalkOff} reads it as the FIRST touch of that cell in each direction — deliberately, since on
      * flat ground the nibble alone ends the direction and is the whole per-direction cost — so it pays a
-     * full resolve. Both are correct; only the cost reasoning differs.
+     * full resolve. All are correct; only the cost reasoning differs. Under the BITS layout the same four
+     * read {@link #depthByteAt}.
      */
     public int floorGapAt(int x, int y, int z) {
         if (ReadCensus.ENABLED) ReadCensus.readFloorGap(x, y, z);
         return grid.floorGapAt(x, y, z);
+    }
+
+    /**
+     * BITS layout ({@link TraversalGrid#DEPTH_LAYOUT_BITS} true): the whole LIVE depth byte at cell
+     * {@code (x,y,z)} as an unsigned int ({@link com.orebit.mod.worldmodel.pathing.NavGridView#depthByteAt});
+     * {@code 0xFF} where unbuilt. The caller tests {@link TraversalGrid#depthUnknown} FIRST (the pair test
+     * is what makes the 0xFF fill read as "no claim"), then the bit it needs, and keeps the
+     * {@link #editsDisjointFromColumn} trust gate over exactly the rows that bit summarises — the byte is
+     * committed state and never sees the path's own edits. Same resolve cost as {@link #floorGapAt}.
+     */
+    public int depthByteAt(int x, int y, int z) {
+        if (ReadCensus.ENABLED) ReadCensus.readDepthByte(x, y, z);
+        return grid.depthByteAt(x, y, z);
     }
 
     /**

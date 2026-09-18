@@ -192,6 +192,12 @@ class ScatterPatchIdentityTest {
 
     @Test
     void patchPathIsByteIdenticalToRebuild() {
+        // Under BOTH depth-byte layouts: the assertion compares depth bytes too, so it also pins the
+        // bits-layout patch repair against a from-scratch bits-layout build (gate 1).
+        DepthArm.forBothLayouts(this::patchPathIsByteIdenticalToRebuildBody);
+    }
+
+    private void patchPathIsByteIdenticalToRebuildBody() {
         List<Edit> edits = edits();
 
         // ORACLE — apply every edit to the block states, then FULL rebuild of the post-edit column.
@@ -230,6 +236,10 @@ class ScatterPatchIdentityTest {
      */
     @Test
     void seamAndWaterTransitionsLandOnTheRightBits() {
+        DepthArm.forBothLayouts(this::seamAndWaterTransitionsLandOnTheRightBitsBody);
+    }
+
+    private void seamAndWaterTransitionsLandOnTheRightBitsBody() {
         NavSection[] g = fullBuild(initialStates());
 
         // Pre-edit: the BUILD scatter set the fluid bit in both seam directions, for both fluids — and the

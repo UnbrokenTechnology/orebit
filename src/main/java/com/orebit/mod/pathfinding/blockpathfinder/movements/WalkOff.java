@@ -5,6 +5,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.MovePlan;
 import com.orebit.mod.pathfinding.blockpathfinder.Movement;
 import com.orebit.mod.pathfinding.blockpathfinder.MovementContext;
 import com.orebit.mod.pathfinding.blockpathfinder.SteerControl;
+import com.orebit.mod.worldmodel.pathing.TraversalGrid;
 
 /**
  * WalkOff — a no-jump crossing (MOVEMENT-DESIGN Tier 1, {@code DESIGN walkoff}): from a standing floor cell
@@ -37,9 +38,10 @@ import com.orebit.mod.pathfinding.blockpathfinder.SteerControl;
  *       the eligibility gate §7): a sprint walk-off needs real ground to accelerate off, so a vine / ladder
  *       climbing state is refused exactly as a jump is — and honey / cobweb-body are both solid footing, so
  *       this doesn't narrow them.)</li>
- *   <li>{@code floorGapAt(gx,y,gz) != 0} — the cheap resident-nibble reject: {@code fg==0} means
- *       {@code (gx,y-1)} is standable, i.e. this is a {@link Descend}, not a gap (reuses the exact nibble
- *       {@link Fall} reads; UNKNOWN falls through to the explicit reads below, which are the authority).</li>
+ *   <li>{@code floorGapAt(gx,y,gz) != 0} (nibble layout) / {@code STANDABLE_BELOW} clear (bits layout) —
+ *       the cheap resident-depth reject: standable at {@code (gx,y-1)} means this is a {@link Descend}, not
+ *       a gap (reuses the exact depth byte {@link Fall} reads; UNKNOWN falls through to the explicit reads
+ *       below, which are the authority).</li>
  *   <li>{@code (gx,y)} and {@code (gx,y-1)} both {@code passable} and NOT {@code standable} — the air gap
  *       the feet transit / descend through (a floor at either is a {@link Descend}/flat {@link Traverse}).</li>
  *   <li>{@code (gx,y+1)},{@code (gx,y+2)} clear ({@link MovementContext#HEADROOM_WALK}, with the
@@ -114,11 +116,19 @@ public final class WalkOff implements Movement {
             int gx = x + dx, gz = z + dz;      // gap column (1 away)
             int lx = x + 2 * dx, lz = z + 2 * dz; // landing column (2 away)
 
-            // (#2) cheap resident-nibble reject: fg==0 ⇒ (gx,y-1) standable ⇒ a Descend, not a gap. Safe as a
+            // (#2) cheap resident-depth reject: standable at (gx,y-1) ⇒ a Descend, not a gap. Safe as a
             // standalone reject — the nibble reads 0 ONLY when a standable-at-y-1 was actually computed;
             // UNKNOWN reads 15 (never 0), so this never wrongly skips a real gap, and the explicit (gx,y-1)
-            // read below is the authority either way. One resident nibble in the common (flat/step-down) case.
-            if (ctx.floorGapAt(gx, y, gz) == 0) continue;
+            // read below is the authority either way. One resident read in the common (flat/step-down) case.
+            // BITS layout: the same predicate is STANDABLE_BELOW, trusted only after the UNKNOWN-pair test
+            // (the 0xFF fill reads that bit SET). No edits gate here, as before: a path that BROKE (gx,y-1)
+            // still sees the live "standable" and refuses this direction — fewer edges, never a wrong one.
+            if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+                int b = ctx.depthByteAt(gx, y, gz);
+                if (!TraversalGrid.depthUnknown(b) && TraversalGrid.standableBelow(b)) continue;
+            } else if (ctx.floorGapAt(gx, y, gz) == 0) {
+                continue;
+            }
 
             // (#6) landing floor standable, one below — read its slot once. Cheapest strong discriminator:
             // most gaps have no floor exactly 2-out/1-down, so this rejects the bulk after one resolve.

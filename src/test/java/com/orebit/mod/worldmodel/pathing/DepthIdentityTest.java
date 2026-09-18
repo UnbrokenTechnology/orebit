@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterAll;
@@ -19,24 +18,37 @@ import com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder;
 import com.orebit.mod.pathfinding.blockpathfinder.BotCaps;
 import com.orebit.mod.pathfinding.blockpathfinder.RegionBound;
 import com.orebit.mod.pathfinding.blockpathfinder.StepEdits;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.Fall;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
 
 /**
- * Byte-identity harness for the floorGap/runUp depth-nibble consumers ({@code Fall}'s exact-landing fast
- * path, {@code CuboidExtractor}'s run-chain column mode + Y-travel slab skip): a search over a
- * depth-MAINTAINED grid must produce <b>exactly</b> the results of the same search over the same grid with
- * its depth erased to {@link TraversalGrid#DEPTH_UNKNOWN} (the single-section-producer regime, where every
- * consumer takes its legacy scan) — same expansion count, same found/partial status, same waypoints, same
- * per-step movements, same break/place edits, same bit-exact cost. Both nibbles are memoizations of
- * predicates the legacy scans already evaluate over the same resident data, so any divergence is a bug,
- * not a tuning question. ({@code DepthNibbleTest} proves the stored values themselves brute-force-exact;
- * this proves the CONSUMERS translate them into identical search behaviour.)
- *
- * <p>Scenarios are the JMH fixtures (including the Fall-heavy CLIFFS), reused from
- * {@link PathfinderBenchmark} so the guarded surface matches what gets timed.
+ * Byte-identity harness for the depth-byte consumers ({@code Fall}'s fast paths, {@code WalkOff}'s reject,
+ * {@code Parkour}'s down-scan reject, {@code Climb}'s standability guard, {@code CuboidExtractor}'s
+ * run-chain column mode) over EVERY {@link PathfinderBenchmark} scenario — the 21 fixtures the suite
+ * times, built exactly as the benchmark builds them and searched exactly as its measured op does (the
+ * MULTI four-search sequence and the SETUP_MACRO cuboid-bound shape included). Three claims, each a
+ * comparison of a {@link Result} record (expansions, found/partial status, bit-exact cost, per-step
+ * waypoint + movement + break/place edits):
+ * <ul>
+ *   <li><b>maintained == erased</b> (the historical claim): a search over a depth-MAINTAINED grid must equal
+ *       the same search over the same grid with its depth erased to UNKNOWN (the single-section-producer
+ *       regime, every consumer legacy-scanning). Run under the NIBBLE layout and under the BITS layout (in
+ *       each of {@code Fall}'s three window-skip shapes).</li>
+ *   <li><b>bits == nibble</b> (gate 1 of the water-surface-flood arc): the same fixture rebuilt under the
+ *       BITS layout ({@link TraversalGrid#DEPTH_LAYOUT_BITS}) and searched with the bit consumers — in each
+ *       {@link Fall#DEEP_MODE} — must equal the NIBBLE-layout search. Same JVM: flip the static, rebuild the
+ *       fixture (a grid is built and read under one layout), search, compare.</li>
+ * </ul>
+ * Every consumer's fast path is a memoization of a predicate the legacy scans already evaluate over the same
+ * resident data (a set DEEP bit certifies cells the scan steps through; STANDABLE_BELOW is the scan's own
+ * standability test), so any divergence is a bug, not a tuning question. ({@code DepthNibbleTest} proves
+ * the stored values themselves brute-force-exact; this proves the CONSUMERS translate them into identical
+ * search behaviour.) The one known non-identity is deliberate and absent from every fixture: the nibble's
+ * job 2 emitted a trample-unsafe (farmland / turtle-egg) landing that the legacy scan refuses, and no
+ * fixture has such a block.
  */
 class DepthIdentityTest {
 
@@ -63,47 +75,91 @@ class DepthIdentityTest {
         Debug.ENABLED = savedDebug;
     }
 
-    private record Scenario(String name, Supplier<ConcurrentHashMap<Long, NavSection[]>> chunks,
-                            BlockPos start, BlockPos goal, RegionBound corridor, BotCaps caps) { }
+    /** How the benchmark's measured op drives the scenario (its {@code KIND_*} dispatch). */
+    private enum Kind { PLAIN, MULTI, SETUP, SETUP_MACRO }
 
-    private static Scenario sc(String name, Supplier<ConcurrentHashMap<Long, NavSection[]>> chunks,
-                               BlockPos start, BlockPos goal, RegionBound corridor) {
-        return new Scenario(name, chunks, start, goal, corridor, BotCaps.BREAK_PLACE);
+    private record Scenario(String name, Supplier<NavGridView> view, BlockPos start, BlockPos goal,
+                            RegionBound corridor, BotCaps caps, Kind kind) { }
+
+    private static Scenario sc(String name, Supplier<NavGridView> view, BlockPos start, BlockPos goal,
+                               RegionBound corridor, BotCaps caps) {
+        return new Scenario(name, view, start, goal, corridor, caps, Kind.PLAIN);
     }
 
+    /** The benchmark's scenario table, one entry per {@code @Param scenario} value, in its order. */
     private static List<Scenario> scenarios() {
         List<Scenario> s = new ArrayList<>();
-        // CLIFFS — the targeted Fall-heavy shape: terrace-edge pops with deep open cardinals, every one
-        // taking the nibble's exact-landing or proven-none branch. Walk-only + damage-immune caps,
-        // matching the benchmark (see PathfinderBenchmark.CLIFFS_CAPS).
-        s.add(new Scenario("CLIFFS", PathfinderBenchmark::buildCliffsChunks,
+        s.add(sc("TOWER", PathfinderBenchmark::buildFlatWorld,
+                new BlockPos(8, 0, 8), new BlockPos(8, 30, 8), new RegionBound(-1, 17, 0, 33, -1, 17),
+                BotCaps.BREAK_PLACE));
+        s.add(sc("OPEN", PathfinderBenchmark::buildFlatWorld,
+                new BlockPos(8, 0, 8), new BlockPos(50, 0, 50), null, BotCaps.BREAK_PLACE));
+        s.add(sc("UPOVER_OPEN", PathfinderBenchmark::buildFlatWorld,
+                PathfinderBenchmark.UPOVER_START, PathfinderBenchmark.UPOVER_GOAL,
+                PathfinderBenchmark.UPOVER_CORRIDOR, BotCaps.BREAK_PLACE));
+        s.add(sc("UPOVER_WALL", PathfinderBenchmark::buildWalledWorld,
+                PathfinderBenchmark.UPOVER_START, PathfinderBenchmark.UPOVER_GOAL,
+                PathfinderBenchmark.UPOVER_CORRIDOR, BotCaps.BREAK_PLACE));
+        s.add(sc("SHORT", PathfinderBenchmark::buildFlatWorld,
+                PathfinderBenchmark.SHORT_START, PathfinderBenchmark.SHORT_GOAL, null, BotCaps.BREAK_PLACE));
+        s.add(new Scenario("MULTI", PathfinderBenchmark::buildFlatWorld,
+                PathfinderBenchmark.SHORT_START, PathfinderBenchmark.SHORT_GOAL, null, BotCaps.BREAK_PLACE,
+                Kind.MULTI));
+        // FLOOD — the open-air pillar cone (10001 pops): the proven-none branch en masse, plus
+        // edit-bearing chains that must route Fall back to the legacy scan (the edits-disjoint gate).
+        s.add(sc("FLOOD", PathfinderBenchmark::buildFlatWorld,
+                new BlockPos(8, 0, 8), new BlockPos(8, 100, 8), null, BotCaps.BREAK_PLACE));
+        // CLIFFS — the targeted Fall-heavy shape: terrace-edge pops with deep open cardinals. Walk-only +
+        // damage-immune caps, matching the benchmark (see PathfinderBenchmark.CLIFFS_CAPS).
+        s.add(sc("CLIFFS", PathfinderBenchmark::buildCliffsWorld,
                 PathfinderBenchmark.CLIFFS_START, PathfinderBenchmark.CLIFFS_GOAL, null,
                 PathfinderBenchmark.CLIFFS_CAPS));
-        // FLOOD — the open-air pillar cone (10001 pops): the SAT/proven-none branch en masse, plus
-        // edit-bearing chains that must route Fall back to the legacy scan (the edits-disjoint gate).
-        s.add(sc("FLOOD", PathfinderBenchmark::buildFlatChunks,
-                new BlockPos(8, 0, 8), new BlockPos(8, 100, 8), null));
-        // TOWER — corridor + macro collapse: the Y-travel stage-2 skip on the probe/Pillar extractions.
-        s.add(sc("TOWER", PathfinderBenchmark::buildFlatChunks,
-                new BlockPos(8, 0, 8), new BlockPos(8, 30, 8), new RegionBound(-1, 17, 0, 33, -1, 17)));
-        // UPOVER_* — mixed micro/macro; UPOVER_WALL fragments the boxes so the rectUniform column mode
-        // sees narrow, seam-crossing sub-boxes.
-        s.add(sc("UPOVER_OPEN", PathfinderBenchmark::buildFlatChunks,
-                PathfinderBenchmark.UPOVER_START, PathfinderBenchmark.UPOVER_GOAL,
-                PathfinderBenchmark.UPOVER_CORRIDOR));
-        s.add(sc("UPOVER_WALL", PathfinderBenchmark::buildWalledChunks,
-                PathfinderBenchmark.UPOVER_START, PathfinderBenchmark.UPOVER_GOAL,
-                PathfinderBenchmark.UPOVER_CORRIDOR));
-        // SHORT — the flat beeline: every Fall cardinal is the fg==0 zero-read skip; must stay identical.
-        s.add(sc("SHORT", PathfinderBenchmark::buildFlatChunks,
-                PathfinderBenchmark.SHORT_START, PathfinderBenchmark.SHORT_GOAL, null));
+        s.add(sc("BRIDGE", PathfinderBenchmark::buildBridgeWorld,
+                new BlockPos(8, 0, 8), PathfinderBenchmark.BRIDGE_GOAL, null, PathfinderBenchmark.PLACE_ONLY_CAPS));
+        s.add(sc("SPIRAL", PathfinderBenchmark::buildSpiralWorld,
+                PathfinderBenchmark.SPIRAL_START, PathfinderBenchmark.SPIRAL_GOAL,
+                PathfinderBenchmark.SPIRAL_CORRIDOR, PathfinderBenchmark.PLACE_ONLY_CAPS));
+        s.add(new Scenario("SETUP", PathfinderBenchmark::buildFlatWorld,
+                PathfinderBenchmark.SETUP_START, PathfinderBenchmark.SETUP_GOAL, null, BotCaps.BREAK_PLACE,
+                Kind.SETUP));
+        s.add(new Scenario("SETUP_MACRO", PathfinderBenchmark::buildFlatWorld,
+                PathfinderBenchmark.SETUP_START, PathfinderBenchmark.SETUP_GOAL,
+                PathfinderBenchmark.SETUP_CORRIDOR, BotCaps.BREAK_PLACE, Kind.SETUP_MACRO));
+        s.add(sc("SWIMPOOL", PathfinderBenchmark::buildPoolWorld,
+                PathfinderBenchmark.SWIMPOOL_START, PathfinderBenchmark.SWIMPOOL_GOAL, null, BotCaps.DEFAULT));
+        s.add(sc("SWIM1X1", PathfinderBenchmark::buildPoolWallWorld,
+                PathfinderBenchmark.SWIMPOOL_START, PathfinderBenchmark.SWIM1X1_GOAL, null, BotCaps.DEFAULT));
+        // SHORELINE — the water-refusal guard: every pop's cardinals scan ~197 cells to a refused seabed
+        // landing; the only fixture whose Fall scans reach the water logic (and phase 2) at all.
+        s.add(sc("SHORELINE", PathfinderBenchmark::buildShorelineWorld,
+                PathfinderBenchmark.SHORELINE_START, PathfinderBenchmark.SHORELINE_GOAL, null,
+                PathfinderBenchmark.SHORELINE_CAPS));
+        s.add(sc("HATCHES", PathfinderBenchmark::buildHatchesWorld,
+                PathfinderBenchmark.HATCHES_START, PathfinderBenchmark.HATCHES_GOAL, null,
+                PathfinderBenchmark.HATCHES_CAPS));
+        // LATTICE — ladder curtains over a void: the Climb guard's fixture (a ladder is a non-passable
+        // climbable, transparent to the scan in both layouts).
+        s.add(sc("LATTICE", PathfinderBenchmark::buildLatticeWorld,
+                PathfinderBenchmark.LATTICE_START, PathfinderBenchmark.LATTICE_GOAL, null, BotCaps.DEFAULT));
+        // GAPS — Parkour's emit path over a 24-deep void: the down-scan reject on every gap column.
+        s.add(sc("GAPS", PathfinderBenchmark::buildGapsWorld,
+                PathfinderBenchmark.GAPS_START, PathfinderBenchmark.GAPS_GOAL, null, BotCaps.DEFAULT));
+        s.add(sc("QUARRY", PathfinderBenchmark::buildQuarryWorld,
+                PathfinderBenchmark.QUARRY_START, PathfinderBenchmark.QUARRY_GOAL, null,
+                PathfinderBenchmark.PLACE_ONLY_CAPS));
+        // PLUNGE / CUSHION — the mortal deep drops: both scan phases, the hard refusal and the accepted
+        // soft landing; the fixtures where the iterated DEEP_4 hops run past the phase-1 window.
+        s.add(sc("PLUNGE", PathfinderBenchmark::buildPlungeWorld,
+                PathfinderBenchmark.PLUNGE_START, PathfinderBenchmark.PLUNGE_GOAL, null, BotCaps.DEFAULT));
+        s.add(sc("CUSHION", PathfinderBenchmark::buildCushionWorld,
+                PathfinderBenchmark.CUSHION_START, PathfinderBenchmark.CUSHION_GOAL, null, BotCaps.DEFAULT));
         return s;
     }
 
     /** Erase every section's depth bytes to UNKNOWN — the "same grid, never column-swept" regime. */
-    private static void eraseDepth(ConcurrentHashMap<Long, NavSection[]> chunks) {
+    private static void eraseDepth(NavGridView view) {
         Set<NavSection> seen = new HashSet<>(); // columns share section instances — erase each once
-        for (NavSection[] column : chunks.values()) {
+        for (NavSection[] column : view.sectionMap().values()) {
             for (NavSection s : column) {
                 if (s != null && seen.add(s)) {
                     java.util.Arrays.fill(s.getTraversalGrid().depthRaw(), TraversalGrid.DEPTH_UNKNOWN_BYTE);
@@ -112,11 +168,11 @@ class DepthIdentityTest {
         }
     }
 
-    private record Result(int expansions, boolean partial, boolean found, int costBits, List<String> steps) { }
+    private record Search(int expansions, boolean partial, boolean found, int costBits, List<String> steps) { }
 
-    private static Result run(Scenario sc, ConcurrentHashMap<Long, NavSection[]> chunks) {
-        BlockPathPlan plan = BlockPathfinder.findPath(new NavGridView(0, chunks), sc.start(), sc.goal(),
-                sc.caps(), sc.corridor());
+    private record Result(List<Search> searches) { }
+
+    private static Search capture(BlockPathPlan plan) {
         List<String> steps = new ArrayList<>();
         if (plan != null) {
             for (int i = 0; i < plan.size(); i++) {
@@ -134,23 +190,121 @@ class DepthIdentityTest {
                 steps.add(sb.toString());
             }
         }
-        return new Result(BlockPathfinder.lastExpansions(), BlockPathfinder.lastWasPartial(), plan != null,
+        return new Search(BlockPathfinder.lastExpansions(), BlockPathfinder.lastWasPartial(), plan != null,
                 plan != null ? Float.floatToIntBits(plan.cost()) : 0, steps);
     }
 
+    /** Drive {@code view} exactly as the benchmark's measured op drives the scenario's kind. */
+    private static Result run(Scenario sc, NavGridView view) {
+        List<Search> out = new ArrayList<>();
+        switch (sc.kind()) {
+            case MULTI -> {
+                // Four consecutive searches — short, long, short, long — each over its OWN fresh view
+                // (the benchmark wraps the prebuilt chunks per search; the chunk map is what matters).
+                var chunks = view.sectionMap();
+                out.add(capture(BlockPathfinder.findPath(new NavGridView(0, chunks),
+                        PathfinderBenchmark.SHORT_START, PathfinderBenchmark.SHORT_GOAL, BotCaps.BREAK_PLACE, null)));
+                out.add(capture(BlockPathfinder.findPath(new NavGridView(0, chunks),
+                        PathfinderBenchmark.UPOVER_START, PathfinderBenchmark.UPOVER_GOAL, BotCaps.BREAK_PLACE,
+                        PathfinderBenchmark.UPOVER_CORRIDOR)));
+                out.add(capture(BlockPathfinder.findPath(new NavGridView(0, chunks),
+                        PathfinderBenchmark.SHORT_START, PathfinderBenchmark.SHORT_GOAL, BotCaps.BREAK_PLACE, null)));
+                out.add(capture(BlockPathfinder.findPath(new NavGridView(0, chunks),
+                        PathfinderBenchmark.UPOVER_START, PathfinderBenchmark.UPOVER_GOAL, BotCaps.BREAK_PLACE,
+                        PathfinderBenchmark.UPOVER_CORRIDOR)));
+            }
+            case SETUP_MACRO -> out.add(capture(BlockPathfinder.findPath(view, sc.start(), sc.goal(),
+                    sc.caps(), null, sc.corridor(), null)));
+            default -> out.add(capture(BlockPathfinder.findPath(view, sc.start(), sc.goal(), sc.caps(),
+                    sc.corridor())));
+        }
+        return new Result(out);
+    }
+
+    /** Build the scenario under the current layout statics and search it. */
+    private static Result maintained(Scenario sc) {
+        return run(sc, sc.view().get());
+    }
+
+    /** Build the scenario under the current layout statics, erase its depth, and search it. */
+    private static Result erased(Scenario sc) {
+        NavGridView view = sc.view().get();
+        eraseDepth(view);
+        return run(sc, view);
+    }
+
+    private static final int[] DEEP_MODES = { Fall.DEEP4_ITER, Fall.DEEP4_SINGLE, Fall.DEEP14 };
+
+    private static String modeName(int mode) {
+        return switch (mode) {
+            case Fall.DEEP4_ITER -> "DEEP4_ITER";
+            case Fall.DEEP4_SINGLE -> "DEEP4_SINGLE";
+            default -> "DEEP14";
+        };
+    }
+
+    /**
+     * Shape guard so an identity can never pass vacuously: FLOOD must be the budget-exhausted partial flood
+     * the benchmark's own sanity run demands (>= 9500 pops); every other scenario must be FOUND and
+     * non-partial (the benchmark's sanity runs assert the same, SETUP/SETUP_MACRO included — the goal sits
+     * inside the arrival tolerance, so the start pop terminates the search with a found plan).
+     */
+    private static void assertShape(Scenario sc, Result r) {
+        Search s = r.searches().get(0);
+        if ("FLOOD".equals(sc.name())) {
+            assertEquals(true, s.partial(), "FLOOD must exhaust its budget (partial)");
+            assertEquals(true, s.expansions() >= 9500, "FLOOD expanded only " + s.expansions());
+        } else {
+            assertEquals(true, s.found(), sc.name() + " must find a path (fixture broken?)");
+            assertEquals(false, s.partial(), sc.name() + " must not be partial");
+        }
+    }
+
+    // ---- the historical claim, both layouts -------------------------------------------------------------
+
     @Test
-    void maintainedGridIsByteIdenticalToUnknown() {
+    void nibbleMaintainedIsByteIdenticalToUnknown() {
+        DepthArm.withLayout(false, () -> {
+            for (Scenario sc : scenarios()) {
+                Result m = maintained(sc);
+                assertShape(sc, m);
+                System.out.println("[DepthIdentityTest] " + sc.name() + " expansions="
+                        + m.searches().get(0).expansions() + " found=" + m.searches().get(0).found()
+                        + " partial=" + m.searches().get(0).partial()
+                        + " steps=" + m.searches().get(0).steps().size());
+                assertEquals(erased(sc), m,
+                        sc.name() + ": nibble-maintained search diverged from the erased-to-UNKNOWN legacy scan");
+            }
+        });
+    }
+
+    @Test
+    void bitsMaintainedIsByteIdenticalToUnknown() {
+        for (int mode : DEEP_MODES) {
+            DepthArm.withLayout(true, () -> {
+                Fall.DEEP_MODE = mode;
+                for (Scenario sc : scenarios()) {
+                    assertEquals(erased(sc), maintained(sc), sc.name() + " [" + modeName(mode)
+                            + "]: bits-maintained search diverged from the erased-to-UNKNOWN legacy scan");
+                }
+            });
+        }
+    }
+
+    // ---- gate 1: the bits layout reproduces the nibble layout's searches, in every DEEP_MODE -----------
+
+    @Test
+    void bitsLayoutIsByteIdenticalToNibbleLayout() {
         for (Scenario sc : scenarios()) {
-            // Maintained: the fixture exactly as the live pipeline builds it (column-swept depth).
-            Result maintained = run(sc, sc.chunks().get());
-
-            // UNKNOWN: a fresh identical fixture with the depth erased — every consumer legacy-scans.
-            ConcurrentHashMap<Long, NavSection[]> erased = sc.chunks().get();
-            eraseDepth(erased);
-            Result legacy = run(sc, erased);
-
-            assertEquals(legacy, maintained,
-                    sc.name() + ": depth-maintained search diverged from the erased-to-UNKNOWN legacy scan");
+            Result[] nibble = new Result[1];
+            DepthArm.withLayout(false, () -> nibble[0] = maintained(sc));
+            for (int mode : DEEP_MODES) {
+                DepthArm.withLayout(true, () -> {
+                    Fall.DEEP_MODE = mode;
+                    assertEquals(nibble[0], maintained(sc), sc.name() + " [" + modeName(mode)
+                            + "]: bits-layout search diverged from the nibble-layout search");
+                });
+            }
         }
     }
 }

@@ -152,6 +152,32 @@ public final class Fall implements Movement {
      * shrink to 1-2 bits and free 2-3 for {@code CAN_JUMP_OVER} + the water-clearance field.
      */
     public static boolean NIBBLE_REJECT = true, NIBBLE_LANDING = true, NIBBLE_WINDOW = true;
+
+    /**
+     * {@link #DEEP_MODE} values — the shape of the BITS-layout window skip (job 3) when
+     * {@link TraversalGrid#DEPTH_LAYOUT_BITS} is on (gate 1 of the water-surface-flood arc,
+     * DESIGN-water-surface-flood.md §1; the A/B matrix the design asks for). In every mode a hop is taken
+     * only over rows a set bit certifies scan-transparent ({@code NavSectionBuilder.scanTransparent} —
+     * built, not standable, not hangable, no fluid), so the legacy loop that resumes at the first unproven
+     * cell sees exactly the stop it would have seen, and emission is byte-identical to the nibble layout
+     * and to the unmaintained legacy scan alike:
+     * <ul>
+     *   <li>{@link #DEEP4_ITER} — hop while {@code DEEP_4} is set at the frontier, four rows per hop,
+     *       through BOTH scan phases (the hop bound is the deepest row either phase could read, and a hop
+     *       past the phase-1 window carries its own edits-disjoint gate over the four rows it certifies).
+     *       The resumed loop starts at the first unproven cell — possibly below the phase-1 window, in
+     *       which case phase 1 is vacuous and phase 2 starts there, exactly as the legacy loops would
+     *       after walking those same transparent cells.</li>
+     *   <li>{@link #DEEP4_SINGLE} — one four-row hop.</li>
+     *   <li>{@link #DEEP14} — one fourteen-row hop, {@code ==} the nibble layout's job 3.</li>
+     * </ul>
+     * Job 2 (the exact landing coordinate) does not exist under the BITS layout — the count is gone — so
+     * {@link #NIBBLE_LANDING} is a no-op there; the legacy phase-1 scan finds the landing from the hop
+     * point and {@link #tryLanding} verifies it exactly as before.
+     */
+    public static final int DEEP4_ITER = 0, DEEP4_SINGLE = 1, DEEP14 = 2;
+    /** The BITS-layout window-skip shape (see the constants); pinned per JVM by {@code -Pdepth=}. */
+    public static int DEEP_MODE = DEEP4_ITER;
     /**
      * Ticks added per block of drop. Falling is fast — under vanilla gravity the first blocks take well
      * under a tick each, but the average rises with depth; Baritone's {@code FALL_N_BLOCKS_COST} table over
@@ -359,36 +385,99 @@ public final class Fall implements Movement {
             // the legacy scan's outcome byte-for-byte; UNKNOWN or overlapping edits fall through to the
             // legacy loop. Measured: FLOOD −5.1% / CLIFFS −4.3% / TOWER −3.4% (docs/Optimizations/09_depth_nibbles.md).
             int scanFrom = y - 2;
-            // NIBBLE_FASTPATH off => behave exactly as if the nibble were unmaintained: DEPTH_UNKNOWN
-            // skips the whole block, scanFrom stays y-2 and the legacy scan below runs unchanged. That is
-            // the byte-identical A/B arm, and it costs one loop-invariant static read when on.
-            int fg = NIBBLE_FASTPATH ? ctx.floorGapAt(nx, y, nz) : TraversalGrid.DEPTH_UNKNOWN;
-            if (fg != TraversalGrid.DEPTH_UNKNOWN
-                    && ctx.editsDisjointFromColumn(nx, y - maxFall, y - 1, nz)) {
-                // JOB 1 -- the REJECT. A 1-bit question ("is (nx,y-1,nz) standable?"), not a nibble one.
-                if (fg == 0) {
-                    if (NIBBLE_REJECT) continue; // standable at y-1: the scan's landing always fails verify (§7.2)
-                } else
-                // JOB 2 -- the exact LANDING. The only one of the three that genuinely needs the VALUE,
-                // because y-1-fg is used as a coordinate rather than as a predicate.
-                if (fg < TraversalGrid.DEPTH_SAT && NIBBLE_LANDING) {
-                    // The exact first landing within the resident window (≤ 14 blocks down, always ≤ maxFall
-                    // for the default caps). tryLanding is the sole acceptance authority — a within-window
-                    // hard landing is priced exactly as before; a soft one gets its reduced cost (and its
-                    // transit verify diverts to the hang when a vine hides in the nibble-invisible column).
-                    tryLanding(ctx, out, nx, y, nz, y - 1 - fg, flags, safeFall, maxFall, hpCost, BASE_COST);
-                    continue;              // highest landing decided — zero scan reads, no deeper phase
+            // Phase-2 start. Only the BITS DEEP4_ITER arm ever lowers it (its hops may certify rows past
+            // maxFall); the nibble arm keeps y-maxFall-1 byte-for-byte.
+            int scanFrom2 = y - maxFall - 1;
+            if (NIBBLE_FASTPATH && TraversalGrid.DEPTH_LAYOUT_BITS) {
+                // BITS layout (gate 1, DESIGN-water-surface-flood.md §1 / TraversalGrid's layout note): the
+                // same resident byte, read raw, answering two of the nibble's three jobs with one bit each.
+                // The UNKNOWN-pair test comes FIRST (the 0xFF fill of an unswept or unbuilt cell reads every
+                // bit set), then the same edits trust gate as the nibble path over the rows phase 1 reads:
+                // the byte is LIVE grid state and never sees this path's own edits.
+                int b = ctx.depthByteAt(nx, y, nz);
+                if (!TraversalGrid.depthUnknown(b)
+                        && ctx.editsDisjointFromColumn(nx, y - maxFall, y - 1, nz)) {
+                    if (TraversalGrid.standableBelow(b)) {
+                        // JOB 1 -- the REJECT: standable at y-1, so every landing fails the column verify.
+                        if (NIBBLE_REJECT) continue;
+                    } else if (NIBBLE_WINDOW) {
+                        // JOB 3 -- the WINDOW skip, in the DEEP_MODE shape. There is no job 2: the exact
+                        // landing coordinate went with the count, so the legacy phase-1 scan below runs from
+                        // the hop point and finds the same landing (tryLanding then verifies it as before).
+                        // Deleting job 2 also retires a latent divergence: it called tryLanding WITHOUT the
+                        // ballisticLandable gate both scans apply, so a farmland / turtle-egg landing within
+                        // 14 was emitted by the nibble and refused by the legacy scan.
+                        if (DEEP_MODE == DEEP14) {
+                            if (TraversalGrid.deep14(b)) scanFrom = y - (TraversalGrid.DEEP_14_ROWS + 1);
+                        } else if (DEEP_MODE == DEEP4_SINGLE) {
+                            // One hop, and only when the four rows it certifies lie inside the gated window.
+                            if (TraversalGrid.deep4(b) && maxFall >= TraversalGrid.DEEP_4_ROWS) {
+                                scanFrom = y - (TraversalGrid.DEEP_4_ROWS + 1);
+                            }
+                        } else {
+                            // DEEP4_ITER: s is the proven frontier — rows s..y-1 are certified transparent
+                            // (built, no standable, no hangable, no fluid), i.e. cells neither legacy phase
+                            // stops in. A hop from s certifies s-4..s-1; it is taken only while those rows
+                            // are ones the legacy scans could read at all (>= deepest) and, once past the
+                            // phase-1 window the gate above covers, only with its own edits gate over exactly
+                            // those four rows. The byte at the new frontier is read only if another hop could
+                            // fit; an UNKNOWN there (cannot happen inside a swept column, a cheap safety net)
+                            // ends the hops with the previous hop's rows still certified.
+                            int s = y;
+                            final int deepest = y - Math.max(maxFall, SOFT_SCAN_LIMIT);
+                            while (TraversalGrid.deep4(b) && s - TraversalGrid.DEEP_4_ROWS >= deepest
+                                    && (s - TraversalGrid.DEEP_4_ROWS >= y - maxFall
+                                        || ctx.editsDisjointFromColumn(nx, s - TraversalGrid.DEEP_4_ROWS,
+                                                s - 1, nz))) {
+                                s -= TraversalGrid.DEEP_4_ROWS;
+                                if (s - TraversalGrid.DEEP_4_ROWS < deepest) break;
+                                b = ctx.depthByteAt(nx, s, nz);
+                                if (TraversalGrid.depthUnknown(b)) break;
+                            }
+                            if (s < y) {
+                                // Resume BOTH loops at the first unproven cell: phase 1 is vacuous when the
+                                // frontier passed its window (legacy would have walked those transparent
+                                // cells and found nothing — same flags, same fall-through to phase 2).
+                                scanFrom = s - 1;
+                                if (s - 1 < scanFrom2) scanFrom2 = s - 1;
+                            }
+                        }
+                    }
                 }
-                // Proven no landing in y-1..y-14: resume the legacy scan below the window. (The nibble is
-                // standable-blind to vines, so a vine hiding in this window over a >14-deep column goes
-                // unseen — deliberate: any hang here would need a prior drop ≤ HANG_MAX_DROP anyway, and
-                // the per-cardinal window sweep that would catch the residue cost TOWER +8-13% / FLOOD
-                // +14-18% in the A/B — the owner-ruled trade is to refuse deep-column arrests, not to
-                // scan for them. A landing found below still walks the whole column in tryLanding, whose
-                // verify diverts to the hang exactly when one is really there.)
-                // JOB 3 -- the WINDOW skip. Also a 1-bit question ("no standable within 14 below?").
-                else if (fg >= TraversalGrid.DEPTH_SAT && NIBBLE_WINDOW) {
-                    scanFrom = y - (TraversalGrid.DEPTH_SAT + 1);
+            } else {
+                // NIBBLE layout (the historical path, byte-for-byte). NIBBLE_FASTPATH off => behave exactly
+                // as if the nibble were unmaintained: DEPTH_UNKNOWN skips the whole block, scanFrom stays
+                // y-2 and the legacy scan below runs unchanged. That is the byte-identical A/B arm, and it
+                // costs one loop-invariant static read when on.
+                int fg = NIBBLE_FASTPATH ? ctx.floorGapAt(nx, y, nz) : TraversalGrid.DEPTH_UNKNOWN;
+                if (fg != TraversalGrid.DEPTH_UNKNOWN
+                        && ctx.editsDisjointFromColumn(nx, y - maxFall, y - 1, nz)) {
+                    // JOB 1 -- the REJECT. A 1-bit question ("is (nx,y-1,nz) standable?"), not a nibble one.
+                    if (fg == 0) {
+                        if (NIBBLE_REJECT) continue; // standable at y-1: the scan's landing always fails verify (§7.2)
+                    } else
+                    // JOB 2 -- the exact LANDING. The only one of the three that genuinely needs the VALUE,
+                    // because y-1-fg is used as a coordinate rather than as a predicate.
+                    if (fg < TraversalGrid.DEPTH_SAT && NIBBLE_LANDING) {
+                        // The exact first landing within the resident window (≤ 14 blocks down, always ≤
+                        // maxFall for the default caps). tryLanding is the sole acceptance authority — a
+                        // within-window hard landing is priced exactly as before; a soft one gets its
+                        // reduced cost (and its transit verify diverts to the hang when a vine hides in the
+                        // nibble-invisible column).
+                        tryLanding(ctx, out, nx, y, nz, y - 1 - fg, flags, safeFall, maxFall, hpCost, BASE_COST);
+                        continue;              // highest landing decided — zero scan reads, no deeper phase
+                    }
+                    // Proven no landing in y-1..y-14: resume the legacy scan below the window. (The nibble
+                    // is standable-blind to vines, so a vine hiding in this window over a >14-deep column
+                    // goes unseen — deliberate: any hang here would need a prior drop ≤ HANG_MAX_DROP
+                    // anyway, and the per-cardinal window sweep that would catch the residue cost TOWER
+                    // +8-13% / FLOOD +14-18% in the A/B — the owner-ruled trade is to refuse deep-column
+                    // arrests, not to scan for them. A landing found below still walks the whole column in
+                    // tryLanding, whose verify diverts to the hang exactly when one is really there.)
+                    // JOB 3 -- the WINDOW skip. Also a 1-bit question ("no standable within 14 below?").
+                    else if (fg >= TraversalGrid.DEPTH_SAT && NIBBLE_WINDOW) {
+                        scanFrom = y - (TraversalGrid.DEPTH_SAT + 1);
+                    }
                 }
             }
 
@@ -435,7 +524,7 @@ public final class Fall implements Movement {
             // cell (what the column ends in) or the first unbuilt cell; SOFT_SCAN_LIMIT is only the
             // fully-built-air-column backstop. This is the only path that costs more reads than before, and
             // only at genuine >maxFall ledges — flat ground and every landing within maxFall are unchanged.
-            for (fy = y - maxFall - 1; fy >= y - SOFT_SCAN_LIMIT; fy--) {
+            for (fy = scanFrom2; fy >= y - SOFT_SCAN_LIMIT; fy--) {
                 int packed = ctx.packedAt(nx, fy, nz);
                 if (packed == MovementContext.UNBUILT) break;
                 // No hangable check here: at the default caps this scan starts below maxFall (16) which
@@ -455,8 +544,8 @@ public final class Fall implements Movement {
 
     /**
      * Verify and price a landing at {@code (nx,fy,nz)} for a step-off from level {@code y} — the scan-loop
-     * body, split out so the floorGap exact-landing path and both scan phases share ONE copy (identical
-     * reads, identical costs, identical emit). It is also the SOLE acceptance authority: a drop too deep for
+     * body, split out so the nibble layout's floorGap exact-landing path and both scan phases share ONE
+     * copy (identical reads, identical costs, identical emit). It is also the SOLE acceptance authority: a drop too deep for
      * the landing's {@link NavBlock#fallSoftness softness} is rejected here (emits nothing), so the callers
      * only have to find the highest landing — for an ordinary {@code m = 1.0} landing this reproduces the old
      * {@code depth ≤ maxFall} cap exactly.

@@ -576,16 +576,43 @@ public final class Climb implements Movement {
                 // is the distance down to the first standable cell. One read answers both levels. Trusted
                 // only when maintained and no path edit intersects the two cells (raw grid read); otherwise
                 // the explicit reads below remain the authority, short-circuited as before.
-                int fgw = TraversalGrid.DEPTH_UNKNOWN;
+                //
+                // BITS layout (gate 1, ruling R3): the count is gone, so the two levels are two
+                // STANDABLE_BELOW reads on the same section row array — the byte at (nx,y+1,nz) answers
+                // "(nx,y,nz) standable" and the byte at (nx,y,nz) answers "(nx,y-1,nz) standable" — each
+                // UNKNOWN-pair-tested, the second read only when the first said no (the same short-circuit
+                // the explicit reads use). The walkable case stays one read; the mid-air cling pays two.
+                // `decided` == the guard reached a verdict from the depth byte(s); otherwise the explicit
+                // reads below remain the authority.
+                boolean decided = false;
+                boolean walkable = false;
                 if (NIBBLE_GUARD) {
-                    fgw = ctx.floorGapAt(nx, y + 1, nz);
-                    if (fgw != TraversalGrid.DEPTH_UNKNOWN
-                            && !ctx.editsDisjointFromColumn(nx, y - 1, y, nz)) {
-                        fgw = TraversalGrid.DEPTH_UNKNOWN; // edits in the way — fall back to the real reads
+                    if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+                        int bAbove = ctx.depthByteAt(nx, y + 1, nz);
+                        if (!TraversalGrid.depthUnknown(bAbove)
+                                && ctx.editsDisjointFromColumn(nx, y - 1, y, nz)) {
+                            if (TraversalGrid.standableBelow(bAbove)) {
+                                decided = true;
+                                walkable = true;
+                            } else {
+                                int bHere = ctx.depthByteAt(nx, y, nz);
+                                if (!TraversalGrid.depthUnknown(bHere)) {
+                                    decided = true;
+                                    walkable = TraversalGrid.standableBelow(bHere);
+                                }
+                            }
+                        }
+                    } else {
+                        int fgw = ctx.floorGapAt(nx, y + 1, nz);
+                        if (fgw != TraversalGrid.DEPTH_UNKNOWN
+                                && ctx.editsDisjointFromColumn(nx, y - 1, y, nz)) {
+                            decided = true;
+                            walkable = fgw <= 1;
+                        }
                     }
                 }
-                if (fgw != TraversalGrid.DEPTH_UNKNOWN) {
-                    if (fgw <= 1) continue;   // walkable at this level or one below — Traverse/Descend own it
+                if (decided) {
+                    if (walkable) continue;   // walkable at this level or one below — Traverse/Descend own it
                 } else {
                     int pf0 = ctx.ringFloorPacked(i); // cardinal FLOOR ring resident (zero reads)
                     boolean floorStandable = pf0 != MovementContext.UNBUILT

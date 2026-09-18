@@ -58,19 +58,104 @@ public class TraversalGrid {
     public static final int NAVTYPE_CAPACITY = NAVTYPE_MASK + 1;
     private static final int FLAGS_MASK = 0x3F; // high 6 bits
 
-    // ---- Depth-nibble side array (E3 floorGap + E4 runUp — docs/Optimizations/09_depth_nibbles.md).
+    // ---- Depth side array (E3 floorGap + E4 runUp — docs/Optimizations/09_depth_nibbles.md).
     //      A PARALLEL byte[4096] beside the hot short[] — deliberately NOT a
     //      widened cell: widening would double the extractor's bulk-scan bytes and halve grid L1 density to
-    //      serve fields read a handful of times per pop. Low nibble = floorGap (distance to the first
-    //      standable cell strictly below, chunk-column-exact); high nibble = runUp (consecutive same-navtype
-    //      cells strictly above). Both saturate at 14; 15 = UNKNOWN (no claim — readers legacy-scan). ----
+    //      serve fields read a handful of times per pop. High nibble = runUp (consecutive same-navtype
+    //      cells strictly above; saturates at 14; 15 = UNKNOWN) — FROZEN, the cuboid extractor reads it raw.
+    //      Low nibble = ONE of two layouts, selected by DEPTH_LAYOUT_BITS (the gate-1 A/B arm of the
+    //      water-surface-flood arc, DESIGN-water-surface-flood.md §1 / DESIGN-jump-clear-bit.md §3):
+    //
+    //        NIBBLE (DEPTH_LAYOUT_BITS == false, the historical layout, kept byte-for-byte):
+    //          floorGap 0..13 = exact distance to the first standable cell strictly below (chunk-column-
+    //          exact); 14 = DEPTH_SAT (proven none within the 14-cell window); 15 = UNKNOWN (no claim).
+    //
+    //        BITS (DEPTH_LAYOUT_BITS == true, ruling R1 2026-09-17):
+    //          bit 0  STANDABLE_BELOW  (x,y-1,z) is NavBlock.isStandable            (== nibble fg == 0)
+    //          bit 1  JUMP_CLEAR       (x,y+1..y+4,z) all built and uninterrupted   (gate 2; gate 1 writes 0)
+    //          bit 2  DEEP_4           (x,y-1..y-4,z) all built and SCAN-TRANSPARENT
+    //          bit 3  DEEP_14          (x,y-1..y-14,z) all built and scan-transparent (== nibble fg >= 14
+    //                                  minus the seed-row claim; a temporary A/B arm — gate 3 repurposes
+    //                                  this bit as SHELL and deletes the DEEP_14 arm)
+    //          UNKNOWN = bit 0 AND bit 2 both set — a contradictory pair (standable at y-1 AND four
+    //          non-standable cells below), which no writer ever produces and the 0xFF reset fill already
+    //          yields. EVERY reader tests depthUnknown(b) BEFORE trusting any bit: under 0xFF bits 1 and 3
+    //          read SET, so a JUMP_CLEAR / DEEP_14 consumer that skipped the pair test would wrong-admit on
+    //          every unswept grid.
+    //
+    //      SCAN-TRANSPARENT (ruling R-DEEP4; the ONE predicate is NavSectionBuilder.scanTransparent): a
+    //      cell is transparent iff it is BUILT and
+    //          !isStandable(d) && !(isPassable(d) && isClimbable(d)) && fluid(d) == 0.
+    //      That is exactly the set of cells Fall's legacy down-scan steps THROUGH without stopping, in BOTH
+    //      of its phases: phase 1 stops on UNBUILT, on a standable cell (the landing) and on a hangable cell
+    //      (passable && climbable — the vine arrest, which under MovementContext.hangable also demands
+    //      fluid == 0 and no portal, so the predicate here is a superset of the stop set, i.e. stricter);
+    //      phase 2 stops on UNBUILT and standable only. Fluid is excluded although the legacy scan steps
+    //      through water: a set DEEP bit must certify plain air (the mortal-fall-damage proxy and the gate-3
+    //      water reasoning both need it), and a STRICTER predicate can only refuse a fast path, never
+    //      wrong-admit one. A set DEEP_n bit therefore proves the legacy loop would not stop in any of the
+    //      n cells it summarises, so a consumer may hop over them and resume the legacy loop at the first
+    //      unproven cell with byte-identical emission. NO SEED-ROW CLAIM: the transparent-run counter starts
+    //      at 0 at the lowest built row (the nibble layout seeds DEPTH_SAT there over unbuilt cells), so a
+    //      SET bit always certifies n REAL built cells. ----
+
+    /**
+     * A/B arm for the low-nibble LAYOUT (see the field comment): {@code false} = the historical exact
+     * floorGap nibble, kept byte-for-byte; {@code true} = the predicate-bit layout. Plain static so the
+     * benchmark can pin it per JVM ({@code -Pdepth=nibble|deep14|deep4|deep4iter}); it is read by the
+     * builder/patch sweeps and by the four depth consumers ({@code Fall}, {@code WalkOff}, {@code Parkour},
+     * {@code Climb}). A grid must be built and read under ONE value — the two layouts are not
+     * interchangeable in storage. Restart-only in production (there is no config key yet).
+     */
+    public static boolean DEPTH_LAYOUT_BITS = false;
+
+    /** BITS layout, bit 0: the cell directly below is standable ({@code NavBlock.isStandable}). */
+    public static final int STANDABLE_BELOW = 1;
+    /** BITS layout, bit 1: the four cells above are built and uninterrupted (gate 2; gate 1 writes 0). */
+    public static final int JUMP_CLEAR = 1 << 1;
+    /** BITS layout, bit 2: the four cells below are built and scan-transparent. */
+    public static final int DEEP_4 = 1 << 2;
+    /** BITS layout, bit 3: the fourteen cells below are built and scan-transparent (gate-1 A/B arm only). */
+    public static final int DEEP_14 = 1 << 3;
+    /** Rows a set {@link #DEEP_4} certifies. */
+    public static final int DEEP_4_ROWS = 4;
+    /** Rows a set {@link #DEEP_14} certifies. */
+    public static final int DEEP_14_ROWS = 14;
+    /** The contradictory pair that encodes "no claim" in the BITS layout ({@link #STANDABLE_BELOW} |
+     *  {@link #DEEP_4}); the {@link #DEPTH_UNKNOWN_BYTE} fill carries it. */
+    public static final int DEPTH_UNKNOWN_PAIR = STANDABLE_BELOW | DEEP_4;
 
     /** floorGap/runUp value meaning "proven at least the 14-cell window" (floorGap: proven NONE within it). */
     public static final int DEPTH_SAT = 14;
     /** floorGap/runUp value meaning "no claim" — single-section build (no column sweep); readers legacy-scan. */
     public static final int DEPTH_UNKNOWN = 15;
-    /** A depth byte with both nibbles UNKNOWN — the reset/default fill. */
+    /** A depth byte with both nibbles UNKNOWN — the reset/default fill (also the BITS layout's UNKNOWN). */
     public static final byte DEPTH_UNKNOWN_BYTE = (byte) 0xFF;
+
+    /**
+     * BITS layout: whether a depth byte (or its low nibble) carries NO claim — the contradictory
+     * {@link #DEPTH_UNKNOWN_PAIR}. Every reader of any low-nibble bit tests this FIRST; the 0xFF fill of
+     * an unswept grid, and the {@code 0xFF} an unbuilt-section read reports, both answer {@code true}.
+     * One mask + compare on the loaded value.
+     */
+    public static boolean depthUnknown(int b) {
+        return (b & DEPTH_UNKNOWN_PAIR) == DEPTH_UNKNOWN_PAIR;
+    }
+
+    /** BITS layout: {@link #STANDABLE_BELOW} is set (only meaningful after {@link #depthUnknown} is false). */
+    public static boolean standableBelow(int b) {
+        return (b & STANDABLE_BELOW) != 0;
+    }
+
+    /** BITS layout: {@link #DEEP_4} is set (only meaningful after {@link #depthUnknown} is false). */
+    public static boolean deep4(int b) {
+        return (b & DEEP_4) != 0;
+    }
+
+    /** BITS layout: {@link #DEEP_14} is set (only meaningful after {@link #depthUnknown} is false). */
+    public static boolean deep14(int b) {
+        return (b & DEEP_14) != 0;
+    }
 
     private final short[] data = new short[BLOCK_COUNT];
     private final byte[] depth = new byte[BLOCK_COUNT];
@@ -132,12 +217,29 @@ public class TraversalGrid {
     // ---- Depth-nibble reads/writes (see the field comment above; canonical (y<<8)|(z<<4)|x indexing) ----
 
     /**
-     * The E3 floorGap nibble at this cell: {@code 0..13} = the first standable cell strictly below is at
-     * {@code y - floorGap - 1}; {@link #DEPTH_SAT} = proven none within the 14-cell window;
-     * {@link #DEPTH_UNKNOWN} = no claim (legacy-scan).
+     * NIBBLE layout only ({@link #DEPTH_LAYOUT_BITS} false): the E3 floorGap nibble at this cell:
+     * {@code 0..13} = the first standable cell strictly below is at {@code y - floorGap - 1};
+     * {@link #DEPTH_SAT} = proven none within the 14-cell window; {@link #DEPTH_UNKNOWN} = no claim
+     * (legacy-scan). Under the BITS layout the same nibble holds the predicate bits — read it with
+     * {@link #depthByte} and the static bit tests instead.
      */
     public int floorGap(int x, int y, int z) {
         return depth[getLinearIndex(x, y, z)] & 0xF;
+    }
+
+    /**
+     * The whole depth byte at this cell as an unsigned {@code 0..255} int — the BITS-layout read (low nibble
+     * = the predicate bits, tested with {@link #depthUnknown} first, then {@link #standableBelow} /
+     * {@link #deep4} / {@link #deep14}; high nibble = runUp, exactly as {@link #runUp} reports it).
+     */
+    public int depthByte(int x, int y, int z) {
+        return depth[getLinearIndex(x, y, z)] & 0xFF;
+    }
+
+    /** Write the low nibble (BITS layout: the predicate bits), preserving the runUp nibble (builder/patch seam). */
+    public void setDepthLow(int x, int y, int z, int low) {
+        int i = getLinearIndex(x, y, z);
+        depth[i] = (byte) ((depth[i] & 0xF0) | (low & 0xF));
     }
 
     /**

@@ -412,16 +412,47 @@ public final class NavSectionBuilder {
     }
 
     /**
-     * <b>Pass 3 of the column build (the floorGap/runUp depth nibbles —
+     * <b>SCAN-TRANSPARENT (ruling R-DEEP4, 2026-09-17) — the ONE predicate the BITS-layout depth bits are
+     * defined on</b> ({@link TraversalGrid#DEEP_4} / {@link TraversalGrid#DEEP_14}): a built cell that
+     * {@code Fall}'s legacy down-scan steps THROUGH without stopping, in both of its phases — not standable
+     * (the landing stop), not passable-and-climbable (the vine-arrest stop; a superset of
+     * {@code MovementContext.hangable}, which additionally requires no fluid and no portal), and holding no
+     * fluid (stricter than the scan, which steps through water — a set DEEP bit must certify plain air).
+     * Used by the column sweep, the patch repair and the tests, so the definition cannot drift; see the
+     * {@link TraversalGrid} field comment for the equivalence argument. Three mask tests on an
+     * already-decoded descriptor.
+     */
+    public static boolean scanTransparent(long d) {
+        return !NavBlock.isStandable(d)
+                && !(NavBlock.isPassable(d) && NavBlock.isClimbable(d))
+                && NavBlock.fluid(d) == 0;
+    }
+
+    /** The low-nibble predicate bits for a cell whose cell-below standability is {@code standBelow} and
+     *  whose transparent run entering it (cells strictly below, saturated at 14) is {@code run}. Bit 1
+     *  (JUMP_CLEAR) is written 0 by gate 1. */
+    static int depthBits(boolean standBelow, int run) {
+        return (standBelow ? TraversalGrid.STANDABLE_BELOW : 0)
+                | (run >= TraversalGrid.DEEP_4_ROWS ? TraversalGrid.DEEP_4 : 0)
+                | (run >= TraversalGrid.DEEP_14_ROWS ? TraversalGrid.DEEP_14 : 0);
+    }
+
+    /**
+     * <b>Pass 3 of the column build (the floorGap/runUp depth bytes —
      * docs/Optimizations/09_depth_nibbles.md):</b> fill the parallel depth byte of every cell in the chunk
      * column. Two single-direction sweeps, each one navtype read + one table/compare + one nibble store
      * per cell, carrying per-column state across sections:
      * <ul>
-     *   <li><b>floorGap</b> (ascending) — the §2 recurrence
-     *       {@code gap(y) = standable(y−1) ? 0 : min(gap(y−1)+1, 14)}, seeded {@link TraversalGrid#DEPTH_SAT}
-     *       at the world-bottom cell (nothing below minY is standable; the reader's legacy tail scan below
-     *       minY reads UNBUILT and breaks, reproducing the pre-nibble behaviour exactly).</li>
-     *   <li><b>runUp</b> (descending) —
+     *   <li><b>low nibble</b> (ascending) — under the NIBBLE layout ({@link TraversalGrid#DEPTH_LAYOUT_BITS}
+     *       false) the §2 recurrence {@code gap(y) = standable(y−1) ? 0 : min(gap(y−1)+1, 14)}, seeded
+     *       {@link TraversalGrid#DEPTH_SAT} at the world-bottom cell (nothing below minY is standable; the
+     *       reader's legacy tail scan below minY reads UNBUILT and breaks, reproducing the pre-nibble
+     *       behaviour exactly). Under the BITS layout ({@link #sweepFloorBits}) the same sweep carries the
+     *       cell-below standability and a saturating {@link #scanTransparent} run counter and writes
+     *       {@code STANDABLE_BELOW / DEEP_4 / DEEP_14} (bit 1 = 0). The counter starts at 0 at the lowest
+     *       built row — NO seed-row claim — so a set DEEP bit always certifies four (fourteen) real built
+     *       cells, which is what makes the consumers' hops provably byte-identical to the legacy scan.</li>
+     *   <li><b>runUp</b> (descending, both layouts) —
      *       {@code run(y) = nav(y+1)==nav(y) ? min(run(y+1)+1, 14) : 0}, seeded 0 at the top of the built
      *       column (unbuilt above = "differs", the same hard wall the extractor's legacy scan reports).</li>
      * </ul>
@@ -433,7 +464,8 @@ public final class NavSectionBuilder {
      * {@link NavFlags#RISKS_GRAVITY}'s half B (the cave-in dilation off an UNSUPPORTED gravity block —
      * NavFlags, "RISKS_GRAVITY: two halves, two owners"). Those are FLAGS writes riding a depth pass —
      * deliberate, and the reason neither term is gathered in {@link NavFlags#compute}: both read laterally
-     * and downward, and that scratch overscans UPWARD only.
+     * and downward, and that scratch overscans UPWARD only. The two layout sweeps share the cold-side
+     * dispatch ({@link #scatterDispatch}) so the scatter cannot drift between them.
      *
      * <p>A {@code null} section slot (a chunk shorter than the level column) ends the ascending sweep — every
      * cell above it keeps {@link TraversalGrid#DEPTH_UNKNOWN} (conservative: readers legacy-scan) — and
@@ -445,76 +477,10 @@ public final class NavSectionBuilder {
         final int[] colA = DEPTH_COL_A.get();
         final int[] colB = DEPTH_COL_B.get();
 
-        {
-            // Ascending floorGap sweep, with the HAS_FLUID_NEIGHBOR SCATTER folded in
-            // (PERF-DESIGN-navgrid-build §C1; DESIGN-fluid-flow-prediction.md §4). colA = gap of the cell
-            // below; colB = standability of the cell below (1/0). The bottom row of the bottom-most built
-            // section is the DEPTH_SAT seed.
-            //
-            // The scatter is stateless — the term is any-fluid + unconditional: a cell either IS fluid
-            // (one mask test on the descriptor this sweep already decoded) or costs nothing. No per-column
-            // carry, no cell-below read, no seam-carry subtleties.
-            boolean seeded = false;
-            for (int i = 0; i < sections.length; i++) {
-                NavSection s = sections[i];
-                if (s == null) {
-                    if (seeded) break; // hole above built data: everything above keeps UNKNOWN (reset() fill)
-                    continue;          // leading null slots: the first real section below is still the seed
-                }
-                TraversalGrid grid = s.getTraversalGrid();
-                final short[] raw = grid.raw();
-                final byte[] depth = grid.depthRaw();
-                // The vertical neighbours, for a fluid cell in this section's bottom/top row whose 6-neighbour
-                // dilation crosses the section seam: row 0 fluid marks row 15 of `below`, row 15 fluid marks
-                // row 0 of `above`. Either null (world edge, a column hole, or a chunk shorter than the level
-                // column) ⇒ that one scatter falls off the built column, which is exactly what the reader
-                // sees there anyway.
-                //
-                // Writing into `above` before the sweep reaches it is safe: pass 2 (computeFlags) has already
-                // run for EVERY section of the column before computeDepth is called (ChunkNavBuilder), so no
-                // later write clobbers the bit — this sweep only writes DEPTH nibbles, and orFlags leaves the
-                // navtype field it reads untouched.
-                TraversalGrid below = (i > 0 && sections[i - 1] != null)
-                        ? sections[i - 1].getTraversalGrid() : null;
-                TraversalGrid above = (i + 1 < sections.length && sections[i + 1] != null)
-                        ? sections[i + 1].getTraversalGrid() : null;
-                for (int y = 0; y < 16; y++) {
-                    boolean seedRow = !seeded && y == 0;
-                    for (int c = 0; c < 256; c++) {
-                        int idx = (y << 8) | c;
-                        int gap = seedRow ? TraversalGrid.DEPTH_SAT
-                                : (colB[c] != 0 ? 0 : Math.min(colA[c] + 1, TraversalGrid.DEPTH_SAT));
-                        depth[idx] = (byte) ((depth[idx] & 0xF0) | gap);
-                        long d = NavBlock.descriptor((short) (raw[idx] & TraversalGrid.NAVTYPE_MASK));
-                        colA[c] = gap;
-                        colB[c] = NavBlock.isStandable(d) ? 1 : 0;
-
-                        // SCATTER dispatch — ONE union mask test per swept cell (NavBlock.SCATTER_MASK =
-                        // the low FLUID bit OR the GRAVITY bit), on the descriptor d this sweep has already
-                        // decoded for the standability carry. The overwhelmingly common cell is neither
-                        // fluid nor gravity and pays exactly this one predictable not-taken branch — the
-                        // same budget the fluid term alone used to cost. Inside, the two predicates
-                        // discriminate on the cold side:
-                        //   * FLUID  -> HAS_FLUID_NEIGHBOR, unconditional 6-neighbour dilation
-                        //               (DESIGN-fluid-flow-prediction.md §4).
-                        //   * GRAVITY & UNSUPPORTED -> RISKS_GRAVITY half B, the cave-in dilation (NavFlags,
-                        //               "RISKS_GRAVITY: two halves, two owners"). Half A (the cell directly
-                        //               below ANY gravity block) is NavFlags.compute's, already written in
-                        //               pass 2 — nothing to scatter for it.
-                        if ((d & NavBlock.SCATTER_MASK) != 0) {
-                            int lx = c & 15, lz = (c >> 4) & 15;
-                            if (NavBlock.isFluid(d)) {
-                                scatterFluidNeighbor(grid, below, above, lx, y, lz);
-                            }
-                            if (NavBlock.hasGravity(d) && unsupportedInColumn(raw, below, idx, y, lx, lz)) {
-                                scatterGravityNeighbor(grid, below, above, lx, y, lz);
-                            }
-                        }
-                    }
-                    if (seedRow) seeded = true;
-                }
-                seeded = true;
-            }
+        if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+            sweepFloorBits(sections, colA, colB);
+        } else {
+            sweepFloorNibble(sections, colA, colB);
         }
 
         {
@@ -542,6 +508,132 @@ public final class NavSectionBuilder {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The NIBBLE-layout ascending sweep (the historical code, byte-for-byte in its results), with the
+     * HAS_FLUID_NEIGHBOR / RISKS_GRAVITY SCATTERS folded in (PERF-DESIGN-navgrid-build §C1;
+     * DESIGN-fluid-flow-prediction.md §4). colA = gap of the cell below; colB = standability of the cell
+     * below (1/0). The bottom row of the bottom-most built section is the DEPTH_SAT seed.
+     *
+     * <p>The scatter is stateless — the term is any-fluid + unconditional: a cell either IS fluid (one mask
+     * test on the descriptor this sweep already decoded) or costs nothing. No per-column carry, no
+     * cell-below read, no seam-carry subtleties.
+     */
+    private static void sweepFloorNibble(NavSection[] sections, int[] colA, int[] colB) {
+        boolean seeded = false;
+        for (int i = 0; i < sections.length; i++) {
+            NavSection s = sections[i];
+            if (s == null) {
+                if (seeded) break; // hole above built data: everything above keeps UNKNOWN (reset() fill)
+                continue;          // leading null slots: the first real section below is still the seed
+            }
+            TraversalGrid grid = s.getTraversalGrid();
+            final short[] raw = grid.raw();
+            final byte[] depth = grid.depthRaw();
+            // The vertical neighbours, for a fluid cell in this section's bottom/top row whose 6-neighbour
+            // dilation crosses the section seam: row 0 fluid marks row 15 of `below`, row 15 fluid marks
+            // row 0 of `above`. Either null (world edge, a column hole, or a chunk shorter than the level
+            // column) ⇒ that one scatter falls off the built column, which is exactly what the reader
+            // sees there anyway.
+            //
+            // Writing into `above` before the sweep reaches it is safe: pass 2 (computeFlags) has already
+            // run for EVERY section of the column before computeDepth is called (ChunkNavBuilder), so no
+            // later write clobbers the bit — this sweep only writes DEPTH nibbles, and orFlags leaves the
+            // navtype field it reads untouched.
+            TraversalGrid below = (i > 0 && sections[i - 1] != null)
+                    ? sections[i - 1].getTraversalGrid() : null;
+            TraversalGrid above = (i + 1 < sections.length && sections[i + 1] != null)
+                    ? sections[i + 1].getTraversalGrid() : null;
+            for (int y = 0; y < 16; y++) {
+                boolean seedRow = !seeded && y == 0;
+                for (int c = 0; c < 256; c++) {
+                    int idx = (y << 8) | c;
+                    int gap = seedRow ? TraversalGrid.DEPTH_SAT
+                            : (colB[c] != 0 ? 0 : Math.min(colA[c] + 1, TraversalGrid.DEPTH_SAT));
+                    depth[idx] = (byte) ((depth[idx] & 0xF0) | gap);
+                    long d = NavBlock.descriptor((short) (raw[idx] & TraversalGrid.NAVTYPE_MASK));
+                    colA[c] = gap;
+                    colB[c] = NavBlock.isStandable(d) ? 1 : 0;
+                    // ONE union mask test per swept cell; the two scatters run on the cold side.
+                    if ((d & NavBlock.SCATTER_MASK) != 0) {
+                        scatterDispatch(d, grid, below, above, raw, idx, y, c);
+                    }
+                }
+                if (seedRow) seeded = true;
+            }
+            seeded = true;
+        }
+    }
+
+    /**
+     * The BITS-layout ascending sweep (ruling R1 / R-DEEP4): the same section/row/column walk and the same
+     * scatter dispatch as {@link #sweepFloorNibble}, but the per-column carries are colB = standability of
+     * the cell below (1/0) and colA = the {@link #scanTransparent} run entering the cell — the number of
+     * consecutive transparent cells strictly below it, saturating at 14, reset to 0 by any non-transparent
+     * cell, and starting at 0 at the lowest built row (nothing below the built column is ever counted: no
+     * seed claim). Each cell stores {@code STANDABLE_BELOW = colB}, {@code DEEP_4 = run >= 4},
+     * {@code DEEP_14 = run >= 14}, bit 1 = 0 — one navtype read, one descriptor decode, three mask tests
+     * and one byte store, the same per-cell budget as the nibble sweep.
+     */
+    private static void sweepFloorBits(NavSection[] sections, int[] colA, int[] colB) {
+        Arrays.fill(colA, 0, 256, 0); // run entering the lowest built row: nothing below is counted
+        Arrays.fill(colB, 0, 256, 0); // ...and nothing below it is standable
+        boolean seeded = false;
+        for (int i = 0; i < sections.length; i++) {
+            NavSection s = sections[i];
+            if (s == null) {
+                if (seeded) break; // hole above built data: everything above keeps UNKNOWN (reset() fill)
+                continue;          // leading null slots: the first real section is the column bottom
+            }
+            seeded = true;
+            TraversalGrid grid = s.getTraversalGrid();
+            final short[] raw = grid.raw();
+            final byte[] depth = grid.depthRaw();
+            TraversalGrid below = (i > 0 && sections[i - 1] != null)
+                    ? sections[i - 1].getTraversalGrid() : null;
+            TraversalGrid above = (i + 1 < sections.length && sections[i + 1] != null)
+                    ? sections[i + 1].getTraversalGrid() : null;
+            for (int y = 0; y < 16; y++) {
+                for (int c = 0; c < 256; c++) {
+                    int idx = (y << 8) | c;
+                    int run = colA[c];
+                    depth[idx] = (byte) ((depth[idx] & 0xF0) | depthBits(colB[c] != 0, run));
+                    long d = NavBlock.descriptor((short) (raw[idx] & TraversalGrid.NAVTYPE_MASK));
+                    colA[c] = scanTransparent(d) ? Math.min(run + 1, TraversalGrid.DEEP_14_ROWS) : 0;
+                    colB[c] = NavBlock.isStandable(d) ? 1 : 0;
+                    if ((d & NavBlock.SCATTER_MASK) != 0) {
+                        scatterDispatch(d, grid, below, above, raw, idx, y, c);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The cold side of the ascending sweep's SCATTER dispatch — reached only when the ONE union mask test
+     * ({@link NavBlock#SCATTER_MASK} = the low FLUID bit OR the GRAVITY bit) on the descriptor the sweep
+     * has already decoded for its standability carry is set. The overwhelmingly common cell is neither
+     * fluid nor gravity and pays exactly that one predictable not-taken branch — the same budget the fluid
+     * term alone used to cost. Inside, the two predicates discriminate:
+     * <ul>
+     *   <li>FLUID → HAS_FLUID_NEIGHBOR, unconditional 6-neighbour dilation
+     *       (DESIGN-fluid-flow-prediction.md §4).</li>
+     *   <li>GRAVITY &amp; UNSUPPORTED → RISKS_GRAVITY half B, the cave-in dilation (NavFlags, "RISKS_GRAVITY:
+     *       two halves, two owners"). Half A (the cell directly below ANY gravity block) is
+     *       NavFlags.compute's, already written in pass 2 — nothing to scatter for it.</li>
+     * </ul>
+     * Shared by both layout sweeps so the scatter is defined once.
+     */
+    private static void scatterDispatch(long d, TraversalGrid grid, TraversalGrid below, TraversalGrid above,
+                                        short[] raw, int idx, int y, int c) {
+        int lx = c & 15, lz = (c >> 4) & 15;
+        if (NavBlock.isFluid(d)) {
+            scatterFluidNeighbor(grid, below, above, lx, y, lz);
+        }
+        if (NavBlock.hasGravity(d) && unsupportedInColumn(raw, below, idx, y, lx, lz)) {
+            scatterGravityNeighbor(grid, below, above, lx, y, lz);
         }
     }
 
@@ -738,15 +830,18 @@ public final class NavSectionBuilder {
             recomputeWindow(aboveGrid, grid, desc, lx, ly - NavSection.SIZE, lz);
         }
 
-        // ---- Depth-nibble maintenance (floorGap/runUp). A navtype change can flip this cell's
-        //      standability (dirtying the floorGap of ≤15 cells ABOVE it, crossing ≤1 seam into `above` —
-        //      the mirror of the flags pass's write into `below`) and its navtype equality with its
-        //      vertical neighbours (dirtying its own runUp plus ≤15 cells BELOW, ≤1 seam into `below`).
-        //      Both sweeps early-out at the first fixpoint (recomputed == stored); saturation at
-        //      DEPTH_SAT guarantees that within the 15-cell cap on a maintained column. On a never-swept
-        //      (single-section) grid the sweeps write UNKNOWN or exact values only — never a stale claim.
-        //      Measured cost: worst scenario ~+3% ns/patch (PatchStormBenchmark, ~1.4–2.1 µs/patch). ----
-        patchFloorGap(grid, aboveGrid, lx, ly, lz);
+        // ---- Depth-byte maintenance (floorGap-or-bits / runUp). A navtype change can flip this cell's
+        //      standability and scan-transparency (dirtying the low nibble of ≤14 cells ABOVE it, crossing
+        //      ≤1 seam into `above` — the mirror of the flags pass's write into `below`) and its navtype
+        //      equality with its vertical neighbours (dirtying its own runUp plus ≤15 cells BELOW, ≤1 seam
+        //      into `below`). The NIBBLE repair and the runUp repair early-out at the first fixpoint
+        //      (recomputed == stored); saturation at DEPTH_SAT guarantees that within the 15-cell cap on a
+        //      maintained column. The BITS repair is a bounded EXACT recompute instead — equal predicate
+        //      bits do not imply equal counts above, so the stored-value fixpoint is unsound there (see
+        //      patchFloorBits for the two early-outs it does use, each with its proof). On a never-swept
+        //      (single-section) grid every repair writes UNKNOWN or exact values only — never a stale claim.
+        //      Measured cost (nibble): worst scenario ~+3% ns/patch (PatchStormBenchmark, ~1.4–2.1 µs/patch).
+        patchFloorGap(grid, aboveGrid, belowGrid, lx, ly, lz);
         patchRunUp(grid, aboveGrid, belowGrid, lx, ly, lz);
     }
 
@@ -839,7 +934,7 @@ public final class NavSectionBuilder {
                     continue;
                 }
                 grid.set(lx, ly, lz, nav, grid.flags(lx, ly, lz));
-                patchFloorGap(grid, aboveGrid, lx, ly, lz);
+                patchFloorGap(grid, aboveGrid, belowGrid, lx, ly, lz);
                 patchRunUp(grid, aboveGrid, belowGrid, lx, ly, lz);
                 changed++;
                 anyLow |= ly < NavFlags.OVERSCAN_ROWS;
@@ -900,13 +995,25 @@ public final class NavSectionBuilder {
         return NavBlock.isStandable(NavBlock.descriptor((short) g.navtype(x, y, z)));
     }
 
+    /** The resident descriptor of a grid cell (one navtype read + one table index). */
+    private static long descriptorAt(TraversalGrid g, int x, int y, int z) {
+        return NavBlock.descriptor((short) g.navtype(x, y, z));
+    }
+
     /**
-     * Upward floorGap recompute after a navtype change at {@code (lx,ly,lz)} (E3 invalidation): re-derive
-     * the cells above from the §2 recurrence, seeded by the changed cell's OWN (unchanged — it depends only
-     * on cells below) stored gap and its NEW standability, stopping at the first fixpoint. {@code aboveGrid}
-     * nullable (world-top/unbuilt: nothing stored there to fix).
+     * Low-nibble recompute after a navtype change at {@code (lx,ly,lz)}: dispatches on the layout — the
+     * NIBBLE layout keeps the historical E3 fixpoint walk below byte-for-byte, the BITS layout takes
+     * {@link #patchFloorBits}. Under the nibble layout {@code belowGrid} is unused. Upward floorGap recompute
+     * (E3 invalidation): re-derive the cells above from the §2 recurrence, seeded by the changed cell's OWN
+     * (unchanged — it depends only on cells below) stored gap and its NEW standability, stopping at the
+     * first fixpoint. {@code aboveGrid} nullable (world-top/unbuilt: nothing stored there to fix).
      */
-    private static void patchFloorGap(TraversalGrid grid, TraversalGrid aboveGrid, int lx, int ly, int lz) {
+    private static void patchFloorGap(TraversalGrid grid, TraversalGrid aboveGrid, TraversalGrid belowGrid,
+                                      int lx, int ly, int lz) {
+        if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+            patchFloorBits(grid, aboveGrid, belowGrid, lx, ly, lz);
+            return;
+        }
         boolean prevStand = standableAt(grid, lx, ly, lz);
         int prevGap = grid.floorGap(lx, ly, lz);
         for (int step = 1; step <= 15; step++) {
@@ -921,6 +1028,105 @@ public final class NavSectionBuilder {
             g.setFloorGap(lx, cy, lz, gNew);
             prevStand = standableAt(g, lx, cy, lz);
             prevGap = gNew;
+        }
+    }
+
+    /**
+     * BITS-layout low-nibble repair after a navtype change at {@code c = (lx,ly,lz)}: a bounded EXACT
+     * recompute of the cells above {@code c} (the stored-value fixpoint the nibble repair uses is unsound
+     * here — two cells with equal predicate bits can sit on different transparent-run counts, so "stored ==
+     * recomputed" proves nothing about the cells above them).
+     *
+     * <p><b>What can change.</b> The low nibble of a cell {@code c+k} is a function of {@code standable(c+k-1)}
+     * and of the {@link #scanTransparent} run entering it (the count of consecutive transparent cells
+     * strictly below, saturated at 14). The changed cell {@code c} enters that function only for
+     * {@code k = 1} (bit 0) and for {@code k <= 14} (the run) — so exactly the cells {@code c+1 .. c+14} can
+     * change, and {@code c}'s OWN nibble cannot (it depends only on cells below {@code c}). That own nibble
+     * is therefore still exact and is used as a certified prefix.
+     *
+     * <p><b>Step 1 — the run entering {@code c}</b>, from {@code c}'s certified bits plus at most nine reads:
+     * {@code STANDABLE_BELOW} ⇒ run 0; {@code DEEP_14} ⇒ run 14 (saturated); {@code DEEP_4} ⇒ rows
+     * {@code c-1..c-4} are transparent, count on from {@code c-5} until the first non-transparent cell
+     * (which {@code !DEEP_14} places within {@code c-5..c-14}); otherwise count from {@code c-1} (which
+     * {@code !DEEP_4} ends within {@code c-1..c-4}). The count crosses at most one seam into
+     * {@code belowGrid}; an absent grid (null: world bottom / unbuilt / a column hole) counts as
+     * non-transparent, exactly as the column sweep counts nothing below the lowest built row.
+     *
+     * <p><b>Step 2 — the upward walk</b> over {@code c+1 .. c+14} (≤1 seam into {@code aboveGrid}; a null
+     * above ends it — nothing stored there to fix), recomputing {@code standable(prev)} and the run per cell
+     * and rewriting bits 0/2/3 (bit 1 is preserved — gate 2 owns it — except on a cell that was UNKNOWN,
+     * where it is written 0 so the cell does not surface a bogus claim). Two early-outs, both proven:
+     * <ul>
+     *   <li><b>Saturated-identical.</b> At {@code c+k}, if the NEW run is {@code >= 14} and the STORED byte
+     *       has {@code DEEP_14} set, the OLD run was also {@code >= 14} (the stored byte was exact under the
+     *       old navtype at {@code c}); both are the saturation value 14, so the run entering {@code c+k+1}
+     *       — {@code transparent(c+k) ? 14 : 0} — and every recurrence step above it are identical under
+     *       old and new. Bit 0 of {@code c+k} is {@code standable(c+k-1)}: untouched for {@code k >= 2},
+     *       and for {@code k = 1} a new run {@code >= 14} means {@code c} is transparent, hence not
+     *       standable, while the stored {@code DEEP_14} means the old {@code c} was transparent too — so
+     *       bit 0 agrees as well (asserted explicitly). The byte and everything above are unchanged: stop
+     *       without writing.</li>
+     *   <li><b>First non-transparent cell.</b> After writing {@code c+j}, if {@code c+j} is not transparent
+     *       the run entering {@code c+j+1} is 0 under old and new alike and bit 0 of {@code c+j+1} is
+     *       {@code standable(c+j)}, an untouched cell — nothing above changes: stop.</li>
+     * </ul>
+     * After {@code c+14} the walk stops unconditionally: if it got that far, {@code c+1..c+14} are all
+     * transparent, so the run entering {@code c+15} is saturated under old and new alike, and its bit 0 is
+     * {@code standable(c+14)}, untouched.
+     *
+     * <p><b>Unswept columns.</b> If {@code c}'s own nibble is UNKNOWN the column was never swept at
+     * {@code c} (single-section producers, the 5-arg {@code patchCell}, cells above a column hole) and,
+     * by the sweep's contiguity, every cell above it is UNKNOWN too: return without writing, so no claim is
+     * ever fabricated (UNKNOWN stays UNKNOWN — the {@code DepthNibbleTest} contract). Writes above a KNOWN
+     * {@code c} are always exact, and they keep "known cells form a contiguous prefix from the column
+     * bottom" — the walk writes consecutive rows from {@code c+1} and never skips one.
+     *
+     * <p>Cost: ≤9 descriptor decodes down + ≤14 up, each a navtype read + table index; inside stone the
+     * whole repair is one certified-bit test and one write.
+     */
+    private static void patchFloorBits(TraversalGrid grid, TraversalGrid aboveGrid, TraversalGrid belowGrid,
+                                       int lx, int ly, int lz) {
+        final int own = grid.depthByte(lx, ly, lz) & 0x0F;
+        if (TraversalGrid.depthUnknown(own)) return; // unswept at c ⇒ unswept above c: no claims to repair
+
+        // Step 1: the transparent run entering c.
+        int run;
+        if ((own & TraversalGrid.STANDABLE_BELOW) != 0) {
+            run = 0;
+        } else if ((own & TraversalGrid.DEEP_14) != 0) {
+            run = TraversalGrid.DEEP_14_ROWS;
+        } else {
+            run = (own & TraversalGrid.DEEP_4) != 0 ? TraversalGrid.DEEP_4_ROWS : 0;
+            for (int step = run + 1; step <= TraversalGrid.DEEP_14_ROWS; step++) {
+                int wy = ly - step;
+                TraversalGrid g = wy >= 0 ? grid : belowGrid;
+                if (g == null || !scanTransparent(descriptorAt(g, lx, wy & 15, lz))) break;
+                run++;
+            }
+        }
+
+        // Step 2: the upward walk. prevStand / run describe the cell about to be written.
+        long dc = descriptorAt(grid, lx, ly, lz);
+        boolean prevStand = NavBlock.isStandable(dc);
+        run = scanTransparent(dc) ? Math.min(run + 1, TraversalGrid.DEEP_14_ROWS) : 0;
+        for (int step = 1; step <= TraversalGrid.DEEP_14_ROWS; step++) {
+            int wy = ly + step;
+            TraversalGrid g = wy < NavSection.SIZE ? grid : aboveGrid;
+            if (g == null) return;
+            int cy = wy & 15;
+            int stored = g.depthByte(lx, cy, lz) & 0x0F;
+            int fresh = depthBits(prevStand, run);
+            if (run >= TraversalGrid.DEEP_14_ROWS && (stored & TraversalGrid.DEEP_14) != 0
+                    && ((stored ^ fresh) & TraversalGrid.STANDABLE_BELOW) == 0) {
+                return; // saturated-identical: this byte and everything above are unchanged (see the doc)
+            }
+            // Bit 1 (JUMP_CLEAR) is gate 2's: preserve it on a known cell, write 0 on a cell that was UNKNOWN.
+            fresh |= TraversalGrid.depthUnknown(stored) ? 0 : (stored & TraversalGrid.JUMP_CLEAR);
+            if (stored != fresh) g.setDepthLow(lx, cy, lz, fresh);
+            long d = descriptorAt(g, lx, cy, lz);
+            if (!scanTransparent(d)) return; // first non-transparent cell: the run above resets to 0 either way
+            prevStand = false;               // transparent ⇒ not standable
+            run = Math.min(run + 1, TraversalGrid.DEEP_14_ROWS);
         }
     }
 

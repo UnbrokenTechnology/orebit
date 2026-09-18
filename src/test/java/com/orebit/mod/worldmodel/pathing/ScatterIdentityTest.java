@@ -196,12 +196,16 @@ class ScatterIdentityTest {
     }
 
     /** GATHER (reference): the SAME computeFlags base, then the independent column-Y any-fluid gather, then
-     *  the scatter-free depth sweeps. */
+     *  the scatter-free depth sweeps (the copy matching the layout under test). */
     private static void buildGather(Column col) {
         applyFlags(col);
         applyFluidGather(col.sections());
         applyGravityGather(col.sections());
-        legacyDepthNibbles(col.sections());
+        if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+            legacyDepthBits(col.sections());
+        } else {
+            legacyDepthNibbles(col.sections());
+        }
     }
 
     /** Pass 2 exactly as {@link com.orebit.mod.worldmodel.pathing.ChunkNavBuilder} drives it: each section's
@@ -361,10 +365,75 @@ class ScatterIdentityTest {
         }
     }
 
+    /**
+     * A verbatim copy of the scatter-free BITS-layout ascending sweep ({@code NavSectionBuilder.sweepFloorBits}
+     * minus the scatter) plus the same descending runUp sweep — the oracle's Pass 3 under
+     * {@link TraversalGrid#DEPTH_LAYOUT_BITS}, mirrored here in lockstep with {@link #legacyDepthNibbles}.
+     */
+    private static void legacyDepthBits(NavSection[] sections) {
+        int[] colA = new int[256]; // the scan-transparent run entering the cell (0 at the lowest built row)
+        int[] colB = new int[256]; // standability of the cell below (nothing below the column is standable)
+        boolean seeded = false;
+        for (int i = 0; i < sections.length; i++) {
+            NavSection s = sections[i];
+            if (s == null) {
+                if (seeded) break;
+                continue;
+            }
+            seeded = true;
+            TraversalGrid grid = s.getTraversalGrid();
+            short[] raw = grid.raw();
+            byte[] depth = grid.depthRaw();
+            for (int y = 0; y < 16; y++) {
+                for (int c = 0; c < 256; c++) {
+                    int idx = (y << 8) | c;
+                    int run = colA[c];
+                    int bits = (colB[c] != 0 ? TraversalGrid.STANDABLE_BELOW : 0)
+                            | (run >= TraversalGrid.DEEP_4_ROWS ? TraversalGrid.DEEP_4 : 0)
+                            | (run >= TraversalGrid.DEEP_14_ROWS ? TraversalGrid.DEEP_14 : 0);
+                    depth[idx] = (byte) ((depth[idx] & 0xF0) | bits);
+                    long d = NavBlock.descriptor((short) (raw[idx] & TraversalGrid.NAVTYPE_MASK));
+                    colA[c] = NavSectionBuilder.scanTransparent(d)
+                            ? Math.min(run + 1, TraversalGrid.DEEP_14_ROWS) : 0;
+                    colB[c] = NavBlock.isStandable(d) ? 1 : 0;
+                }
+            }
+        }
+        // Descending runUp sweep — identical to the nibble copy.
+        Arrays.fill(colB, 0, 256, -1);
+        Arrays.fill(colA, 0, 256, 0);
+        for (int i = sections.length - 1; i >= 0; i--) {
+            NavSection s = sections[i];
+            if (s == null) {
+                Arrays.fill(colB, 0, 256, -1);
+                continue;
+            }
+            TraversalGrid grid = s.getTraversalGrid();
+            short[] raw = grid.raw();
+            byte[] depth = grid.depthRaw();
+            for (int y = 15; y >= 0; y--) {
+                for (int c = 0; c < 256; c++) {
+                    int idx = (y << 8) | c;
+                    int nav = raw[idx] & TraversalGrid.NAVTYPE_MASK;
+                    int run = nav == colB[c] ? Math.min(colA[c] + 1, TraversalGrid.DEPTH_SAT) : 0;
+                    depth[idx] = (byte) ((depth[idx] & 0x0F) | (run << 4));
+                    colA[c] = run;
+                    colB[c] = nav;
+                }
+            }
+        }
+    }
+
     // ---- The identity assertion --------------------------------------------------------------
 
     @Test
     void scatterBuildIsByteIdenticalToTheGather() {
+        // Under BOTH depth-byte layouts: the depth-byte assertion below compares the production sweep of
+        // each layout against its own scatter-free copy.
+        DepthArm.forBothLayouts(ScatterIdentityTest::scatterBuildIsByteIdenticalToTheGatherBody);
+    }
+
+    private static void scatterBuildIsByteIdenticalToTheGatherBody() {
         for (Fixture fx : fixtures()) {
             Column scatter = fx.builder().get();
             buildScatter(scatter);

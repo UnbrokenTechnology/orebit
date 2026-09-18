@@ -166,8 +166,16 @@ class BatchDrainIdentityTest {
 
     // ---- §6 identity guard: enqueue+drain ≡ sequential patchCell ------------------------------
 
+    // Every guard runs under BOTH depth-byte layouts (DepthArm.forBothLayouts): the nibble fixpoint repair
+    // and the bits-layout bounded exact repair must each keep sequential == batch (gate 1 of the
+    // water-surface-flood arc).
+
     @Test
     void enqueueDrainMatchesSequential() {
+        DepthArm.forBothLayouts(this::enqueueDrainMatchesSequentialBody);
+    }
+
+    private void enqueueDrainMatchesSequentialBody() {
         for (long seed : new long[] { 1, 2, 3, 42, 1337 }) {
             final List<Event> events = randomEvents(seed);
 
@@ -199,6 +207,10 @@ class BatchDrainIdentityTest {
 
     @Test
     void patchCellsWithDuplicatesMatchesSequential() {
+        DepthArm.forBothLayouts(this::patchCellsWithDuplicatesMatchesSequentialBody);
+    }
+
+    private void patchCellsWithDuplicatesMatchesSequentialBody() {
         final short[] pal = palette();
         final short air = pal[1], stone = pal[0], glass = pal[3];
 
@@ -255,6 +267,10 @@ class BatchDrainIdentityTest {
 
     @Test
     void drainLeavesQueueEmptyAndReadsFinal() {
+        DepthArm.forBothLayouts(this::drainLeavesQueueEmptyAndReadsFinalBody);
+    }
+
+    private void drainLeavesQueueEmptyAndReadsFinalBody() {
         final short[] pal = palette();
         final short air = pal[1], glass = pal[3];
 
@@ -298,6 +314,10 @@ class BatchDrainIdentityTest {
 
     @Test
     void bumpDecisionTracksQueueVisibility() {
+        DepthArm.forBothLayouts(this::bumpDecisionTracksQueueVisibilityBody);
+    }
+
+    private void bumpDecisionTracksQueueVisibilityBody() {
         final short[] pal = palette();
         final short stone = pal[0], air = pal[1];
 

@@ -149,6 +149,11 @@ class NavGridEpochTest {
 
     @Test
     void sameNavtypeRepatchIsByteIdentical() {
+        // Under BOTH depth-byte layouts: the claim licenses the epoch skip whichever repair is live.
+        DepthArm.forBothLayouts(this::sameNavtypeRepatchIsByteIdenticalBody);
+    }
+
+    private void sameNavtypeRepatchIsByteIdenticalBody() {
         NavSection[] col = buildColumn();
 
         short[][] rawBefore = new short[SECTIONS][];

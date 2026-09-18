@@ -38,11 +38,13 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * {@code /bot census dump}.
  *
  * <h2>What is counted</h2>
- * The hooks sit on {@link MovementContext}'s SIX primitive read entry points — {@code built}, {@code
- * packedAt}, {@code descriptorAt}, {@code descriptorOf}, {@code flagsAt}, {@code floorGapAt}. Everything
- * else the movement layer calls ({@code passable}, {@code standable}, {@code breakable}, {@code placeable},
- * {@code topYOf}, …) is derived from those six, so hooking them catches every movement-facing grid read
- * exactly once, with no double-counting through the vocabulary helpers.
+ * The hooks sit on {@link MovementContext}'s SEVEN primitive read entry points — {@code built}, {@code
+ * packedAt}, {@code descriptorAt}, {@code descriptorOf}, {@code flagsAt}, {@code floorGapAt} and its
+ * BITS-layout sibling {@code depthByteAt} (the same byte read raw; one or the other fires depending on
+ * {@code TraversalGrid.DEPTH_LAYOUT_BITS}). Everything else the movement layer calls ({@code passable},
+ * {@code standable}, {@code breakable}, {@code placeable}, {@code topYOf}, …) is derived from those, so
+ * hooking them catches every movement-facing grid read exactly once, with no double-counting through the
+ * vocabulary helpers.
  *
  * <p><b>Deliberately excluded:</b> the bulk seams {@code NavGridView.sectionRawAt}/{@code depthRawAt}. Those
  * resolve a section ONCE and then index the raw array directly — a different cost class from a per-cell
@@ -84,10 +86,13 @@ public final class ReadCensus {
     public static final int K_DESC_OF = 3;
     public static final int K_FLAGS = 4;
     public static final int K_FLOORGAP = 5;
-    private static final int NKIND = 6;
+    /** The BITS-layout depth read ({@code depthByteAt}) — counted apart from the nibble read so an A/B
+     *  census can tell the two layouts' depth traffic apart. */
+    public static final int K_DEPTHBYTE = 6;
+    private static final int NKIND = 7;
 
     private static final String[] KIND_NAMES =
-            { "built", "packedAt", "descriptorAt", "descriptorOf", "flagsAt", "floorGapAt" };
+            { "built", "packedAt", "descriptorAt", "descriptorOf", "flagsAt", "floorGapAt", "depthByteAt" };
 
     // ---- edit-layer outcomes (index into Census.editCalls) ----------------------------------------
     /** The diff was empty — {@code size == 0}, one perfectly-predicted compare and out. */
@@ -285,6 +290,10 @@ public final class ReadCensus {
         read(K_FLOORGAP, x, y, z, E_EMPTY); // floorGapAt() never consults the diff
     }
 
+    public static void readDepthByte(int x, int y, int z) {
+        read(K_DEPTHBYTE, x, y, z, E_EMPTY); // depthByteAt() never consults the diff
+    }
+
     public static void readDescriptorAt(int x, int y, int z, int editOutcome) {
         read(K_DESC_AT, x, y, z, editOutcome);
     }
@@ -391,7 +400,7 @@ public final class ReadCensus {
         long pops = Math.max(m.pops, 1);
         sb.append("# Orebit NavGrid read census\n");
         sb.append("# Counts only -- timings from a census run are meaningless (see ReadCensus javadoc).\n");
-        sb.append("# Hooks: MovementContext's six primitive readers. Bulk seams (sectionRawAt/depthRawAt) excluded.\n\n");
+        sb.append("# Hooks: MovementContext's seven primitive readers. Bulk seams (sectionRawAt/depthRawAt) excluded.\n\n");
 
         sb.append("searches            : ").append(m.searches).append('\n');
         sb.append("pops                : ").append(m.pops).append('\n');

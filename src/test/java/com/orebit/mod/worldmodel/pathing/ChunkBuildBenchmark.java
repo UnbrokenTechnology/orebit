@@ -138,6 +138,11 @@ public class ChunkBuildBenchmark {
     @Param({"UNIFORM_AIR", "UNIFORM_SOLID", "SURFACE", "CAVE"})
     private String scenario;
 
+    /** The depth-byte LAYOUT arm ({@link DepthArm}; {@code -Pdepth=}) — the navgrid stage's pass 3 is the
+     *  ascending sweep whose per-cell budget the arm changes. Applied before any column is classified. */
+    @Param({"nibble"})
+    private String depthLayout;
+
     // ---- Trial-scope fixtures (built once per @Param) ----
     /** The terrain: one PalettedContainer per section (null slot ⇒ all-air section). */
     private PalettedContainer<BlockState>[] terrain;
@@ -174,6 +179,8 @@ public class ChunkBuildBenchmark {
             Bootstrap.bootStrap(); // classify + fragment leaf read the block-state registry
             bootstrapped = true;
         }
+
+        DepthArm.apply(depthLayout); // before any column is built
 
         terrain = new PalettedContainer[SECTIONS];
         onlyAir = new boolean[SECTIONS];
