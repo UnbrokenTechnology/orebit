@@ -93,6 +93,18 @@ public final class ProbeCommand implements BotCommand {
                     + " SLOW_TRANSIT=" + NavFlags.slowTransit(flags)
                     + " RISKS_GRAVITY=" + NavFlags.risksGravity(flags)
                     + " HAS_FLUID_NEIGHBOR=" + NavFlags.hasFluidNeighbor(flags));
+            if (TraversalGrid.DEPTH_LAYOUT_BITS) {
+                // The parallel depth byte, decoded (BITS layout only; the nibble layout's low nibble is a
+                // count). UNKNOWN first — under it every other bit is noise, not a claim.
+                final int b = ctx.depthByteAt(x, y, z);
+                CommandFeedback.send(source, "  depth=0x" + Integer.toHexString(b)
+                        + " UNKNOWN=" + TraversalGrid.depthUnknown(b)
+                        + " STANDABLE_BELOW=" + TraversalGrid.standableBelow(b)
+                        + " JUMP_CLEAR=" + ((b & TraversalGrid.JUMP_CLEAR) != 0)
+                        + " DEEP_4=" + TraversalGrid.deep4(b)
+                        + " SHELL=" + TraversalGrid.shell(b)
+                        + " runUp=" + ((b >>> 4) & 0xF));
+            }
             // The two body cells a walker transits standing on this floor, each priced individually, then
             // the flags-gated aggregate a Traverse/Diagonal into this column actually charges. If a body
             // cell's own cellTransitCost is > 0 but bodyTransitCost is 0, the floor's prefilter bits are

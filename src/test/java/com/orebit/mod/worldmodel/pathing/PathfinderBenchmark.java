@@ -176,13 +176,22 @@ public class PathfinderBenchmark {
 
     /**
      * The depth-byte LAYOUT arm ({@link DepthArm}): {@code nibble} (the historical exact floorGap nibble —
-     * the default, so the suite numbers stay comparable) / {@code deep14} / {@code deep4} / {@code deep4iter}
-     * (the predicate-bit layout with {@code Fall}'s three window-skip shapes). Pinned with
-     * {@code -Pdepth=}; applied in {@link #setup} BEFORE any fixture is built, because a grid must be built
-     * and read under one layout. Search results are byte-identical across arms ({@code DepthIdentityTest}).
+     * the default, so the suite numbers stay comparable) / {@code deep4} / {@code deep4iter} (the
+     * predicate-bit layout with {@code Fall}'s two window-skip shapes). Pinned with {@code -Pdepth=};
+     * applied in {@link #setup} BEFORE any fixture is built, because a grid must be built and read under
+     * one layout. Search results are byte-identical across arms ({@code DepthIdentityTest}).
      */
     @Param({"nibble"})
     private String depthLayout;
+
+    /**
+     * The SHELL-bit MAINTENANCE arm ({@link DepthArm#applyShell}; {@code -Pshell=true|false}; gate 3 —
+     * {@code NavSectionBuilder.SHELL_MAINTAIN}). Bits layout only; the search does not read the bit until
+     * gate 4, so on this benchmark the arm changes fixture BUILD time only (never the timed search) — it is
+     * declared here so one JVM carries one consistent value across all three benchmarks.
+     */
+    @Param({"true"})
+    private String shellMaintain;
 
     private NavGridView grid;
     private BlockPos start;
@@ -246,8 +255,9 @@ public class PathfinderBenchmark {
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_REJECT = j1;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_LANDING = j2;
         com.orebit.mod.pathfinding.blockpathfinder.movements.Fall.NIBBLE_WINDOW = j3;
-        // The depth-byte layout arm — BEFORE the switch below builds a single fixture.
+        // The depth-byte layout + SHELL-maintenance arms — BEFORE the switch below builds a single fixture.
         DepthArm.apply(depthLayout);
+        DepthArm.applyShell(shellMaintain);
 
         switch (scenario) {
             case "TOWER":
@@ -1507,13 +1517,14 @@ public class PathfinderBenchmark {
         NavSection sec0 = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.classifyInto(s0, false, sec0.getTraversalGrid());
 
-        // Sections 1..3: all air (the water tops out at y=6, well inside section 0). Slot 1 gets its OWN
-        // instance (unlike buildFlatChunks): under the BITS depth layout water is not scan-transparent, so
-        // the transparent run entering y=16 is 9 (rows 7..15) — DEEP_14 stays clear until y=21 — while the
-        // slot-2 pass sees a saturated run; a shared instance would end up holding the slot-2 bytes for
-        // rows 16..20, a false DEEP_14 claim over the water. Instance-shared cells must hold identical
-        // depth values (the buildFlatChunks rule); under the nibble layout both slots saturate, which is
-        // why one instance used to serve.
+        // Sections 1..3: all air (the water tops out at y=6, well inside section 0). Slot 1 got its OWN
+        // instance (unlike buildFlatChunks) for gate 1's temporary DEEP_14 arm: water is not
+        // scan-transparent, so the run entering y=16 was 9 (rows 7..15) against a saturated slot-2 run, and
+        // a shared instance would have held a false DEEP_14 claim over the water. Gate 3 deleted that arm
+        // and the run saturates at DEEP_4_ROWS, so both slots derive identical bytes again; the separate
+        // instance is kept — harmless, and the instance-sharing rule (buildFlatChunks) stays trivially
+        // satisfied. (The SHELL bit lives only in water cells, all inside sec0, which no other column
+        // shares under a different neighbour: every chunk key maps to this same column array.)
         PalettedContainer<BlockState> airStates = new PalettedContainer<>(
                 air, Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY));
         NavSection airLow = NavSection.create(BlockPos.ZERO);

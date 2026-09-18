@@ -169,13 +169,14 @@ public final class Fall implements Movement {
      *       which case phase 1 is vacuous and phase 2 starts there, exactly as the legacy loops would
      *       after walking those same transparent cells.</li>
      *   <li>{@link #DEEP4_SINGLE} — one four-row hop.</li>
-     *   <li>{@link #DEEP14} — one fourteen-row hop, {@code ==} the nibble layout's job 3.</li>
      * </ul>
+     * (Gate 1 also carried a {@code DEEP14} shape — one fourteen-row hop, {@code ==} the nibble layout's
+     * job 3 — on a temporary bit-3 arm; gate 3 deleted it and repurposed that bit as {@code SHELL}.)
      * Job 2 (the exact landing coordinate) does not exist under the BITS layout — the count is gone — so
      * {@link #NIBBLE_LANDING} is a no-op there; the legacy phase-1 scan finds the landing from the hop
      * point and {@link #tryLanding} verifies it exactly as before.
      */
-    public static final int DEEP4_ITER = 0, DEEP4_SINGLE = 1, DEEP14 = 2;
+    public static final int DEEP4_ITER = 0, DEEP4_SINGLE = 1;
     /** The BITS-layout window-skip shape (see the constants); pinned per JVM by {@code -Pdepth=}. */
     public static int DEEP_MODE = DEEP4_ITER;
     /**
@@ -407,9 +408,7 @@ public final class Fall implements Movement {
                         // Deleting job 2 also retires a latent divergence: it called tryLanding WITHOUT the
                         // ballisticLandable gate both scans apply, so a farmland / turtle-egg landing within
                         // 14 was emitted by the nibble and refused by the legacy scan.
-                        if (DEEP_MODE == DEEP14) {
-                            if (TraversalGrid.deep14(b)) scanFrom = y - (TraversalGrid.DEEP_14_ROWS + 1);
-                        } else if (DEEP_MODE == DEEP4_SINGLE) {
+                        if (DEEP_MODE == DEEP4_SINGLE) {
                             // One hop, and only when the four rows it certifies lie inside the gated window.
                             if (TraversalGrid.deep4(b) && maxFall >= TraversalGrid.DEEP_4_ROWS) {
                                 scanFrom = y - (TraversalGrid.DEEP_4_ROWS + 1);

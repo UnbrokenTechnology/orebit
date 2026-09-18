@@ -54,10 +54,14 @@ public class BenchmarkRunnerTest {
         // -Pdepthcache=true,false pins the depth-row A/B arm (same order rule).
         String depthcache = System.getProperty("depthcache");
         if (depthcache != null && !depthcache.isBlank()) opt.param("depthCache", depthcache.split(","));
-        // -Pdepth=nibble|deep14|deep4|deep4iter pins the depth-byte LAYOUT arm (PathfinderBenchmark,
+        // -Pdepth=nibble|deep4|deep4iter pins the depth-byte LAYOUT arm (PathfinderBenchmark,
         // PatchStormBenchmark and ChunkBuildBenchmark all declare it; same one-arm-per-JVM order rule).
         String depth = System.getProperty("depth");
         if (depth != null && !depth.isBlank()) opt.param("depthLayout", depth.split(","));
+        // -Pshell=true|false pins the SHELL-bit MAINTENANCE arm (gate 3; the same three benchmarks declare
+        // it; bits layout only — meaningless under -Pdepth=nibble). Same order rule.
+        String shell = System.getProperty("shell");
+        if (shell != null && !shell.isBlank()) opt.param("shellMaintain", shell.split(","));
 
         // -Pprof=gc,stack → attach JMH's built-in profilers. GCProfiler reports the
         // allocation rate (the direct read on whether StepEdits churn is gone); the

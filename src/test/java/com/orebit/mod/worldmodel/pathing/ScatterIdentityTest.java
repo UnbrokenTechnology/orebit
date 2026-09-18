@@ -138,6 +138,26 @@ class ScatterIdentityTest {
         put(secs, 14, 16, 7, WATER);
         // Lateral section face, water: the x+1 offset leaves the section and must be dropped identically.
         put(secs, 15, 3, 6, WATER);
+        // SHELL (gate 3): two water BODIES with interior cells — a 4³ cube in s1 (its inner 2×2×2 is
+        // interior), and a 4×6×4 cube straddling the s0|s1 seam (interior cells on BOTH sides of it, so the
+        // build gather's real below/above seam reads are exercised in both directions); plus a slab flush
+        // against the x=15 face whose face cells stay shell (lateral off-section = not water) while the
+        // cells one in are interior.
+        for (int x = 6; x <= 9; x++) {
+            for (int y = 20; y <= 23; y++) {
+                for (int z = 8; z <= 11; z++) put(secs, x, y, z, WATER);
+            }
+        }
+        for (int x = 2; x <= 5; x++) {
+            for (int y = 13; y <= 18; y++) {
+                for (int z = 2; z <= 5; z++) put(secs, x, y, z, WATER);
+            }
+        }
+        for (int x = 13; x <= 15; x++) {
+            for (int y = 25; y <= 27; y++) {
+                for (int z = 12; z <= 14; z++) put(secs, x, y, z, WATER);
+            }
+        }
 
         // LAVA — a lone cell (all 6 neighbours in-section) and a 3-tall column.
         put(secs, 1, 5, 12, LAVA);
@@ -196,16 +216,53 @@ class ScatterIdentityTest {
     }
 
     /** GATHER (reference): the SAME computeFlags base, then the independent column-Y any-fluid gather, then
-     *  the scatter-free depth sweeps (the copy matching the layout under test). */
+     *  the scatter-free depth sweeps (the copy matching the layout under test), then — bits layout — the
+     *  independent column-Y SHELL gather (gate 3). */
     private static void buildGather(Column col) {
         applyFlags(col);
         applyFluidGather(col.sections());
         applyGravityGather(col.sections());
         if (TraversalGrid.DEPTH_LAYOUT_BITS) {
             legacyDepthBits(col.sections());
+            applyShellGather(col.sections());
         } else {
             legacyDepthNibbles(col.sections());
         }
+    }
+
+    /**
+     * The SHELL oracle (gate 3, ruling R-SHELL): for every SWIMMABLE-WATER cell of the column
+     * ({@link NavSectionBuilder#shellWater} — the one predicate shared with production), OR
+     * {@link TraversalGrid#SHELL} into its depth byte iff any of its 6 orthogonal neighbours is not swimmable
+     * water, working directly in column-Y space — an off-section lateral offset, a row outside the built
+     * column and an absent section all read AIR, i.e. "not water" (the pessimistic answer the production
+     * gather gives at a chunk face, closed separately by {@code EdgeScatter} — {@code ShellBitTest}). Runs
+     * AFTER {@link #legacyDepthBits}, which writes bit 3 clear, exactly as production's sweep ORs the bit into
+     * the byte it just stored. With {@link NavSectionBuilder#SHELL_MAINTAIN} off every water cell is marked.
+     */
+    private static void applyShellGather(NavSection[] col) {
+        for (int i = 0; i < col.length; i++) {
+            if (col[i] == null) continue;
+            byte[] depth = col[i].getTraversalGrid().depthRaw();
+            for (int ly = 0; ly < 16; ly++) {
+                int colY = (i << 4) | ly;
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        if (!waterOf(col, x, colY, z)) continue;
+                        boolean shell = !NavSectionBuilder.SHELL_MAINTAIN
+                                || !waterOf(col, x - 1, colY, z) || !waterOf(col, x + 1, colY, z)
+                                || !waterOf(col, x, colY - 1, z) || !waterOf(col, x, colY + 1, z)
+                                || !waterOf(col, x, colY, z - 1) || !waterOf(col, x, colY, z + 1);
+                        if (shell) depth[(ly << 8) | (z << 4) | x] |= TraversalGrid.SHELL;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Swimmable water at a column-Y cell; AIR (not water) outside the column / off the section. */
+    private static boolean waterOf(NavSection[] col, int x, int colY, int z) {
+        return NavSectionBuilder.shellWater(descOf(col, x, colY, z));
     }
 
     /** Pass 2 exactly as {@link com.orebit.mod.worldmodel.pathing.ChunkNavBuilder} drives it: each section's
@@ -367,8 +424,10 @@ class ScatterIdentityTest {
 
     /**
      * A verbatim copy of the scatter-free BITS-layout ascending sweep ({@code NavSectionBuilder.sweepFloorBits}
-     * minus the scatter) plus the same descending runUp sweep — the oracle's Pass 3 under
-     * {@link TraversalGrid#DEPTH_LAYOUT_BITS}, mirrored here in lockstep with {@link #legacyDepthNibbles}.
+     * minus the scatter and minus the SHELL gather — {@link #applyShellGather} supplies that independently)
+     * plus the same descending runUp sweep — the oracle's Pass 3 under {@link TraversalGrid#DEPTH_LAYOUT_BITS},
+     * mirrored here in lockstep with {@link #legacyDepthNibbles}. The transparent run saturates at
+     * {@link TraversalGrid#DEEP_4_ROWS} (gate 3 dropped the fourteen-row arm).
      */
     private static void legacyDepthBits(NavSection[] sections) {
         int[] colA = new int[256]; // the scan-transparent run entering the cell (0 at the lowest built row)
@@ -389,12 +448,11 @@ class ScatterIdentityTest {
                     int idx = (y << 8) | c;
                     int run = colA[c];
                     int bits = (colB[c] != 0 ? TraversalGrid.STANDABLE_BELOW : 0)
-                            | (run >= TraversalGrid.DEEP_4_ROWS ? TraversalGrid.DEEP_4 : 0)
-                            | (run >= TraversalGrid.DEEP_14_ROWS ? TraversalGrid.DEEP_14 : 0);
+                            | (run >= TraversalGrid.DEEP_4_ROWS ? TraversalGrid.DEEP_4 : 0);
                     depth[idx] = (byte) ((depth[idx] & 0xF0) | bits);
                     long d = NavBlock.descriptor((short) (raw[idx] & TraversalGrid.NAVTYPE_MASK));
                     colA[c] = NavSectionBuilder.scanTransparent(d)
-                            ? Math.min(run + 1, TraversalGrid.DEEP_14_ROWS) : 0;
+                            ? Math.min(run + 1, TraversalGrid.DEEP_4_ROWS) : 0;
                     colB[c] = NavBlock.isStandable(d) ? 1 : 0;
                 }
             }

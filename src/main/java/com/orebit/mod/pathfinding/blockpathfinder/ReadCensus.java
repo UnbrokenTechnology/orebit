@@ -87,7 +87,9 @@ public final class ReadCensus {
     public static final int K_FLAGS = 4;
     public static final int K_FLOORGAP = 5;
     /** The BITS-layout depth read ({@code depthByteAt}) — counted apart from the nibble read so an A/B
-     *  census can tell the two layouts' depth traffic apart. */
+     *  census can tell the two layouts' depth traffic apart. The gate-3 SHELL reads
+     *  ({@code MovementContext.shellAt} / {@code sourceInterior}) resolve through the same accessor, so they
+     *  land in this slot too (one depth read per water pop once gate 4's consumer is wired). */
     public static final int K_DEPTHBYTE = 6;
     private static final int NKIND = 7;
 

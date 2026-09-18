@@ -1472,6 +1472,58 @@ public final class MovementContext {
                 || yHi < e.editMinY() || yLo > e.editMaxY();
     }
 
+    /**
+     * The box form of {@link #editsDisjointFromColumn}: whether the path's speculative edit diff is provably
+     * DISJOINT from the inclusive box {@code (x0..x1, y0..y1, z0..z1)} — one empty test plus at most six
+     * compares against the {@link PathEdits} bounding box, over-conservative only. The SHELL bit's trust gate
+     * is the 3×3×3 box around the feet cell: the bit summarises the six orthogonal neighbours, and the box
+     * is the cheapest superset with one compare per axis end.
+     */
+    public boolean editsDisjointFromBox(int x0, int y0, int z0, int x1, int y1, int z1) {
+        PathEdits e = pathEdits;
+        return e.isEmpty()
+                || x1 < e.editMinX() || x0 > e.editMaxX()
+                || z1 < e.editMinZ() || z0 > e.editMaxZ()
+                || y1 < e.editMinY() || y0 > e.editMaxY();
+    }
+
+    /**
+     * BITS layout, gate 3: {@link com.orebit.mod.worldmodel.pathing.NavGridView#shellAt} through the census
+     * hook — {@code true} unless the depth byte at {@code (x,y,z)} is KNOWN with {@link TraversalGrid#SHELL}
+     * clear. A {@code false} says "a maintained swimmable-water cell whose six neighbours were all water";
+     * it is still committed state, so a consumer pairs it with {@link #editsDisjointFromBox}
+     * (or uses {@link #sourceInterior}, which does both).
+     */
+    public boolean shellAt(int x, int y, int z) {
+        int b = depthByteAt(x, y, z);
+        return TraversalGrid.depthUnknown(b) || TraversalGrid.shell(b);
+    }
+
+    /**
+     * <b>The gate-4 seam</b> (DESIGN-water-surface-flood.md §4, ruling R-SUPPRESS): is the FEET cell
+     * {@code (x,y,z)}, whose descriptor {@code feetDesc} the caller already holds resident
+     * ({@link #nodeFeetDesc} — the resident-descriptor form is the hot-path shape), provably INTERIOR
+     * water: swimmable water, its LIVE depth byte KNOWN with {@link TraversalGrid#SHELL} clear, and the
+     * path's edits disjoint from the 3×3×3 box around it (the byte is committed state and never sees the
+     * path's own edits: a block the plan PLACED beside the cell would make it a shell cell the byte still
+     * calls interior — the unsafe direction — so any edit in the box refuses the claim; a BREAK errs the safe
+     * way, but the box test does not distinguish and need not). Zero reads on a non-water cell (the resident
+     * mask test fails first); one depth read plus at most six compares otherwise. {@code false} is always
+     * safe: it only ever declines a prune.
+     */
+    public boolean sourceInterior(long feetDesc, int x, int y, int z) {
+        if (!water(feetDesc)) return false;
+        int b = depthByteAt(x, y, z);
+        return !TraversalGrid.depthUnknown(b) && !TraversalGrid.shell(b)
+                && editsDisjointFromBox(x - 1, y - 1, z - 1, x + 1, y + 1, z + 1);
+    }
+
+    /** {@link #sourceInterior(long, int, int, int)} reading the feet descriptor itself
+     *  ({@link #descriptorAt}, edit-aware — one extra read; diagnostics and tests). */
+    public boolean sourceInterior(int x, int y, int z) {
+        return sourceInterior(descriptorAt(x, y, z), x, y, z);
+    }
+
     /** Walkable clearance above the floor encoded in {@code flags} (none/crawl/walk/jump). */
     public static int headroom(int flags) {
         return NavFlags.headroom(flags);

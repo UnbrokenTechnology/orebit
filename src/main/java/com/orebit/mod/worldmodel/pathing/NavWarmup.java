@@ -267,10 +267,11 @@ public final class NavWarmup {
         // instance-shared cells must hold identical depth values (same rule as the JMH fixtures).
         NavSection wallAirMid = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.computeFlags(wallAirMid.getTraversalGrid(), true, null);
-        // So does the pond column, since 2026-09-17: under the BITS depth layout water is NOT
-        // scan-transparent (TraversalGrid's layout note), so the transparent run entering y=16 is 13 over
-        // the pond (rows 3..15) against a saturated 14 over the flat ground — DEEP_14 differs at y=16.
-        // (Under the nibble layout both saturate, which is why one instance used to serve.)
+        // The pond column got its own slot-1 instance on 2026-09-17 for gate 1's temporary DEEP_14 arm
+        // (water is not scan-transparent, so the run entering y=16 was 13 over the pond against 14 over the
+        // flat ground). Gate 3 deleted that arm and the run now saturates at DEEP_4_ROWS, so both columns
+        // derive identical bytes again; the separate instance is kept — harmless, and it keeps the
+        // instance-sharing rule trivially satisfied.
         NavSection pondAirMid = NavSection.create(BlockPos.ZERO);
         NavSectionBuilder.computeFlags(pondAirMid.getTraversalGrid(), true, null);
 

@@ -61,7 +61,9 @@ import net.minecraft.world.level.chunk.Strategy;
  * ({@code y} in {31, 32}, the two water rows either side of the section boundary) and FACE ({@code lx} or
  * {@code lz} in {0, 15}, where a neighbour lies in the next chunk). It runs on the pre-shell code
  * (nothing reads water-ness in patchCell today) so its number is the baseline the SHELL bit's build/patch
- * cost is judged against).
+ * cost is judged against), and {@code POND} (gate 3's own patch fixture: the strata column with a LAKE cut
+ * into its surface band — x/z 2..13, y 37..44 — and uniform-random water<->stone toggles inside it, so every
+ * patch moves standability AND the SHELL bit of up to seven cells).
  *
  * <p>Run: {@code ./gradlew :<ver>:jmh -Pbench=PatchStormBenchmark}.
  */
@@ -73,7 +75,7 @@ import net.minecraft.world.level.chunk.Strategy;
 @Fork(2) // overridden to forks(0) by BenchmarkRunnerTest (must stay in the bootstrapped-MC JVM)
 public class PatchStormBenchmark {
 
-    @Param({"SCATTER", "DIG", "TOGGLE", "SEAM", "WATER"})
+    @Param({"SCATTER", "DIG", "TOGGLE", "SEAM", "WATER", "POND"})
     private String scenario;
 
     /** The depth-byte LAYOUT arm ({@link DepthArm}; {@code -Pdepth=}). {@code nibble} = the historical
@@ -82,10 +84,20 @@ public class PatchStormBenchmark {
     @Param({"nibble"})
     private String depthLayout;
 
+    /** The SHELL-bit MAINTENANCE arm ({@link DepthArm#applyShell}; {@code -Pshell=true|false}; gate 3).
+     *  Bits layout only. Only {@code WATER} and {@code POND} have water cells to maintain; the four standing scenarios price
+     *  the {@code shellWater} test the re-derive adds per window cell (a mask test on a decoded descriptor)
+     *  and nothing else. */
+    @Param({"true"})
+    private String shellMaintain;
+
     private static final int SECTIONS = 6;    // y 0..95
     private static final int SURFACE_TOP = 44; // grass at y=44; stone 1..40, dirt 41..43, bedrock 0
     /** WATER column: stone y 1..24 (the sea floor), water y 25..46 (22 deep, crossing the 31/32 seam). */
     static final int OCEAN_FLOOR_TOP = 24, OCEAN_TOP = 46;
+    /** POND: the lake replacing the surface band — x/z 2..13, y {@value #POND_BOTTOM}..{@value #SURFACE_TOP}. */
+    private static final int POND_BOTTOM = 37;
+    private static final int POND_MIN_XZ = 2, POND_MAX_XZ = 13;
 
     private NavSection[] column;
 
@@ -109,7 +121,9 @@ public class PatchStormBenchmark {
         }
 
         DepthArm.apply(depthLayout); // before the column is built: a grid is built and patched under one layout
-        column = "WATER".equals(scenario) ? buildOceanColumn() : buildStrataColumn();
+        DepthArm.applyShell(shellMaintain);
+        column = "WATER".equals(scenario) ? buildOceanColumn()
+                : "POND".equals(scenario) ? buildPondColumn() : buildStrataColumn();
         buildOps();
     }
 
@@ -155,11 +169,30 @@ public class PatchStormBenchmark {
 
     /** The strata chunk column, built the column way (navtypes → overscan flags → depth sweep). */
     static NavSection[] buildStrataColumn() {
+        return buildColumn(false);
+    }
+
+    /** The strata column with a LAKE cut into its surface band (the {@code POND} scenario's own fixture —
+     *  the four standing scenarios keep {@link #buildStrataColumn} byte-identical): water at x/z 2..13,
+     *  y {@value #POND_BOTTOM}..{@value #SURFACE_TOP}, the rim and floor stone/dirt, air above. Most of its
+     *  cells are INTERIOR water, so a water↔stone toggle inside it moves the SHELL bit of up to seven cells
+     *  per patch. */
+    static NavSection[] buildPondColumn() {
+        return buildColumn(true);
+    }
+
+    private static boolean inPond(int x, int y, int z) {
+        return x >= POND_MIN_XZ && x <= POND_MAX_XZ && z >= POND_MIN_XZ && z <= POND_MAX_XZ
+                && y >= POND_BOTTOM && y <= SURFACE_TOP;
+    }
+
+    private static NavSection[] buildColumn(boolean pond) {
         BlockState air = Blocks.AIR.defaultBlockState();
         BlockState bedrock = Blocks.BEDROCK.defaultBlockState();
         BlockState stone = Blocks.STONE.defaultBlockState();
         BlockState dirt = Blocks.DIRT.defaultBlockState();
         BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+        BlockState water = Blocks.WATER.defaultBlockState();
 
         NavSection[] sections = new NavSection[SECTIONS];
         boolean[] allAir = new boolean[SECTIONS];
@@ -173,6 +206,7 @@ public class PatchStormBenchmark {
                     for (int z = 0; z < 16; z++) {
                         BlockState s;
                         if (y == 0) s = bedrock;
+                        else if (pond && inPond(x, y, z)) s = water;
                         else if (y <= 40) s = inCave(x, y, z) ? air : stone;
                         else if (y <= 43) s = dirt;
                         else if (y == SURFACE_TOP) s = grass;
@@ -268,6 +302,16 @@ public class PatchStormBenchmark {
                             seamRows[rng.nextInt(seamRows.length)], rng.nextInt(16) });
                 }
                 break;
+            case "POND":
+                // Uniform-random cells INSIDE the lake (rim included), toggling water<->stone: every patch
+                // moves standability AND the SHELL bit of the cell's water neighbours (the gate-3 maintenance
+                // isolated, against the same strata for everything else).
+                for (int i = 0; i < 4096; i++) {
+                    int y = POND_BOTTOM + rng.nextInt(SURFACE_TOP - POND_BOTTOM + 1);
+                    cells.add(new int[] { y >> 4, POND_MIN_XZ + rng.nextInt(POND_MAX_XZ - POND_MIN_XZ + 1),
+                            y & 15, POND_MIN_XZ + rng.nextInt(POND_MAX_XZ - POND_MIN_XZ + 1) });
+                }
+                break;
             default:
                 throw new IllegalArgumentException("unknown scenario: " + scenario);
         }
@@ -279,6 +323,7 @@ public class PatchStormBenchmark {
         opLy = new int[n];
         opLz = new int[n];
         opState = new BlockState[n];
+        BlockState open = "POND".equals(scenario) ? Blocks.WATER.defaultBlockState() : air;
         for (int i = 0; i < n; i++) {
             int[] c = cells.get(i);
             opSection[i] = c[0];
@@ -287,12 +332,13 @@ public class PatchStormBenchmark {
             opLz[i] = c[3];
             // Alternate so every patch toggles standability — the depth maintenance's worst case. DIG
             // alternates per PASS (dig the shaft out, then refill it), everything else per op. WATER
-            // carries its state per entry (the paired water-out / water-back cycle above).
+            // carries its state per entry (the paired water-out / water-back cycle above); POND toggles
+            // stone <-> WATER instead of stone <-> air.
             if (c.length > 4) {
                 opState[i] = c[4] == ST_WATER ? water : c[4] == ST_STONE ? stone : air;
             } else {
                 boolean toStone = "DIG".equals(scenario) ? ((i / 44) % 2 == 0) : (i % 2 == 0);
-                opState[i] = toStone ? stone : air;
+                opState[i] = toStone ? stone : open;
             }
         }
         opMask = n - 1;

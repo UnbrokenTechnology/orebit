@@ -413,6 +413,20 @@ public final class NavGridView {
                 : section.getDepthByte(x & 15, y & 15, z & 15);
     }
 
+    /**
+     * BITS layout, gate 3: whether the LIVE depth byte at world cell {@code (x,y,z)} FORBIDS treating the
+     * cell as interior water — {@code true} when the byte is UNKNOWN (no claim: unbuilt, unswept) OR its
+     * {@link TraversalGrid#SHELL} bit is set. Only {@code false} on a KNOWN byte with SHELL clear, i.e. a
+     * maintained swimmable-water cell whose six orthogonal neighbours were all swimmable water when the
+     * grid was last written (chunk faces exact once {@code EdgeScatter} has reconciled them). Same resolution
+     * as {@link #depthByteAt} on either {@link #DEPTH_VIA_CACHE} arm; never overlaid by the path's edits, so
+     * the consumer keeps its edits-box trust gate ({@code MovementContext.sourceInterior}).
+     */
+    public boolean shellAt(int x, int y, int z) {
+        int b = depthByteAt(x, y, z);
+        return TraversalGrid.depthUnknown(b) || TraversalGrid.shell(b);
+    }
+
     /** Test seam: the section map this view reads (package-private — the depth-identity oracle erases
      *  depth bytes on a built fixture through it). */
     ConcurrentHashMap<Long, NavSection[]> sectionMap() {

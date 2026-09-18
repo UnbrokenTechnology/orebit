@@ -153,6 +153,12 @@ public class ChunkBuildBenchmark {
     @Param({"nibble"})
     private String depthLayout;
 
+    /** The SHELL-bit MAINTENANCE arm ({@link DepthArm#applyShell}; {@code -Pshell=true|false}; gate 3) —
+     *  the six-neighbour gather pass 3 runs at every swimmable-water cell under the bits layout. Only
+     *  {@code OCEAN} has water; the other terrains price nothing for it. */
+    @Param({"true"})
+    private String shellMaintain;
+
     // ---- Trial-scope fixtures (built once per @Param) ----
     /** The terrain: one PalettedContainer per section (null slot ⇒ all-air section). */
     private PalettedContainer<BlockState>[] terrain;
@@ -191,6 +197,7 @@ public class ChunkBuildBenchmark {
         }
 
         DepthArm.apply(depthLayout); // before any column is built
+        DepthArm.applyShell(shellMaintain);
 
         terrain = new PalettedContainer[SECTIONS];
         onlyAir = new boolean[SECTIONS];
@@ -298,56 +305,72 @@ public class ChunkBuildBenchmark {
                 }
                 break;
             }
-
-            case "OCEAN": {
-                // ry 0..3 stone seabed (y -64..-1); ry 4..7 the water column (y 0..63) with the east quarter
-                // (x >= OCEAN_SHORE_X0) land: stone to y 62 and a grass lip at y 63 (x == shore) / dirt under
-                // the dune (x > shore); ry 8 a two-step dune (grass y 64 at x=13, dirt y 64 + grass y 65 at
-                // x 14..15); ry 9..23 air. Two kelp stalks on the seabed at (3,·,5) and (8,·,10): KELP_PLANT
-                // y 0..9 and the KELP tip at y 10 (still 53 under the surface).
-                BlockState water = Blocks.WATER.defaultBlockState();
-                BlockState kelpPlant = Blocks.KELP_PLANT.defaultBlockState();
-                BlockState kelp = Blocks.KELP.defaultBlockState();
-                for (int ry = 0; ry <= 3; ry++) {
-                    PalettedContainer<BlockState> c = newContainer();
-                    fill(c, stone);
-                    terrain[ry] = c; onlyAir[ry] = false;
-                }
-                for (int ry = 4; ry <= 7; ry++) {
-                    PalettedContainer<BlockState> c = newContainer();
-                    for (int y = 0; y < 16; y++)
-                        for (int z = 0; z < 16; z++)
-                            for (int x = 0; x < 16; x++) {
-                                BlockState s;
-                                if (x >= OCEAN_SHORE_X0) {
-                                    boolean lip = ry == 7 && y == 15;
-                                    s = !lip ? stone : (x == OCEAN_SHORE_X0 ? grass : dirt);
-                                } else {
-                                    s = water;
-                                }
-                                c.getAndSet(x, y, z, s);
-                            }
-                    terrain[ry] = c; onlyAir[ry] = false;
-                }
-                for (int[] stalk : new int[][] { {3, 5}, {8, 10} }) {
-                    for (int y = 0; y <= 9; y++) terrain[4].getAndSet(stalk[0], y, stalk[1], kelpPlant);
-                    terrain[4].getAndSet(stalk[0], 10, stalk[1], kelp);
-                }
-                PalettedContainer<BlockState> dune = newContainer();
-                for (int z = 0; z < 16; z++) {
-                    dune.getAndSet(OCEAN_SHORE_X0 + 1, 0, z, grass);
-                    for (int x = OCEAN_SHORE_X0 + 2; x < 16; x++) {
-                        dune.getAndSet(x, 0, z, dirt);
-                        dune.getAndSet(x, 1, z, grass);
-                    }
-                }
-                terrain[8] = dune; onlyAir[8] = false;
-                for (int ry = 9; ry < SECTIONS; ry++) { terrain[ry] = null; onlyAir[ry] = true; }
+            case "OCEAN":
+                oceanTerrain(terrain, onlyAir);
                 break;
-            }
             default:
                 throw new IllegalArgumentException("unknown terrain: " + scenario);
         }
+    }
+
+    /**
+     * OCEAN (gate 3's build-cost fixture; the water-surface-flood arc's ChunkBuild terrain): a stone seabed
+     * (ry 0..3, y -64..-1), a 64-deep WATER column y 0..63 (ry 4..7) over it with a SHORELINE on the east
+     * quarter ({@code x >= }{@value #OCEAN_SHORE_X0}: stone to y 62, a grass/dirt lip at y 63 and a two-step
+     * dune into ry 8), two KELP stalks rooted on the seabed, and air above — so the column has full, mixed
+     * AND empty sections (the sanity run demands all three) and ~12k swimmable-water cells, all but the
+     * seabed/surface rows, the shoreline and the section faces interior. Under the bits layout every water
+     * cell takes the cold fluid-scatter branch AND the six-neighbour SHELL gather, so {@code -Pshell=true}
+     * vs {@code false} on this terrain prices the gather alone; the nibble layout and the other terrains
+     * never reach it. Package-private so {@code BenchFixtureSmokeTest} can build it.
+     */
+    static void oceanTerrain(PalettedContainer<BlockState>[] terrain, boolean[] onlyAir) {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState dirt = Blocks.DIRT.defaultBlockState();
+        BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+        // ry 0..3 stone seabed (y -64..-1); ry 4..7 the water column (y 0..63) with the east quarter
+        // (x >= OCEAN_SHORE_X0) land: stone to y 62 and a grass lip at y 63 (x == shore) / dirt under
+        // the dune (x > shore); ry 8 a two-step dune (grass y 64 at x=13, dirt y 64 + grass y 65 at
+        // x 14..15); ry 9..23 air. Two kelp stalks on the seabed at (3,·,5) and (8,·,10): KELP_PLANT
+        // y 0..9 and the KELP tip at y 10 (still 53 under the surface).
+        BlockState water = Blocks.WATER.defaultBlockState();
+        BlockState kelpPlant = Blocks.KELP_PLANT.defaultBlockState();
+        BlockState kelp = Blocks.KELP.defaultBlockState();
+        for (int ry = 0; ry <= 3; ry++) {
+            PalettedContainer<BlockState> c = newContainer();
+            fill(c, stone);
+            terrain[ry] = c; onlyAir[ry] = false;
+        }
+        for (int ry = 4; ry <= 7; ry++) {
+            PalettedContainer<BlockState> c = newContainer();
+            for (int y = 0; y < 16; y++)
+                for (int z = 0; z < 16; z++)
+                    for (int x = 0; x < 16; x++) {
+                        BlockState s;
+                        if (x >= OCEAN_SHORE_X0) {
+                            boolean lip = ry == 7 && y == 15;
+                            s = !lip ? stone : (x == OCEAN_SHORE_X0 ? grass : dirt);
+                        } else {
+                            s = water;
+                        }
+                        c.getAndSet(x, y, z, s);
+                    }
+            terrain[ry] = c; onlyAir[ry] = false;
+        }
+        for (int[] stalk : new int[][] { {3, 5}, {8, 10} }) {
+            for (int y = 0; y <= 9; y++) terrain[4].getAndSet(stalk[0], y, stalk[1], kelpPlant);
+            terrain[4].getAndSet(stalk[0], 10, stalk[1], kelp);
+        }
+        PalettedContainer<BlockState> dune = newContainer();
+        for (int z = 0; z < 16; z++) {
+            dune.getAndSet(OCEAN_SHORE_X0 + 1, 0, z, grass);
+            for (int x = OCEAN_SHORE_X0 + 2; x < 16; x++) {
+                dune.getAndSet(x, 0, z, dirt);
+                dune.getAndSet(x, 1, z, grass);
+            }
+        }
+        terrain[8] = dune; onlyAir[8] = false;
+        for (int ry = 9; ry < SECTIONS; ry++) { terrain[ry] = null; onlyAir[ry] = true; }
     }
 
     private static void fill(PalettedContainer<BlockState> c, BlockState s) {

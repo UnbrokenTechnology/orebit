@@ -243,13 +243,14 @@ class DepthIdentityTest {
         return run(sc, view);
     }
 
-    private static final int[] DEEP_MODES = { Fall.DEEP4_ITER, Fall.DEEP4_SINGLE, Fall.DEEP14 };
+    /** Fall's two BITS-layout window-skip shapes (the gate-1 DEEP14 arm was deleted by gate 3, which
+     *  repurposed its bit as SHELL — a bit the search does not read, so this identity is unchanged by it). */
+    private static final int[] DEEP_MODES = { Fall.DEEP4_ITER, Fall.DEEP4_SINGLE };
 
     private static String modeName(int mode) {
         return switch (mode) {
             case Fall.DEEP4_ITER -> "DEEP4_ITER";
-            case Fall.DEEP4_SINGLE -> "DEEP4_SINGLE";
-            default -> "DEEP14";
+            default -> "DEEP4_SINGLE";
         };
     }
 

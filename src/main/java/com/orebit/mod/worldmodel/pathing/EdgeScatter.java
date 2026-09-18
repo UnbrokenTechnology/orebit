@@ -75,6 +75,24 @@ import net.minecraft.core.BlockPos;
  * The two hooks agree because the build SCATTERs and the patch GATHERs express the same 6-neighbour dilations
  * (the {@code ScatterIdentityTest} identity, extended across the face) — proven by
  * {@code CrossChunkScatterTest}.
+ *
+ * <h2>The SHELL depth bit (gate 3) — a third term, per READER, non-monotone</h2>
+ * The BITS-layout depth byte's bit 3 ({@link TraversalGrid#SHELL}; DESIGN-water-surface-flood.md §3, ruling
+ * R-SHELL) is "this swimmable-water cell touches a cell that is NOT swimmable water". The intra-chunk build
+ * gather and patch re-derive resolve an off-chunk lateral neighbour as NOT water — PESSIMISTIC: a face cell
+ * reads shell until proven interior — so this class re-derives the bit EXACTLY on face cells from the real
+ * cross-face neighbour(s), riding the SAME face walks ({@link #rederiveShell}): at {@link #reconcileBuild}
+ * every face cell of BOTH chunks (the destination side of each {@link #scatterFace} pass), at
+ * {@link #reconcileEdit} the drain's cleared box and the neighbour's reading cell. Unlike the two flag terms
+ * it is a per-READER re-derive (the six real neighbours, two of them possibly across faces for a corner
+ * cell — {@link #shellCross}) and it can both CLEAR the pessimistic bit and SET it back after an edit; that is
+ * safe for the same single-writer reason ({@link TraversalGrid#setShell}: one byte, tick-thread only). It
+ * runs only under {@link TraversalGrid#DEPTH_LAYOUT_BITS} with {@link NavSectionBuilder#SHELL_MAINTAIN} on,
+ * never touches an UNKNOWN byte or a non-water cell, and reports a changed byte as a modification (the
+ * neighbour bump). A neighbour chunk UNLOADING is not reconciled (nor is it for the flag terms): a face cell
+ * may then read interior against an unbuilt neighbour until that chunk rebuilds and reconciles again — the
+ * search cannot enter an unbuilt chunk anyway, so no escape route it could take is hidden. Proven by
+ * {@code ShellBitTest}.
  */
 final class EdgeScatter {
 
@@ -152,20 +170,20 @@ final class EdgeScatter {
         if (chunks == null) return;
         NavSection[] gCol = chunks.get(NavStore.key(cx, cz));
         if (gCol == null) return;
-        reconcileBuildDir(chunks, gCol, cx + 1, cz, 15, 0, true, bump);  // EAST  (G x=15 ↔ E x=0)
-        reconcileBuildDir(chunks, gCol, cx - 1, cz, 0, 15, true, bump);  // WEST  (G x=0  ↔ W x=15)
-        reconcileBuildDir(chunks, gCol, cx, cz + 1, 15, 0, false, bump); // SOUTH (G z=15 ↔ S z=0)
-        reconcileBuildDir(chunks, gCol, cx, cz - 1, 0, 15, false, bump); // NORTH (G z=0  ↔ N z=15)
+        reconcileBuildDir(chunks, gCol, cx, cz, cx + 1, cz, 15, 0, true, bump);  // EAST  (G x=15 ↔ E x=0)
+        reconcileBuildDir(chunks, gCol, cx, cz, cx - 1, cz, 0, 15, true, bump);  // WEST  (G x=0  ↔ W x=15)
+        reconcileBuildDir(chunks, gCol, cx, cz, cx, cz + 1, 15, 0, false, bump); // SOUTH (G z=15 ↔ S z=0)
+        reconcileBuildDir(chunks, gCol, cx, cz, cx, cz - 1, 0, 15, false, bump); // NORTH (G z=0  ↔ N z=15)
     }
 
     private static void reconcileBuildDir(ConcurrentHashMap<Long, NavSection[]> chunks, NavSection[] gCol,
-            int ncx, int ncz, int gFixed, int nFixed, boolean xAxis, LongConsumer bump) {
+            int cx, int cz, int ncx, int ncz, int gFixed, int nFixed, boolean xAxis, LongConsumer bump) {
         NavSection[] nCol = chunks.get(NavStore.key(ncx, ncz));
         if (nCol == null) return;
         int nSections = Math.min(gCol.length, nCol.length);
         // Apply both directions; only the NEIGHBOUR needs an explicit bump (the caller bumps this chunk).
-        scatterFace(nCol, nFixed, gCol, gFixed, xAxis, nSections);              // N sources -> G edge
-        boolean nMod = scatterFace(gCol, gFixed, nCol, nFixed, xAxis, nSections); // G sources -> N edge
+        scatterFace(nCol, nFixed, gCol, gFixed, xAxis, nSections, chunks, cx, cz);                // N sources -> G edge
+        boolean nMod = scatterFace(gCol, gFixed, nCol, nFixed, xAxis, nSections, chunks, ncx, ncz); // G sources -> N edge
         if (nMod) bump.accept(NavStore.key(ncx, ncz));
     }
 
@@ -173,24 +191,89 @@ final class EdgeScatter {
      * For every CONTRIBUTING cell in {@code srcCol}'s face column ({@code x==srcFixed} for an X-face, else
      * {@code z==srcFixed}), OR its {@link #crossBitsAt} terms into {@code dstCol}'s opposite face at the SAME
      * column row — the lateral step of both 6-neighbour dilations, with no row offset (neither predicate has
-     * one) and no carried state. Returns true iff any {@code dstCol} bit was newly set.
+     * one) and no carried state — and, in the same walk, re-derive the SHELL bit of every {@code dstCol}
+     * face cell it visits ({@link #rederiveShell}; {@code dstCol} is chunk {@code (dcx,dcz)}). Returns true
+     * iff any {@code dstCol} bit was newly set or any SHELL bit changed.
      */
     private static boolean scatterFace(NavSection[] srcCol, int srcFixed, NavSection[] dstCol, int dstFixed,
-            boolean xAxis, int nSections) {
+            boolean xAxis, int nSections, ConcurrentHashMap<Long, NavSection[]> chunks, int dcx, int dcz) {
         boolean mod = false;
         for (int v = 0; v < 16; v++) {
             int sx = xAxis ? srcFixed : v, sz = xAxis ? v : srcFixed;
             int dx = xAxis ? dstFixed : v, dz = xAxis ? v : dstFixed;
             for (int si = 0; si < nSections; si++) {
-                if (srcCol[si] == null) continue; // absent source section (a chunk hole): nothing to scatter
+                // An absent source section (a chunk hole) scatters nothing; the readers across from it are
+                // still re-derived (their cross neighbour reads "not water" — the pessimistic value they hold).
+                final boolean srcPresent = srcCol[si] != null;
                 for (int ly = 0; ly < 16; ly++) {
                     int colY = (si << 4) | ly;
-                    int bits = crossBitsAt(srcCol, sx, colY, sz);
-                    if (bits != 0) mod |= orNeighbor(dstCol, dx, colY, dz, bits);
+                    if (srcPresent) {
+                        int bits = crossBitsAt(srcCol, sx, colY, sz);
+                        if (bits != 0) mod |= orNeighbor(dstCol, dx, colY, dz, bits);
+                    }
+                    mod |= rederiveShell(chunks, dcx, dcz, dstCol, dx, colY, dz);
                 }
             }
         }
         return mod;
+    }
+
+    // ==============================================================================================
+    //  SHELL (gate 3) — the depth-byte interior-water bit, re-derived per READER on face cells
+    // ==============================================================================================
+
+    /**
+     * Re-derive the {@link TraversalGrid#SHELL} bit of ONE face cell {@code (x, colY, z)} of chunk
+     * {@code (cx,cz)} (column {@code col}) EXACTLY — {@link #shellCross} over its six real neighbours, the
+     * lateral ones across a chunk face resolved from the live store — and store it with
+     * {@link TraversalGrid#setShell} (set or clear). Returns true iff the stored byte changed (the bump
+     * signal). A no-op — returns false — under the nibble layout, with maintenance off, off the built column,
+     * on an UNKNOWN byte (an unswept grid: no claim is fabricated) and on a non-water cell (its bit is
+     * meaningless and already 0 from the intra-chunk write).
+     */
+    private static boolean rederiveShell(ConcurrentHashMap<Long, NavSection[]> chunks, int cx, int cz,
+            NavSection[] col, int x, int colY, int z) {
+        if (!TraversalGrid.DEPTH_LAYOUT_BITS || !NavSectionBuilder.SHELL_MAINTAIN) return false;
+        if (colY < 0) return false;
+        int si = colY >> 4;
+        if (si >= col.length) return false;
+        NavSection s = col[si];
+        if (s == null) return false;
+        TraversalGrid g = s.getTraversalGrid();
+        int cy = colY & 15;
+        if (TraversalGrid.depthUnknown(g.depthByte(x, cy, z))) return false;
+        if (!NavSectionBuilder.shellWater(NavBlock.descriptor((short) g.navtype(x, cy, z)))) return false;
+        return g.setShell(x, cy, z, shellCross(chunks, cx, cz, col, x, colY, z));
+    }
+
+    /**
+     * The exact SHELL value of the swimmable-water cell {@code (x, colY, z)} of chunk {@code (cx,cz)}
+     * (column {@code col}): any of its six orthogonal neighbours is not swimmable water. The vertical pair
+     * comes from the column ({@link #descAt}: an absent section or a row outside the built column reads
+     * AIR); a lateral neighbour that lies across a chunk face comes from that neighbour chunk's column
+     * ({@link #waterLateral}: an unbuilt chunk reads "not water"). A corner cell resolves both of its
+     * cross-face neighbours, so it needs no diagonal chunk.
+     */
+    private static boolean shellCross(ConcurrentHashMap<Long, NavSection[]> chunks, int cx, int cz,
+            NavSection[] col, int x, int colY, int z) {
+        return !waterAt(col, x, colY - 1, z) || !waterAt(col, x, colY + 1, z)
+                || !waterLateral(chunks, cx, cz, col, x - 1, colY, z)
+                || !waterLateral(chunks, cx, cz, col, x + 1, colY, z)
+                || !waterLateral(chunks, cx, cz, col, x, colY, z - 1)
+                || !waterLateral(chunks, cx, cz, col, x, colY, z + 1);
+    }
+
+    private static boolean waterAt(NavSection[] col, int x, int colY, int z) {
+        return NavSectionBuilder.shellWater(descAt(col, x, colY, z));
+    }
+
+    /** {@link #waterAt} for a lateral neighbour that may lie across a chunk face ({@code nx}/{@code nz}
+     *  outside 0..15): resolved from the neighbour chunk's column, "not water" when that chunk is not built. */
+    private static boolean waterLateral(ConcurrentHashMap<Long, NavSection[]> chunks, int cx, int cz,
+            NavSection[] col, int nx, int colY, int nz) {
+        if (nx >= 0 && nx <= 15 && nz >= 0 && nz <= 15) return waterAt(col, nx, colY, nz);
+        NavSection[] n = chunks.get(NavStore.key(cx + (nx >> 4), cz + (nz >> 4)));
+        return n != null && waterAt(n, nx & 15, colY, nz & 15);
     }
 
     // ==============================================================================================
@@ -261,7 +344,9 @@ final class EdgeScatter {
         if (gCol == null) return;
 
         // --- Local re-OR over the drain's cleared box (only face cells carry a cross term; crossTerms
-        //     returns 0 for the interior ones, so the whole box is safe to walk). ---
+        //     returns 0 for the interior ones, so the whole box is safe to walk) — and the SHELL re-derive
+        //     of the same face cells, which the drain's recomputeWindow just rewrote PESSIMISTICALLY (its
+        //     lateral off-section read is "not water"); the exact cross value is restored here. ---
         boolean gMod = false;
         for (int cy = colY - 3; cy <= colY + 2; cy++) {
             for (int dz = lz - 1; dz <= lz + 1; dz++) {
@@ -271,6 +356,7 @@ final class EdgeScatter {
                     if (dx != 0 && dx != 15 && dz != 0 && dz != 15) continue; // interior cell: no cross term
                     int bits = crossTerms(chunks, cx, cz, dx, cy, dz);
                     if (bits != 0) gMod |= orNeighbor(gCol, dx, cy, dz, bits);
+                    gMod |= rederiveShell(chunks, cx, cz, gCol, dx, cy, dz);
                 }
             }
         }
@@ -316,7 +402,7 @@ final class EdgeScatter {
         if (si >= nCol.length || nCol[si] == null) return false;
         long[] desc = DESC.get();
         fillScratch(desc, nCol[si].getTraversalGrid(), aboveGrid(nCol, si));
-        return rederiveCell(chunks, ncx, ncz, nCol[si].getTraversalGrid(), belowGrid(nCol, si),
+        return rederiveCell(chunks, ncx, ncz, nCol, nCol[si].getTraversalGrid(), belowGrid(nCol, si),
                 desc, nx, colY & 15, nz, colY);
     }
 
@@ -339,9 +425,14 @@ final class EdgeScatter {
      * claim "{@code compute} supplies the strictly-gravity RISKY_EDIT". Under the 2026-08-21 reframe
      * {@code compute} supplies only half A, so omitting the gravity gather here would silently CLEAR half B
      * on every face cell this method touches.
+     *
+     * <p>The SHELL depth bit (gate 3) is re-derived here too ({@link #rederiveShell} — exact, from the six
+     * real neighbours), so this stays the one place the whole per-cell composition lives; {@code col} is the
+     * cell's chunk column, which the vertical reads of that re-derive need.
      */
     private static boolean rederiveCell(ConcurrentHashMap<Long, NavSection[]> chunks, int cx, int cz,
-            TraversalGrid grid, TraversalGrid below, long[] desc, int x, int ly, int z, int colY) {
+            NavSection[] col, TraversalGrid grid, TraversalGrid below, long[] desc, int x, int ly, int z,
+            int colY) {
         int before = grid.flags(x, ly, z);
         int flags = NavFlags.compute(desc, x, ly, z);
         if (NavFlags.hasFluidNeighborGather(desc, x, ly, z)
@@ -352,7 +443,9 @@ final class EdgeScatter {
         if (NavFlags.risksGravityNeighborGather(desc, below, x, ly, z)) flags |= NavFlags.RISKS_GRAVITY;
         flags |= crossTerms(chunks, cx, cz, x, colY, z);
         grid.set(x, ly, z, grid.navtype(x, ly, z), flags);
-        return flags != before;
+        boolean changed = flags != before;
+        changed |= rederiveShell(chunks, cx, cz, col, x, colY, z);
+        return changed;
     }
 
     /**

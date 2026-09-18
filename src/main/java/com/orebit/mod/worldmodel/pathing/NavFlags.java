@@ -403,4 +403,25 @@ public final class NavFlags {
         }
         return false;
     }
+
+    /**
+     * The GATHER form of the depth-byte SHELL bit's definition ({@code TraversalGrid.SHELL}, gate 3 of the
+     * water-surface-flood arc, ruling R-SHELL): true iff at least one of the six orthogonal neighbours of
+     * {@code (x,y,z)} is NOT swimmable water ({@code NavSectionBuilder.shellWater}). Only ever evaluated ON
+     * a water cell. Reads exactly what {@link #risksGravityNeighborGather} reads — the scratch (upward
+     * overscan, so a row-15 cell's {@code y+1} is the real above row, or AIR when the section above is
+     * absent) plus the explicit {@code belowGrid} for a row-0 cell's {@code y-1} (AIR when null) — and a
+     * lateral offset off the 16×16 footprint resolves to AIR: "not water", the PESSIMISTIC answer, which
+     * {@link EdgeScatter} corrects on face cells from the real cross-chunk neighbour. The patch-path
+     * counterpart of {@code NavSectionBuilder.shellAtBuild} (same {@link #SIX} table, same three
+     * destinations), used by {@code NavSectionBuilder.recomputeWindow}; NOT on the build hot path.
+     */
+    static boolean shellGather(long[] desc, TraversalGrid belowGrid, int x, int y, int z) {
+        for (int[] o : SIX) {
+            if (!NavSectionBuilder.shellWater(descOrBelow(desc, belowGrid, x + o[0], y + o[1], z + o[2]))) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
