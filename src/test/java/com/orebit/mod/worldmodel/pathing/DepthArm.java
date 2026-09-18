@@ -15,8 +15,11 @@ import com.orebit.mod.pathfinding.blockpathfinder.movements.Fall;
  *   <li><b>Shell maintenance</b> ({@link #applyShell}; the {@code shellMaintain} {@code @Param} ←
  *       {@code -Pshell=}): {@link NavSectionBuilder#SHELL_MAINTAIN} — {@code true} runs the build gather, patch
  *       re-derive and EdgeScatter face re-derive of the SHELL bit, {@code false} skips them all and writes every
- *       water cell SHELL (the fail-safe). Bits layout only; irrelevant under the nibble layout. Defaults to
- *       {@code true} so the bit exists for gate 4's consumer.</li>
+ *       water cell SHELL (the fail-safe). Bits layout only; irrelevant under the nibble layout. The CLASS
+ *       default is {@code false} (2026-09-18: nothing merged reads the bit, and maintaining it costs
+ *       PatchStorm WATER +19% / POND +10%), so {@link #withLayout}{@code (true, …)} pins it ON — the bits
+ *       oracles and identity tests all prove the MAINTAINED bit; the {@code -Pshell=false} arm and
+ *       {@link #withShell}{@code (false, …)} are the only ways to run the bits layout unmaintained.</li>
  * </ul>
  * Each benchmark applies both BEFORE building any fixture (a grid must be built and read under one layout /
  * one maintenance mode). One arm per JVM for a timing verdict (the bench-order rule); the identity tests flip
@@ -58,13 +61,16 @@ final class DepthArm {
     }
 
     /** Run {@code body} under the given layout, restoring the previous layout, Fall mode and shell
-     *  maintenance afterwards. */
+     *  maintenance afterwards. The bits leg pins SHELL maintenance ON (the class default is off): every
+     *  bits oracle asserts the maintained bit. Nest {@link #withShell}{@code (false, …)} to test the
+     *  unmaintained fail-safe. */
     static void withLayout(boolean bits, Runnable body) {
         boolean savedLayout = TraversalGrid.DEPTH_LAYOUT_BITS;
         int savedMode = Fall.DEEP_MODE;
         boolean savedShell = NavSectionBuilder.SHELL_MAINTAIN;
         try {
             TraversalGrid.DEPTH_LAYOUT_BITS = bits;
+            if (bits) NavSectionBuilder.SHELL_MAINTAIN = true;
             body.run();
         } finally {
             TraversalGrid.DEPTH_LAYOUT_BITS = savedLayout;

@@ -505,8 +505,13 @@ public final class NavSectionBuilder {
      * cell already takes) — the fail-safe value, so a consumer can never prune on an unmaintained bit. A
      * grid must be built and patched under ONE value. Irrelevant under the nibble layout, which never
      * reads it. Restart-only in production (no config key).
+     *
+     * <p><b>Default {@code false}</b> (2026-09-18): nothing landed reads the bit yet (gate 4, its only
+     * consumer, is not merged), and maintaining it costs PatchStorm WATER +19% / POND +10% per patch. The
+     * bit, its builders and its proofs stay; the identity tests pin maintenance ON explicitly
+     * ({@code DepthArm.withLayout(true, …)}) and the benches drive it through {@code DepthArm.applyShell}.
      */
-    public static boolean SHELL_MAINTAIN = true;
+    public static boolean SHELL_MAINTAIN = false;
 
     /**
      * <b>The ONE water predicate of the SHELL bit</b> ({@link TraversalGrid#SHELL}; ruling R-SHELL,
