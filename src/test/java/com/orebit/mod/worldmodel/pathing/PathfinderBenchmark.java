@@ -92,6 +92,23 @@ import net.minecraft.world.level.chunk.Strategy;
  *       ceiling with NO corridor, so no cuboids/premium exist and the search runs the classic pillar-cone
  *       flood to budget exhaustion (10001 pops), nearly every pop's chain carrying Pillar edits.
  *       Sanity-checked at setup to still be budget-exhausted.
+ *   <li><b>COAST</b> — the WATER-SURFACE FLOOD fixture (DESIGN-water-surface-flood.md §4, gate 4; owner's
+ *       framing: "a cliff with a staircase 50 blocks to the left and an ocean behind us"). One DenseWorld
+ *       over chunks 0..3 (blocks 0..63 on both axes, world y 0..63): a stone plate y 0..2; the OCEAN
+ *       {@code x 0..31, z 0..51, y 3..40} (38 deep, sea level y=40); a 4-wide dry BEACH {@code x 32..35}
+ *       at floor y=40; the PLATEAU {@code x 36..63} stone to y=52 (a sheer 12-high cliff face at x=36);
+ *       the HEADLAND {@code x 0..35, z 52..63} stone y 3..52 (sheer on every side, it juts out over the
+ *       water); and the ONLY way up, a 1-wide STAIRCASE slot at {@code x=36, z 0..11} whose floor at
+ *       {@code z=k} is {@code y=40+k} (12 Ascend steps from the beach at z=0 to the plateau at z=12). Start
+ *       {@code (34,40,46)} on the beach, goal {@code (4,52,60)} on the headland: the straight line crosses
+ *       open water and ends at a cliff no mortal walk-only bot can climb, so h pulls the search INTO the
+ *       ocean while the only route is 46 blocks NORTH along the beach (away from the goal), up the stairs,
+ *       then ~48 blocks back across the plateau. MORTAL walk-only caps with maxNodes 40000 (the in-game
+ *       flagship cap). Without water-flood suppression the search fills the 3-D water interior (~54k
+ *       interior cells × 2 poses) to budget exhaustion; with it, only the water SHELL (surface, seabed,
+ *       cliff faces) is expandable and the stair route is findable. The sanity run is ARM-AWARE (found or
+ *       budget-hit, never "failed early"), proves the dry route on a drained copy of the world, and
+ *       traces one search to count wet vs dry pops.
  * </ul>
  *
  * <p>Run: {@code ./gradlew :<ver>:jmh -Pbench=PathfinderBenchmark -Pprof=gc,stack} (JDK 21 on the active
@@ -109,7 +126,7 @@ public class PathfinderBenchmark {
 
     @Param({"TOWER", "OPEN", "UPOVER_OPEN", "UPOVER_WALL", "SHORT", "MULTI", "FLOOD", "CLIFFS",
             "BRIDGE", "SPIRAL", "SETUP", "SETUP_MACRO", "SWIMPOOL", "SWIM1X1", "SHORELINE", "HATCHES",
-            "LATTICE", "GAPS", "QUARRY", "PLUNGE", "CUSHION"})
+            "LATTICE", "GAPS", "QUARRY", "PLUNGE", "CUSHION", "COAST"})
     private String scenario;
 
     /**
@@ -510,6 +527,22 @@ public class PathfinderBenchmark {
                 corridor = null;
                 caps = BotCaps.DEFAULT;
                 cushionSanityDryRun();
+                break;
+            case "COAST":
+                // The WATER-SURFACE FLOOD fixture (gate 4 of DESIGN-water-surface-flood.md). See the
+                // COAST geometry block below for the full layout. The point: the beeline start->goal
+                // crosses open ocean and ends at a sheer cliff, so h drags a mortal walk-only search into
+                // the water, where the 3-D interior (~54k cells x 2 poses) swallows the 40k-node budget
+                // long before the beach-north / stairs / plateau-back route (which runs AWAY from the goal
+                // for its first 46 blocks) is ever popped. A surface-flood suppression that confines water
+                // expansion to the shell must let the same search FIND -- which is why the sanity run
+                // accepts either verdict and rejects only the third ("failed without exhausting").
+                grid = buildCoastWorld(Blocks.WATER.defaultBlockState());
+                start = COAST_START;
+                goal = COAST_GOAL;
+                corridor = null;
+                caps = COAST_CAPS;
+                coastSanityDryRun();
                 break;
             default:
                 throw new IllegalArgumentException("unknown scenario: " + scenario);
@@ -2031,6 +2064,244 @@ public class PathfinderBenchmark {
                     + "using a hay drop as a shortcut, so the ridge walk that pays for the deep scans is "
                     + "no longer the route");
         }
+    }
+
+    // ==============================================================================================
+    // COAST -- the water-surface flood fixture (DESIGN-water-surface-flood.md §4, gate 4), added
+    // 2026-09-17. Owner's framing: "a cliff with a staircase 50 blocks to the left and an ocean behind us".
+    //
+    // GEOMETRY (one DenseWorld over chunks 0..3 = blocks 0..63 on both axes, world y 0..63; x runs
+    // ocean -> land, z runs along the shore):
+    //   * stone plate           y 0..2, everywhere (the sea floor)
+    //   * OCEAN                 x 0..31,  z 0..51,  y 3..40   (38 deep; sea level = y 40, air above)
+    //   * BEACH                 x 32..35, z 0..51,  stone y 3..40 -> a 4-wide dry strip at floor y=40
+    //   * PLATEAU               x 36..63, z 0..63,  stone y 3..52 -> floor y=52; its west face at x=36
+    //                           is a sheer 12-high cliff above the beach (41..52)
+    //   * HEADLAND              x 0..35,  z 52..63, stone y 3..52 -> the plateau juts out over the water;
+    //                           every face of it is sheer (12 above sea level), so nothing climbs it
+    //   * STAIRCASE             a 1-wide slot carved into the cliff at x=36, z 0..11: the floor at z=k is
+    //                           y=40+k, so the beach cell (36,40,0) leads up 12 Ascend steps to the plateau
+    //                           at (36,52,12). It is the ONLY route up.
+    //   * START (34,40,46) on the beach, 46 blocks SOUTH of the stairs; GOAL (4,52,60) on the headland.
+    //
+    // WHY THIS SHAPE. The beeline start->goal runs (-30,+12,+14): it leaves the beach at (31,47), crosses
+    // ~11 blocks of open water and ends against the headland's underwater cliff at z=51 -- so h pulls the
+    // search west into the ocean and south along the beach to a dead end, while the real route runs 46
+    // blocks NORTH (h rising ~9.27 per block at w=2), 12 up, then ~48 blocks back across the plateau. Its
+    // f-peak is ~920 against an f_start of ~367, and inside the water almost every cell sits under that
+    // line: a prone sprint-swim step away from the goal costs 3.56 + 9.27 in f, a sink only 5.41 + 2.9
+    // (y is the smallest gap, so it prices at H_CORNER - H_FACE), so the whole 32x52x38 body (~63k cells,
+    // ~54k of them INTERIOR = all six orthogonal neighbours water) x 2 poses is expandable. The 40000-node
+    // budget (the in-game flagship cap) is therefore exhausted in the water long before the stair foot is
+    // popped. Suppressing octile-increasing candidates from INTERIOR water cells (gate 4) leaves only the
+    // shell -- surface, seabed, the four faces (the world edges at x=0 / z=0 count as shell because unbuilt
+    // is "not water") -- roughly 10k cells, so a suppressed search can afford the stairs.
+    //
+    // MORTAL walk-only caps: no break (a headless bot prices breaks ~0 and would tunnel the cliff), no
+    // place (it would pillar/bridge), mortal so Fall prices the drops off the stairs and the plateau; the
+    // ocean is never a shortcut because ExitWater/Surface need a bank ONE cell up and every cliff is 12.
+    // ==============================================================================================
+    static final int COAST_SEA_LEVEL_Y = 40, COAST_PLATEAU_Y = 52;
+    static final int COAST_OCEAN_X1 = 31, COAST_OCEAN_Z1 = 51;
+    static final int COAST_BEACH_X0 = 32, COAST_CLIFF_X0 = 36, COAST_HEADLAND_Z0 = 52;
+    static final int COAST_STAIR_X = 36, COAST_STAIR_STEPS = 12;
+    static final BlockPos COAST_START = new BlockPos(34, COAST_SEA_LEVEL_Y, 46);
+    static final BlockPos COAST_GOAL = new BlockPos(4, COAST_PLATEAU_Y, 60);
+    /** The in-game flagship node cap, mirrored so the fixture exhausts the same budget the bot does. */
+    static final int COAST_MAX_NODES = 40_000;
+    /** MORTAL walk-only (see the block comment above): the 11-arg ctor with the 40k node cap. */
+    static final BotCaps COAST_CAPS = new BotCaps(1, BotCaps.DEFAULT_SAFE_FALL, BotCaps.DEFAULT_MAX_FALL,
+            true, BotCaps.DEFAULT_COST_PER_HITPOINT, false, false, BotCaps.UNBREAKABLE, false,
+            COAST_MAX_NODES, BotCaps.DEFAULT_GREEDY_WEIGHT);
+
+    /**
+     * Builds the COAST world with {@code sea} filling the ocean basin -- {@code Blocks.WATER} for the
+     * fixture, {@code null} (air) for the drained dry-route proof in {@link #coastSanityDryRun}: with the
+     * basin drained the beach still stands 38 above its floor (past DEFAULT_MAX_FALL 16, so a mortal bot
+     * never steps in) and the geometry that decides the route -- beach, stairs, plateau, headland -- is
+     * byte-identical, which is what makes the drained search a proof about THIS fixture.
+     */
+    static NavGridView buildCoastWorld(BlockState sea) {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        DenseWorld w = new DenseWorld(0, 3);
+        w.fillAll(0, 2, stone);                                                   // sea floor plate
+        w.fill(0, COAST_OCEAN_X1, 3, COAST_SEA_LEVEL_Y, 0, COAST_OCEAN_Z1, sea);  // the ocean
+        w.fill(COAST_BEACH_X0, 63, 3, COAST_SEA_LEVEL_Y, 0, 63, stone);           // land base (beach + plateau)
+        w.fill(COAST_CLIFF_X0, 63, COAST_SEA_LEVEL_Y + 1, COAST_PLATEAU_Y, 0, 63, stone); // plateau + cliff
+        w.fill(0, COAST_CLIFF_X0 - 1, 3, COAST_PLATEAU_Y, COAST_HEADLAND_Z0, 63, stone);  // headland
+        // The staircase: carve the slot column x=36 at z=k down to floor y=40+k (null = air).
+        for (int k = 0; k < COAST_STAIR_STEPS; k++) {
+            w.fill(COAST_STAIR_X, COAST_STAIR_X, COAST_SEA_LEVEL_Y + 1 + k, COAST_PLATEAU_Y, k, k, null);
+        }
+        return w.build();
+    }
+
+    /**
+     * Setup-time (NOT measured) shape check for COAST -- deliberately ARM-AWARE, because this fixture
+     * exists to be changed by a planner feature (gate-4 water-flood suppression): the pre-fix arm must
+     * EXHAUST the budget flooding the water, the post-fix arm must FIND the stair route, and the sanity
+     * run must accept both. What it rejects is the third outcome -- a search that fails WITHOUT hitting
+     * the budget, which means no route exists and the fixture is broken. Three parts:
+     * <ol>
+     *   <li><b>Dry-route proof.</b> The same world with the ocean DRAINED (water -> air) is searched with
+     *       the same caps; it must FIND a complete plan. The basin is then a 38-deep pit a mortal bot
+     *       refuses, so the found route is the beach/stairs/plateau one, and it exists independent of
+     *       what the water does to the search.</li>
+     *   <li><b>The measured search</b> (untraced, the exact op the benchmark times), timed once with
+     *       {@code System.nanoTime} for the run log.</li>
+     *   <li><b>A TRACE census.</b> The search is re-run with {@link BlockPathfinder#TRACE} on into an
+     *       in-memory writer that counts, per {@code E} line, whether the popped node's FEET cell is
+     *       swimmable water (wet) or not (dry), plus the {@code C}-line outcome tally (so a gate-4 arm's
+     *       {@code suppressed} count is visible). Note a TRACE run disables {@code canImprove}, so its
+     *       expansion count can differ slightly from the measured one; both are printed.</li>
+     * </ol>
+     * Verdicts: budget-hit => the flood must be IN the water (wet pops >= 50% of all pops), otherwise the
+     * fixture is not a water flood; found-and-complete => fine (the suppression arm); anything else
+     * throws.
+     */
+    private void coastSanityDryRun() {
+        // (1) The drained proof.
+        NavGridView drained = buildCoastWorld(null);
+        var dryPlan = BlockPathfinder.findPath(drained, start, goal, caps, corridor);
+        int dryExpansions = BlockPathfinder.lastExpansions();
+        boolean dryPartial = BlockPathfinder.lastWasPartial();
+        System.out.println("[PathfinderBenchmark] COAST sanity (drained): found=" + (dryPlan != null)
+                + " partial=" + dryPartial + " expansions=" + dryExpansions
+                + " planSize=" + (dryPlan == null ? -1 : dryPlan.size()) + " moves=" + moveTally(dryPlan));
+        if (dryPlan == null || dryPartial) {
+            throw new IllegalStateException("COAST: the DRAINED world has no complete dry route -- the "
+                    + "beach/staircase/plateau geometry is broken (fixture broken)");
+        }
+
+        // (2) The measured search.
+        long t0 = System.nanoTime();
+        var plan = BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        long micros = (System.nanoTime() - t0) / 1000L;
+        int expansions = BlockPathfinder.lastExpansions();
+        boolean partial = BlockPathfinder.lastWasPartial();
+        boolean budgetHit = BlockPathfinder.lastWasBudgetHit();
+
+        // (3) The trace census.
+        CoastTraceCensus census = new CoastTraceCensus(grid);
+        java.io.Writer prevOut = BlockPathfinder.TRACE_OUT;
+        boolean prevTrace = BlockPathfinder.TRACE;
+        try {
+            BlockPathfinder.TRACE_OUT = census;
+            BlockPathfinder.TRACE = true;
+            BlockPathfinder.findPath(grid, start, goal, caps, corridor);
+        } finally {
+            BlockPathfinder.TRACE = prevTrace;
+            BlockPathfinder.TRACE_OUT = prevOut;
+        }
+        census.finish();
+        int pops = census.wet + census.dry;
+        double wetShare = pops == 0 ? 0.0 : (double) census.wet / pops;
+
+        System.out.println("[PathfinderBenchmark] COAST sanity: arm=" + coastArmLabel()
+                + " found=" + (plan != null) + " partial=" + partial + " budgetHit=" + budgetHit
+                + " expansions=" + expansions + " maxNodes=" + caps.maxNodes()
+                + " planSize=" + (plan == null ? -1 : plan.size()) + " moves=" + moveTally(plan)
+                + " searchMicros=" + micros);
+        System.out.println("[PathfinderBenchmark] COAST census (traced): pops=" + pops
+                + " wet=" + census.wet + " dry=" + census.dry
+                + String.format(" wetShare=%.3f", wetShare)
+                + " minWetY=" + (census.wet == 0 ? "n/a" : census.minWetY)
+                + " candidates=" + census.candidates + " outcomes=" + census.outcomes);
+
+        if (plan != null && !partial) {
+            return;   // the suppression arm: the stair route was FOUND within budget
+        }
+        if (!budgetHit) {
+            throw new IllegalStateException("COAST search failed WITHOUT exhausting its budget (expansions="
+                    + expansions + ") -- no route exists from the start; the fixture is broken");
+        }
+        if (wetShare < 0.5) {
+            throw new IllegalStateException(String.format("COAST budget-exhausted flood is not in the water "
+                    + "(wet pops %d of %d = %.3f) -- the fixture no longer measures a water-surface flood",
+                    census.wet, pops, wetShare));
+        }
+    }
+
+    /** {@code BlockPathfinder.WATER_FLOOD_SUPPRESS}'s value if the gate-4 static exists on this build
+     *  (read reflectively so the fixture compiles on arms that predate it). */
+    private static String coastArmLabel() {
+        try {
+            java.lang.reflect.Field f = BlockPathfinder.class.getField("WATER_FLOOD_SUPPRESS");
+            return "floodSuppress=" + f.get(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "floodSuppress=absent";
+        }
+    }
+
+    /** Per-movement-class step tally of a plan (simple names, sorted), for the sanity prints. */
+    private static java.util.TreeMap<String, Integer> moveTally(
+            com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan plan) {
+        java.util.TreeMap<String, Integer> byMove = new java.util.TreeMap<>();
+        if (plan != null) {
+            for (int i = 0; i < plan.size(); i++) {
+                byMove.merge(plan.movement(i).getClass().getSimpleName(), 1, Integer::sum);
+            }
+        }
+        return byMove;
+    }
+
+    /**
+     * An in-memory {@link BlockPathfinder#TRACE_OUT} sink that never stores the trace: it parses each line
+     * as it arrives, classifies every {@code E} pop as wet (feet cell {@code (x, y+1, z)} is swimmable
+     * water on the LIVE grid) or dry, and tallies {@code C} outcomes by their last token.
+     */
+    static final class CoastTraceCensus extends java.io.Writer {
+        private final NavGridView grid;
+        private final StringBuilder line = new StringBuilder(96);
+        int wet, dry, candidates;
+        int minWetY = Integer.MAX_VALUE;
+        final java.util.TreeMap<String, Integer> outcomes = new java.util.TreeMap<>();
+
+        CoastTraceCensus(NavGridView grid) {
+            this.grid = grid;
+        }
+
+        @Override
+        public void write(char[] cbuf, int off, int len) {
+            for (int i = off, end = off + len; i < end; i++) {
+                char c = cbuf[i];
+                if (c == '\n') {
+                    consume(line);
+                    line.setLength(0);
+                } else {
+                    line.append(c);
+                }
+            }
+        }
+
+        void finish() {
+            if (line.length() > 0) {
+                consume(line);
+                line.setLength(0);
+            }
+        }
+
+        private void consume(CharSequence l) {
+            if (l.length() >= 2 && l.charAt(0) == 'E' && l.charAt(1) == ' ') {
+                String[] t = l.toString().split(" ");
+                // E <seq> <x> <y> <z> g=.. f=.. via=..
+                int x = Integer.parseInt(t[2]), y = Integer.parseInt(t[3]), z = Integer.parseInt(t[4]);
+                long feet = grid.descriptorAt(x, y + 1, z);
+                if (com.orebit.mod.worldmodel.navblock.NavBlock.isSwimmableWater(feet)) {
+                    wet++;
+                    if (y < minWetY) minWetY = y;
+                } else {
+                    dry++;
+                }
+            } else if (l.length() >= 4 && l.charAt(2) == 'C' && l.charAt(3) == ' ') {
+                candidates++;
+                int sp = l.toString().lastIndexOf(' ');
+                outcomes.merge(l.subSequence(sp + 1, l.length()).toString(), 1, Integer::sum);
+            }
+        }
+
+        @Override public void flush() { }
+        @Override public void close() { }
     }
 }
 

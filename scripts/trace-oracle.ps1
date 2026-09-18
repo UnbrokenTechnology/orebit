@@ -6,7 +6,7 @@
 #
 #   ./gradlew :<ver>:test --tests "*TraceOracleTest*" --rerun -Ptraceoracle=true -Ptracearm=<Arm> [-Ptracepin.<Class>.<FIELD>=<v> ...]
 #
-# It writes one E/C trace file per PathfinderBenchmark scenario (21) plus a _manifest.txt to
+# It writes one E/C trace file per PathfinderBenchmark scenario (22) plus a _manifest.txt to
 #   <repo>/versions/<ver>/build/trace-oracle/<Arm>/<SCENARIO>.txt
 # and prints each scenario's footer (expansions / partial / found / cost bits / steps) at the end.
 #

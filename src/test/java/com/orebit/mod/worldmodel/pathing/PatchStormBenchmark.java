@@ -51,7 +51,17 @@ import net.minecraft.world.level.chunk.Strategy;
  * descending shaft dug then refilled — the bot's own applyEdits storm; clustered, seam-crossing every 16
  * cells), {@code TOGGLE} (one mid-stone cell alternating — fixed-overhead isolation, branch-predictor
  * best case), {@code SEAM} ({@code ly ∈ {0,1,2,13,14,15}} — maximum cross-section work: the below-seam
- * flags pass and the above/below depth passes together).
+ * flags pass and the above/below depth passes together), {@code WATER} (the gate-3 SHELL-maintenance
+ * fixture of DESIGN-water-surface-flood.md, added 2026-09-17: a different column -- bedrock, stone
+ * y 1..{@value #OCEAN_FLOOR_TOP}, an OCEAN layer y {@value #OCEAN_FLOOR_TOP}+1..{@value #OCEAN_TOP} that
+ * crosses the y=31/32 section seam, air above -- and a cycle of PAIRED ops on ocean cells: op {@code 2j}
+ * turns a water cell to stone (even {@code j}) or air (odd {@code j}), op {@code 2j+1} restores water, so
+ * EVERY op flips the cell's water-ness and a 6-neighbour water gather around it has real work to do. The
+ * cells rotate through three classes by {@code j % 3}: INTERIOR ({@code lx, lz, ly} all in 1..14), SEAM
+ * ({@code y} in {31, 32}, the two water rows either side of the section boundary) and FACE ({@code lx} or
+ * {@code lz} in {0, 15}, where a neighbour lies in the next chunk). It runs on the pre-shell code
+ * (nothing reads water-ness in patchCell today) so its number is the baseline the SHELL bit's build/patch
+ * cost is judged against).
  *
  * <p>Run: {@code ./gradlew :<ver>:jmh -Pbench=PatchStormBenchmark}.
  */
@@ -63,7 +73,7 @@ import net.minecraft.world.level.chunk.Strategy;
 @Fork(2) // overridden to forks(0) by BenchmarkRunnerTest (must stay in the bootstrapped-MC JVM)
 public class PatchStormBenchmark {
 
-    @Param({"SCATTER", "DIG", "TOGGLE", "SEAM"})
+    @Param({"SCATTER", "DIG", "TOGGLE", "SEAM", "WATER"})
     private String scenario;
 
     /** The depth-byte LAYOUT arm ({@link DepthArm}; {@code -Pdepth=}). {@code nibble} = the historical
@@ -74,6 +84,8 @@ public class PatchStormBenchmark {
 
     private static final int SECTIONS = 6;    // y 0..95
     private static final int SURFACE_TOP = 44; // grass at y=44; stone 1..40, dirt 41..43, bedrock 0
+    /** WATER column: stone y 1..24 (the sea floor), water y 25..46 (22 deep, crossing the 31/32 seam). */
+    static final int OCEAN_FLOOR_TOP = 24, OCEAN_TOP = 46;
 
     private NavSection[] column;
 
@@ -97,8 +109,48 @@ public class PatchStormBenchmark {
         }
 
         DepthArm.apply(depthLayout); // before the column is built: a grid is built and patched under one layout
-        column = buildStrataColumn();
+        column = "WATER".equals(scenario) ? buildOceanColumn() : buildStrataColumn();
         buildOps();
+    }
+
+    /**
+     * The WATER column: bedrock y=0, stone y 1..{@value #OCEAN_FLOOR_TOP}, water y {@value #OCEAN_FLOOR_TOP}+1
+     * ..{@value #OCEAN_TOP}, air above -- built the same column way as {@link #buildStrataColumn} (navtypes,
+     * overscan flags, depth sweep) so every seam/depth pass runs against a maintained grid.
+     */
+    static NavSection[] buildOceanColumn() {
+        BlockState air = Blocks.AIR.defaultBlockState();
+        BlockState bedrock = Blocks.BEDROCK.defaultBlockState();
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState water = Blocks.WATER.defaultBlockState();
+
+        NavSection[] sections = new NavSection[SECTIONS];
+        boolean[] allAir = new boolean[SECTIONS];
+        for (int i = 0; i < SECTIONS; i++) {
+            PalettedContainer<BlockState> states = new PalettedContainer<>(
+                air, Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY));
+            boolean any = false;
+            for (int ly = 0; ly < 16; ly++) {
+                int y = i * 16 + ly;
+                BlockState s = y == 0 ? bedrock : y <= OCEAN_FLOOR_TOP ? stone : y <= OCEAN_TOP ? water : air;
+                if (s == air) continue;
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        states.set(x, ly, z, s);
+                    }
+                }
+                any = true;
+            }
+            sections[i] = NavSection.create(BlockPos.ZERO);
+            allAir[i] = NavSectionBuilder.classifyNavtypes(states, !any, sections[i].getTraversalGrid(), null);
+        }
+        for (int i = 0; i < SECTIONS; i++) {
+            NavSection above = i + 1 < SECTIONS ? sections[i + 1] : null;
+            NavSectionBuilder.computeFlags(sections[i].getTraversalGrid(), allAir[i],
+                    (above == null || allAir[i + 1]) ? null : above.getTraversalGrid());
+        }
+        NavSectionBuilder.computeDepth(sections);
+        return sections;
     }
 
     /** The strata chunk column, built the column way (navtypes → overscan flags → depth sweep). */
@@ -150,13 +202,46 @@ public class PatchStormBenchmark {
                 || (x >= 9 && x <= 14 && z >= 2 && z <= 7 && y >= 24 && y <= 34);
     }
 
+    /** WATER op state codes (the 5th int of a WATER cell entry). */
+    private static final int ST_STONE = 0, ST_AIR = 1, ST_WATER = 2;
+
     private void buildOps() {
         BlockState air = Blocks.AIR.defaultBlockState();
         BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState water = Blocks.WATER.defaultBlockState();
 
-        List<int[]> cells = new ArrayList<>(); // {sectionIndex, lx, ly, lz}
+        List<int[]> cells = new ArrayList<>(); // {sectionIndex, lx, ly, lz[, state]}
         Random rng = new Random(42);
         switch (scenario) {
+            case "WATER":
+                // Paired ops on ocean cells: 2j knocks the water out (stone / air by j's parity), 2j+1
+                // puts it back -- every op flips water-ness. Cell class rotates interior / seam / face.
+                for (int j = 0; j < 2048; j++) {
+                    int lx, ly, lz, y;
+                    switch (j % 3) {
+                        case 0: // INTERIOR: no neighbour outside this section or chunk
+                            do { y = OCEAN_FLOOR_TOP + 1 + rng.nextInt(OCEAN_TOP - OCEAN_FLOOR_TOP); }
+                            while ((y & 15) == 0 || (y & 15) == 15);
+                            lx = 1 + rng.nextInt(14);
+                            lz = 1 + rng.nextInt(14);
+                            break;
+                        case 1: // SEAM: the water rows either side of the y=31/32 section boundary
+                            y = rng.nextBoolean() ? 31 : 32;
+                            lx = rng.nextInt(16);
+                            lz = rng.nextInt(16);
+                            break;
+                        default: // FACE: one lateral neighbour lies in the next chunk (dropped by patchCell)
+                            y = OCEAN_FLOOR_TOP + 1 + rng.nextInt(OCEAN_TOP - OCEAN_FLOOR_TOP);
+                            if (rng.nextBoolean()) { lx = rng.nextBoolean() ? 0 : 15; lz = rng.nextInt(16); }
+                            else { lz = rng.nextBoolean() ? 0 : 15; lx = rng.nextInt(16); }
+                            break;
+                    }
+                    ly = y & 15;
+                    int si = y >> 4;
+                    cells.add(new int[] { si, lx, ly, lz, (j % 2 == 0) ? ST_STONE : ST_AIR });
+                    cells.add(new int[] { si, lx, ly, lz, ST_WATER });
+                }
+                break;
             case "SCATTER":
                 for (int i = 0; i < 4096; i++) {
                     cells.add(new int[] { rng.nextInt(SECTIONS), rng.nextInt(16), rng.nextInt(16), rng.nextInt(16) });
@@ -201,9 +286,14 @@ public class PatchStormBenchmark {
             opLy[i] = c[2];
             opLz[i] = c[3];
             // Alternate so every patch toggles standability — the depth maintenance's worst case. DIG
-            // alternates per PASS (dig the shaft out, then refill it), everything else per op.
-            boolean toStone = "DIG".equals(scenario) ? ((i / 44) % 2 == 0) : (i % 2 == 0);
-            opState[i] = toStone ? stone : air;
+            // alternates per PASS (dig the shaft out, then refill it), everything else per op. WATER
+            // carries its state per entry (the paired water-out / water-back cycle above).
+            if (c.length > 4) {
+                opState[i] = c[4] == ST_WATER ? water : c[4] == ST_STONE ? stone : air;
+            } else {
+                boolean toStone = "DIG".equals(scenario) ? ((i / 44) % 2 == 0) : (i % 2 == 0);
+                opState[i] = toStone ? stone : air;
+            }
         }
         opMask = n - 1;
         cursor = 0;

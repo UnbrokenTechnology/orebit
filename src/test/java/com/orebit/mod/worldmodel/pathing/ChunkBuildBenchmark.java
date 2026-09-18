@@ -73,6 +73,13 @@ import net.minecraft.world.level.chunk.Strategy;
  *   <li><b>CAVE</b> — stone speckled with air pockets + ore (mirrors {@code ConnectivityBenchmark}'s SPECKLE):
  *       complex 6-connected connectivity that drives the fragment flood into many components / the cap
  *       collapse. The worst terrain for stage B.</li>
+ *   <li><b>OCEAN</b> — the gate-3 SHELL-maintenance build fixture (DESIGN-water-surface-flood.md, added
+ *       2026-09-17): stone below y=0 (ry 0..3), a 64-deep WATER column y 0..63 (ry 4..7) over it, air above
+ *       — with a SHORELINE on the east quarter ({@code x >= }{@value #OCEAN_SHORE_X0}: stone to y 62, a
+ *       grass/dirt lip at y 63 and a two-step dune into ry 8, so the column has full, mixed AND empty
+ *       sections) and a few KELP stalks rooted on the seabed. The {@code navgrid} stage is the one to watch:
+ *       classify + flags + depth over ~50k water cells is where a per-water-cell 6-neighbour gather lands.
+ *       Runs today on the pre-shell code, so its number is that gather's baseline.</li>
  * </ul>
  *
  * <h2>Stages ({@code @Benchmark} methods)</h2>
@@ -135,7 +142,10 @@ public class ChunkBuildBenchmark {
     /** ~1.5% ore speckle (any indexed ore) sprinkled into stone for SURFACE/CAVE. */
     private static final int ORE_PERMIL = 15;
 
-    @Param({"UNIFORM_AIR", "UNIFORM_SOLID", "SURFACE", "CAVE"})
+    /** OCEAN: local x from which the chunk is land (the shoreline); sea level is the top of ry 7 (y 63). */
+    static final int OCEAN_SHORE_X0 = 12;
+
+    @Param({"UNIFORM_AIR", "UNIFORM_SOLID", "SURFACE", "CAVE", "OCEAN"})
     private String scenario;
 
     /** The depth-byte LAYOUT arm ({@link DepthArm}; {@code -Pdepth=}) — the navgrid stage's pass 3 is the
@@ -286,6 +296,53 @@ public class ChunkBuildBenchmark {
                             }
                     terrain[ry] = c; onlyAir[ry] = false;
                 }
+                break;
+            }
+
+            case "OCEAN": {
+                // ry 0..3 stone seabed (y -64..-1); ry 4..7 the water column (y 0..63) with the east quarter
+                // (x >= OCEAN_SHORE_X0) land: stone to y 62 and a grass lip at y 63 (x == shore) / dirt under
+                // the dune (x > shore); ry 8 a two-step dune (grass y 64 at x=13, dirt y 64 + grass y 65 at
+                // x 14..15); ry 9..23 air. Two kelp stalks on the seabed at (3,·,5) and (8,·,10): KELP_PLANT
+                // y 0..9 and the KELP tip at y 10 (still 53 under the surface).
+                BlockState water = Blocks.WATER.defaultBlockState();
+                BlockState kelpPlant = Blocks.KELP_PLANT.defaultBlockState();
+                BlockState kelp = Blocks.KELP.defaultBlockState();
+                for (int ry = 0; ry <= 3; ry++) {
+                    PalettedContainer<BlockState> c = newContainer();
+                    fill(c, stone);
+                    terrain[ry] = c; onlyAir[ry] = false;
+                }
+                for (int ry = 4; ry <= 7; ry++) {
+                    PalettedContainer<BlockState> c = newContainer();
+                    for (int y = 0; y < 16; y++)
+                        for (int z = 0; z < 16; z++)
+                            for (int x = 0; x < 16; x++) {
+                                BlockState s;
+                                if (x >= OCEAN_SHORE_X0) {
+                                    boolean lip = ry == 7 && y == 15;
+                                    s = !lip ? stone : (x == OCEAN_SHORE_X0 ? grass : dirt);
+                                } else {
+                                    s = water;
+                                }
+                                c.getAndSet(x, y, z, s);
+                            }
+                    terrain[ry] = c; onlyAir[ry] = false;
+                }
+                for (int[] stalk : new int[][] { {3, 5}, {8, 10} }) {
+                    for (int y = 0; y <= 9; y++) terrain[4].getAndSet(stalk[0], y, stalk[1], kelpPlant);
+                    terrain[4].getAndSet(stalk[0], 10, stalk[1], kelp);
+                }
+                PalettedContainer<BlockState> dune = newContainer();
+                for (int z = 0; z < 16; z++) {
+                    dune.getAndSet(OCEAN_SHORE_X0 + 1, 0, z, grass);
+                    for (int x = OCEAN_SHORE_X0 + 2; x < 16; x++) {
+                        dune.getAndSet(x, 0, z, dirt);
+                        dune.getAndSet(x, 1, z, grass);
+                    }
+                }
+                terrain[8] = dune; onlyAir[8] = false;
+                for (int ry = 9; ry < SECTIONS; ry++) { terrain[ry] = null; onlyAir[ry] = true; }
                 break;
             }
             default:
@@ -536,11 +593,47 @@ public class ChunkBuildBenchmark {
                 if (!anyTally()) throw new IllegalStateException("CAVE: no resource tally (ore speckle missing)");
                 break;
             }
+            case "OCEAN": {
+                // Full (seabed stone + the all-non-air water/land sections), mixed (the dune) and empty (sky)
+                // must all be present, and the water column must actually be water: every ry 4..7 section
+                // carries the 12x16x16 sea plus the shore. The kelp cells sit inside ry 4.
+                boolean anyFull = false, anyEmpty = false, anyMixed = false;
+                for (int ry = 0; ry < SECTIONS; ry++) {
+                    if (nonAir[ry] == 4096) anyFull = true;
+                    else if (nonAir[ry] == 0) anyEmpty = true;
+                    else anyMixed = true;
+                }
+                if (!(anyFull && anyEmpty && anyMixed)) {
+                    throw new IllegalStateException("OCEAN: not a mixed column (full=" + anyFull
+                            + " empty=" + anyEmpty + " mixed=" + anyMixed + ")");
+                }
+                int waterCells = 0;
+                for (int ry = 4; ry <= 7; ry++) waterCells += countState(ry, Blocks.WATER.defaultBlockState());
+                int expectedWater = 4 * 16 * 16 * OCEAN_SHORE_X0 - 2 * 11; // minus the two kelp stalks
+                if (waterCells != expectedWater) {
+                    throw new IllegalStateException("OCEAN: water cells=" + waterCells + " (expected "
+                            + expectedWater + ") -- the sea column or the shoreline drifted");
+                }
+                RegionFragments rf = leafOf(5); // a pure sea/shore section
+                System.out.println("[ChunkBuildBenchmark] OCEAN: waterCells=" + waterCells
+                        + " seaLeaf(ry5)=" + describeLeaf(rf));
+                break;
+            }
             default:
                 throw new IllegalArgumentException("unknown terrain: " + scenario);
         }
         System.out.println("[ChunkBuildBenchmark] " + scenario + " fixture OK: sections=" + SECTIONS
                 + " midLeaf=" + describeLeaf(leafOf(SECTIONS / 2)) + " tallyRows=" + tallyRows());
+    }
+
+    private int countState(int ry, BlockState want) {
+        if (terrain[ry] == null) return 0;
+        int n = 0;
+        for (int y = 0; y < 16; y++)
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++)
+                    if (terrain[ry].get(x, y, z) == want) n++;
+        return n;
     }
 
     private int countNonAir(int ry) {

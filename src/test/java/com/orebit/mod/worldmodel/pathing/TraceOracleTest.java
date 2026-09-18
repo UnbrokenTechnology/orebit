@@ -39,6 +39,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.movements.Parkour;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * The CROSS-INVOCATION byte-identity oracle for the block-tier search (PERF-ARC-STATUS §14): runs every
@@ -53,7 +54,7 @@ import net.minecraft.server.Bootstrap;
  * with its outcome) followed by a {@code # result} footer per search carrying {@code lastExpansions},
  * {@code lastWasPartial}, {@code lastWasBudgetHit}, found, the bit-exact plan cost and the plan's steps.
  * Two arms are compared by a WHOLE-FILE diff ({@code scripts/trace-diff.ps1}); a mechanical "equivalent"
- * rewrite must leave all 21 files identical (same expansion order, same candidate list and outcomes, same
+ * rewrite must leave all 22 files identical (same expansion order, same candidate list and outcomes, same
  * {@code g}/{@code f} floats, same plan) — anything else is a behaviour change and gets treated as one.
  *
  * <p><b>Why a separate JVM per arm</b> (the reason this is a file oracle, not an in-JVM compare like
@@ -75,7 +76,8 @@ import net.minecraft.server.Bootstrap;
  * are applied AFTER the explicit defaults, so they override them; all pinned fields are restored at the end.
  *
  * <p>Gated: {@link #writeTraces} is skipped (JUnit assumption) unless {@code -Dtraceoracle=true}, so the
- * normal suite never writes the ~21 files (FLOOD's 10,001-pop trace is ~6.7 MB) and never flips
+ * normal suite never writes the ~22 files (FLOOD's 10,001-pop trace is ~6.7 MB, COAST's 40,001-pop trace
+ * larger still) and never flips
  * {@code TRACE}; only the cheap {@link #scenarioTableMatchesBench} drift pin runs there. Under {@code TRACE},
  * {@code Relaxer.canImprove} answers {@code true} unconditionally, so this oracle proves EMISSION identity,
  * not the probe's skip path — pair it with the TRACE-off plan-level oracle ({@code DepthIdentityTest}).
@@ -125,7 +127,7 @@ class TraceOracleTest {
         return new Scenario(name, null, PathfinderBenchmark::buildFlatChunks, List.of(searches));
     }
 
-    /** The 21 arms of {@code PathfinderBenchmark}'s {@code scenario} param, in the bench's order. */
+    /** The 22 arms of {@code PathfinderBenchmark}'s {@code scenario} param, in the bench's order. */
     static List<Scenario> scenarios() {
         final BotCaps BP = BotCaps.BREAK_PLACE;
         final BotCaps DEF = BotCaps.DEFAULT;
@@ -172,6 +174,10 @@ class TraceOracleTest {
                 PathfinderBenchmark.PLUNGE_GOAL, null, DEF));
         s.add(prebuilt("CUSHION", PathfinderBenchmark::buildCushionWorld, PathfinderBenchmark.CUSHION_START,
                 PathfinderBenchmark.CUSHION_GOAL, null, DEF));
+        // COAST — the water-surface flood fixture (budget-exhausted in the ocean interior until gate 4).
+        s.add(prebuilt("COAST", () -> PathfinderBenchmark.buildCoastWorld(Blocks.WATER.defaultBlockState()),
+                PathfinderBenchmark.COAST_START, PathfinderBenchmark.COAST_GOAL, null,
+                PathfinderBenchmark.COAST_CAPS));
         return s;
     }
 

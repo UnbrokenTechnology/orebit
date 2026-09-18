@@ -23,15 +23,16 @@ import com.orebit.mod.pathfinding.blockpathfinder.movements.Fall;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * Byte-identity harness for the depth-byte consumers ({@code Fall}'s fast paths, {@code WalkOff}'s reject,
  * {@code Parkour}'s down-scan reject, {@code Climb}'s standability guard, {@code CuboidExtractor}'s
- * run-chain column mode) over EVERY {@link PathfinderBenchmark} scenario — the 21 fixtures the suite
+ * run-chain column mode) over EVERY {@link PathfinderBenchmark} scenario — the 22 fixtures the suite
  * times, built exactly as the benchmark builds them and searched exactly as its measured op does (the
  * MULTI four-search sequence and the SETUP_MACRO cuboid-bound shape included). Three claims, each a
- * comparison of a {@link Result} record (expansions, found/partial status, bit-exact cost, per-step
- * waypoint + movement + break/place edits):
+ * comparison of a {@link Result} record (expansions, found/partial/budget-hit status, bit-exact cost,
+ * per-step waypoint + movement + break/place edits):
  * <ul>
  *   <li><b>maintained == erased</b> (the historical claim): a search over a depth-MAINTAINED grid must equal
  *       the same search over the same grid with its depth erased to UNKNOWN (the single-section-producer
@@ -153,6 +154,13 @@ class DepthIdentityTest {
                 PathfinderBenchmark.PLUNGE_START, PathfinderBenchmark.PLUNGE_GOAL, null, BotCaps.DEFAULT));
         s.add(sc("CUSHION", PathfinderBenchmark::buildCushionWorld,
                 PathfinderBenchmark.CUSHION_START, PathfinderBenchmark.CUSHION_GOAL, null, BotCaps.DEFAULT));
+        // COAST — the water-surface flood fixture: a mortal walk-only search that h drags into a 38-deep
+        // ocean, whose interior swallows the 40k-node budget before the stair route is popped (until
+        // gate 4 suppresses it). The one fixture whose pops are mostly IN water (the sanity run demands
+        // >= 50% wet pops), i.e. depth bytes read over cells that are never scan-transparent.
+        s.add(sc("COAST", () -> PathfinderBenchmark.buildCoastWorld(Blocks.WATER.defaultBlockState()),
+                PathfinderBenchmark.COAST_START, PathfinderBenchmark.COAST_GOAL, null,
+                PathfinderBenchmark.COAST_CAPS));
         return s;
     }
 
@@ -168,7 +176,8 @@ class DepthIdentityTest {
         }
     }
 
-    private record Search(int expansions, boolean partial, boolean found, int costBits, List<String> steps) { }
+    private record Search(int expansions, boolean partial, boolean budgetHit, boolean found, int costBits,
+                          List<String> steps) { }
 
     private record Result(List<Search> searches) { }
 
@@ -190,7 +199,8 @@ class DepthIdentityTest {
                 steps.add(sb.toString());
             }
         }
-        return new Search(BlockPathfinder.lastExpansions(), BlockPathfinder.lastWasPartial(), plan != null,
+        return new Search(BlockPathfinder.lastExpansions(), BlockPathfinder.lastWasPartial(),
+                BlockPathfinder.lastWasBudgetHit(), plan != null,
                 plan != null ? Float.floatToIntBits(plan.cost()) : 0, steps);
     }
 
@@ -245,15 +255,22 @@ class DepthIdentityTest {
 
     /**
      * Shape guard so an identity can never pass vacuously: FLOOD must be the budget-exhausted partial flood
-     * the benchmark's own sanity run demands (>= 9500 pops); every other scenario must be FOUND and
-     * non-partial (the benchmark's sanity runs assert the same, SETUP/SETUP_MACRO included — the goal sits
-     * inside the arrival tolerance, so the start pop terminates the search with a found plan).
+     * the benchmark's own sanity run demands (>= 9500 pops); COAST must be the budget-HIT partial water
+     * flood its sanity run demands on the pre-gate-4 arm (the {@code COAST_MAX_NODES} cap exhausted — the
+     * budget-hit flag set and at least {@code COAST_MAX_NODES} pops); every other scenario must be FOUND
+     * and non-partial (the benchmark's sanity runs assert the same, SETUP/SETUP_MACRO included — the goal
+     * sits inside the arrival tolerance, so the start pop terminates the search with a found plan).
      */
     private static void assertShape(Scenario sc, Result r) {
         Search s = r.searches().get(0);
         if ("FLOOD".equals(sc.name())) {
             assertEquals(true, s.partial(), "FLOOD must exhaust its budget (partial)");
             assertEquals(true, s.expansions() >= 9500, "FLOOD expanded only " + s.expansions());
+        } else if ("COAST".equals(sc.name())) {
+            assertEquals(true, s.partial(), "COAST must exhaust its budget in the water (partial)");
+            assertEquals(true, s.budgetHit(), "COAST must hit its node budget (expansions=" + s.expansions() + ")");
+            assertEquals(true, s.expansions() >= PathfinderBenchmark.COAST_MAX_NODES,
+                    "COAST expanded only " + s.expansions() + " of a " + PathfinderBenchmark.COAST_MAX_NODES + " cap");
         } else {
             assertEquals(true, s.found(), sc.name() + " must find a path (fixture broken?)");
             assertEquals(false, s.partial(), sc.name() + " must not be partial");
