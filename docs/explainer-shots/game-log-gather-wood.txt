@@ -1,0 +1,27 @@
+[09:51:01] [orebit-planner-1/INFO] (orebit) [Orebit] ROOT (-61,70,-56) mode=0 -> goal(-58,71,-56) W=2.00  startH=37.1 [oct=31.6 prem=0.0]
+[09:51:01] [orebit-planner-1/INFO] (orebit) [Orebit] path TIMING: 2 nodes in 1067.6 us (533800 ns/node) +edits -> FOUND-2wp  (-61,70,-56)->(-58,71,-56)
+[09:51:01] [Server thread/INFO] (orebit) [Orebit][NAVSTATS] outcome=reached searches=1 expansions=2/2 partial=0 capHit=0 flood=0 replans=1 repairs=0 crossInval=0 recross=0 dist=0.6 straight=3.0 routeEff=0.21
+[09:51:07] [orebit-planner-0/INFO] (orebit) [Orebit] ROOT (-60,70,-56) mode=0 -> goal(-70,71,-57) W=2.00  startH=105.8 [oct=99.4 prem=0.0]
+[09:51:07] [orebit-planner-0/INFO] (orebit) [Orebit] path TIMING: 9 nodes in 421.8 us (46867 ns/node) +edits -> FOUND-9wp  (-60,70,-56)->(-70,71,-57)
+[09:51:08] [orebit-planner-1/INFO] (orebit) [Orebit] ROOT (-69,70,-57) mode=0 -> goal(-70,71,-57) W=2.00  startH=18.5 [oct=13.1 prem=0.0]
+[09:51:08] [orebit-planner-1/INFO] (orebit) [Orebit] path TIMING: 0 nodes in 344.3 us (- ns/node) -> FOUND-0wp  (-69,70,-57)->(-70,71,-57)
+[09:51:09] [Server thread/INFO] (orebit) [Orebit] break executed at (-70,71,-57) for step Traverse -> (-66,71,-57)
+[09:51:09] [orebit-planner-0/INFO] (orebit) [Orebit] ROOT (-66,70,-57) mode=0 -> goal(-70,70,-57) W=2.00  startH=37.1 [oct=37.1 prem=0.0]
+[09:51:10] [orebit-planner-0/INFO] (orebit) [Orebit] path TIMING: 60672 nodes in 250905.0 us (4135 ns/node) +edits -> PARTIAL-3wp  (-66,70,-57)->(-70,70,-57)
+[09:51:10] [orebit-planner-1/INFO] (orebit) [Orebit] ROOT (-69,70,-57) mode=0 -> goal(-70,70,-57) W=2.00  startH=9.3 [oct=9.3 prem=0.0]
+[09:51:10] [orebit-planner-1/INFO] (orebit) [Orebit] path TIMING: 70144 nodes in 256084.0 us (3651 ns/node) +edits -> FAIL-budget  (-69,70,-57)->(-70,70,-57)
+[09:51:11] [Server thread/INFO] (orebit) [Orebit] break executed at (-70,72,-57) for step Traverse -> (-69,71,-57)
+[09:51:12] [Server thread/INFO] (orebit) [Orebit] break executed at (-70,73,-57) for step Traverse -> (-69,71,-57)
+[09:51:13] [Server thread/INFO] (orebit) [Orebit][NAVSTATS] outcome=superseded searches=2 expansions=60681/60672 partial=1 capHit=1 flood=0 replans=2 repairs=0 crossInval=0 recross=0 dist=9.2 straight=10.0 routeEff=0.91
+[09:51:13] [orebit-planner-0/INFO] (orebit) [Orebit] ROOT (-69,70,-57) mode=0 -> goal(-60,70,-56) W=2.00  startH=87.2 [oct=87.2 prem=0.0]
+[09:51:13] [orebit-planner-0/INFO] (orebit) [Orebit] path TIMING: 8 nodes in 546.5 us (68313 ns/node) +edits -> FOUND-8wp  (-69,70,-57)->(-60,70,-56)
+[09:51:14] [orebit-planner-1/INFO] (orebit) [Orebit] ROOT (-61,70,-56) mode=0 -> goal(-60,70,-56) W=2.00  startH=9.3 [oct=9.3 prem=0.0]
+[09:51:14] [orebit-planner-1/INFO] (orebit) [Orebit] path TIMING: 0 nodes in 447.4 us (- ns/node) -> FOUND-0wp  (-61,70,-56)->(-60,70,-56)
+[09:51:14] [Server thread/INFO] (orebit) [Orebit][NAVSTATS] outcome=reached searches=1 expansions=8/8 partial=0 capHit=0 flood=0 replans=1 repairs=0 crossInval=0 recross=0 dist=6.9 straight=9.1 routeEff=0.76
+[09:51:41] [orebit-planner-0/INFO] (orebit) [Orebit] ROOT (-62,70,-56) mode=0 -> goal(-70,74,-57) W=2.00  startH=115.0 [oct=92.4 prem=0.0]
+[09:51:41] [orebit-planner-0/INFO] (orebit) [Orebit] path TIMING: 27 nodes in 663.1 us (24559 ns/node) +edits -> FOUND-8wp  (-62,70,-56)->(-70,74,-57)
+[09:51:47] [Server thread/INFO] (orebit) [Orebit] break executed at (-70,74,-57) for step Traverse -> (-67,71,-57)
+[09:51:51] [orebit-planner-1/INFO] (orebit) [Orebit] ROOT (-66,70,-57) mode=0 -> goal(-69,70,-57) W=2.00  startH=27.8 [oct=27.8 prem=0.0]
+[09:51:51] [orebit-planner-1/INFO] (orebit) [Orebit] path TIMING: 3 nodes in 484.4 us (161467 ns/node) +edits -> FOUND-3wp  (-66,70,-57)->(-69,70,-57)
+[09:51:54] [Server thread/INFO] (orebit) [Orebit] break executed at (-70,75,-57) for step Traverse -> (-68,71,-57)
+[09:51:59] [Server thread/INFO] (orebit) [Orebit] break executed at (-70,76,-57) for step Traverse -> (-68,71,-57)
