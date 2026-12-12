@@ -1,0 +1,2291 @@
+Orebit A* trace  start=BlockPos{x=-13, y=67, z=-107}  goal=BlockPos{x=-30, y=65, z=-215}  window target=BlockPos{x=-9, y=64, z=-129}  corridor=[-29..7 x 48..83 z -145..-91 | 37x36x55]  regionHeuristic=true  caps=BotCaps[jumpHeight=1, safeFallDistance=4096, maxFallDistance=4096, takesDamage=false, costPerHitpoint=100.0, canBreak=true, canPlace=true, maxBreakHardness=255, allowUnbreakable=false, maxNodes=10000, greedyWeight=2.0, mayToggleDoors=true, boxedInScanRadius=3, mayFall=true, mayTrampleLand=false]
+
+skeleton 9 steps  fragmentModel=true  committed=0  window=[0..3]  goalRegion=(-2,8,-14)  reachedGoal=true
+  CASCADE top=L0
+  L0 (driven):
+  S0 win     region=(-1,8,-7) frag=0 kind=MIXED navSection=built  portal=none  center=(-8,72,-104)[air-no-floor]
+  S1 win     region=(-1,8,-8) frag=0 kind=MIXED navSection=built  portal=(-9,67,-113)[air-no-floor]  center=(-8,72,-120)[air-no-floor]
+  S2 win     region=(-1,8,-9) frag=0 kind=MIXED navSection=built  portal=(-9,64,-129)[stand]  center=(-8,72,-136)[air-no-floor]
+  S3 *TARGET region=(-1,8,-10) frag=0 kind=MIXED navSection=built  portal=(-9,64,-145)[air-no-floor]  center=(-8,72,-152)[air-no-floor]
+  S4         region=(-1,8,-11) frag=0 kind=MIXED navSection=built  portal=(-9,64,-161)[stand]  center=(-8,72,-168)[air-no-floor]
+  S5         region=(-1,8,-12) frag=0 kind=MIXED navSection=built  portal=(-9,64,-177)[air-no-floor]  center=(-8,72,-184)[air-no-floor]
+  S6         region=(-1,8,-13) frag=0 kind=MIXED navSection=built  portal=(-9,64,-193)[air-no-floor]  center=(-8,72,-200)[air-no-floor]
+  S7         region=(-2,8,-13) frag=0 kind=MIXED navSection=built  portal=(-17,64,-201)[air-no-floor]  center=(-24,72,-200)[air-no-floor]
+  S8         region=(-2,8,-14) frag=63 kind=MIXED navSection=built  portal=(-30,65,-215)[air-no-floor]  center=(-24,72,-216)[air-no-floor]
+
+region cost-to-goal field: 538 of 26901 box (region,fragment) slots reached  (cost = region units;  h≈ = ×4.633 → block ticks, pre-greedy;  onward = parent cost-to-goal;  exit = goalward opening for the intra-region gradient)
+  frontier floor=1479.0  (unsettled/out-of-box reads = max(floor, cheb×1.0));  fat-skeleton early exit, chain=3 steps
+  (-1,8,-9)#0  cost=11.4  h≈53  onward=0.0  exit=(-9,64,-129)
+  (-1,8,-8)#0  cost=12.4  h≈58  onward=11.4  exit=(-9,65,-128)
+  (-1,9,-9)#0  cost=20.1  h≈93  onward=11.4  exit=(-9,80,-137)
+  (-1,9,-8)#0  cost=21.1  h≈98  onward=12.4  exit=(-9,80,-121)
+  (-2,8,-9)#0  cost=23.3  h≈108  onward=11.4  exit=(-17,66,-137)
+  (-2,8,-8)#0  cost=23.3  h≈108  onward=12.4  exit=(-17,67,-121)
+  (0,8,-8)#0  cost=24.3  h≈113  onward=12.4  exit=(0,64,-121)
+  (-1,7,-8)#1  cost=26.0  h≈120  onward=12.4  exit=(-7,63,-119)
+  (-1,8,-10)#0  cost=27.4  h≈127  onward=11.4  exit=(-9,64,-145)
+  (-1,7,-9)#0  cost=28.3  h≈131  onward=11.4  exit=(-1,63,-142)
+  (-1,8,-7)#0  cost=28.4  h≈132  onward=12.4  exit=(-9,66,-112)
+  (-1,10,-9)#0  cost=28.7  h≈133  onward=20.1  exit=(-9,96,-137)
+  (0,7,-9)#0  cost=29.4  h≈136  onward=28.3  exit=(0,63,-141)
+  (-1,10,-8)#0  cost=29.7  h≈138  onward=21.1  exit=(-9,96,-121)
+  (-2,9,-9)#0  cost=32.0  h≈148  onward=23.3  exit=(-25,80,-137)
+  (-2,9,-8)#0  cost=32.0  h≈148  onward=23.3  exit=(-25,80,-121)
+  (0,7,-8)#0  cost=32.3  h≈150  onward=24.3  exit=(7,63,-121)
+  (0,9,-8)#0  cost=33.0  h≈153  onward=24.3  exit=(7,80,-121)
+  (-2,8,-10)#0  cost=35.2  h≈163  onward=23.3  exit=(-25,67,-145)
+  (-2,8,-7)#0  cost=35.6  h≈165  onward=23.3  exit=(-25,68,-112)
+  (-1,9,-10)#0  cost=36.1  h≈167  onward=27.4  exit=(-9,80,-153)
+  (0,8,-7)#0  cost=36.2  h≈168  onward=24.3  exit=(7,64,-112)
+  (0,7,-10)#1  cost=36.9  h≈171  onward=29.4  exit=(8,60,-145)
+  (-1,9,-7)#0  cost=37.1  h≈172  onward=28.4  exit=(-9,80,-105)
+  (-1,11,-9)#0  cost=37.4  h≈173  onward=28.7  exit=(-9,112,-137)
+  (0,8,-9)#0  cost=38.1  h≈176  onward=29.4  exit=(7,64,-137)
+  (-2,7,-9)#0  cost=38.2  h≈177  onward=23.3  exit=(-31,63,-139)
+  (-1,11,-8)#0  cost=38.4  h≈178  onward=29.7  exit=(-9,112,-121)
+  (-1,7,-8)#2  cost=39.0  h≈181  onward=37.9  exit=(-1,53,-119)
+  (-3,8,-8)#0  cost=39.3  h≈182  onward=23.3  exit=(-33,67,-121)
+  (-3,8,-9)#0  cost=40.0  h≈185  onward=23.3  exit=(-33,67,-137)
+  (-1,7,-8)#4  cost=40.3  h≈187  onward=37.9  exit=(-1,55,-116)
+  (-2,10,-9)#0  cost=40.6  h≈188  onward=32.0  exit=(-25,96,-137)
+  (-2,10,-8)#0  cost=40.6  h≈188  onward=32.0  exit=(-25,96,-121)
+  (0,10,-8)#0  cost=41.6  h≈193  onward=33.0  exit=(7,96,-121)
+  (1,7,-9)#0  cost=43.2  h≈200  onward=29.4  exit=(16,56,-137)
+  (-1,8,-11)#0  cost=43.4  h≈201  onward=27.4  exit=(-9,64,-161)
+  (-2,9,-10)#0  cost=43.9  h≈203  onward=35.2  exit=(-25,80,-153)
+  (-2,9,-7)#0  cost=44.3  h≈205  onward=35.6  exit=(-25,80,-105)
+  (-1,8,-6)#0  cost=44.4  h≈206  onward=28.4  exit=(-9,68,-96)
+  (-1,10,-10)#0  cost=44.7  h≈207  onward=36.1  exit=(-9,96,-153)
+  (0,9,-7)#0  cost=44.9  h≈208  onward=36.2  exit=(7,80,-105)
+  (-1,7,-10)#0  cost=45.3  h≈210  onward=27.4  exit=(-2,63,-160)
+  (0,8,-10)#0  cost=45.5  h≈211  onward=36.9  exit=(7,64,-153)
+  (-1,10,-7)#0  cost=45.7  h≈212  onward=37.1  exit=(-9,96,-105)
+  (-3,8,-7)#0  cost=46.5  h≈216  onward=35.6  exit=(-33,65,-105)
+  (0,9,-9)#0  cost=46.7  h≈216  onward=38.1  exit=(7,80,-137)
+  (-1,7,-11)#1  cost=46.7  h≈217  onward=45.3  exit=(-1,63,-161)
+  (0,7,-7)#0  cost=46.8  h≈217  onward=36.2  exit=(7,63,-105)
+  (-3,8,-10)#0  cost=47.1  h≈218  onward=35.2  exit=(-33,68,-153)
+  (-3,9,-8)#0  cost=48.0  h≈222  onward=39.3  exit=(-41,80,-121)
+  (1,7,-8)#0  cost=48.1  h≈223  onward=32.3  exit=(16,48,-121)
+  (0,6,-8)#3  cost=48.3  h≈224  onward=32.3  exit=(14,47,-118)
+  (-3,9,-9)#0  cost=48.6  h≈225  onward=40.0  exit=(-41,80,-137)
+  (-2,11,-9)#0  cost=49.3  h≈228  onward=40.6  exit=(-25,112,-137)
+  (-2,11,-8)#0  cost=49.3  h≈228  onward=40.6  exit=(-25,112,-121)
+  (0,7,-11)#0  cost=49.5  h≈229  onward=36.9  exit=(7,60,-161)
+  (0,11,-8)#0  cost=50.3  h≈233  onward=41.6  exit=(7,112,-121)
+  (-2,8,-11)#0  cost=51.2  h≈237  onward=35.2  exit=(-25,66,-161)
+  (1,7,-10)#0  cost=51.6  h≈239  onward=43.2  exit=(23,53,-145)
+  (-2,8,-6)#0  cost=51.6  h≈239  onward=35.6  exit=(-25,65,-96)
+  (1,8,-9)#0  cost=51.9  h≈240  onward=43.2  exit=(23,64,-137)
+  (-1,9,-11)#0  cost=52.1  h≈241  onward=43.4  exit=(-9,80,-169)
+  (-3,7,-8)#0  cost=52.2  h≈242  onward=39.3  exit=(-44,63,-119)
+  (0,8,-6)#0  cost=52.2  h≈242  onward=36.2  exit=(7,64,-96)
+  (1,6,-8)#3  cost=52.4  h≈243  onward=48.3  exit=(16,45,-119)
+  (-2,10,-10)#0  cost=52.5  h≈243  onward=43.9  exit=(-25,96,-153)
+  (-2,10,-7)#0  cost=52.9  h≈245  onward=44.3  exit=(-25,96,-105)
+  (-1,9,-6)#0  cost=53.1  h≈246  onward=44.4  exit=(-9,80,-89)
+  (-1,11,-10)#0  cost=53.4  h≈247  onward=44.7  exit=(-9,112,-153)
+  (0,10,-7)#0  cost=53.5  h≈248  onward=44.9  exit=(7,96,-105)
+  (0,7,-8)#2  cost=54.0  h≈250  onward=49.4  exit=(3,57,-113)
+  (0,9,-10)#0  cost=54.1  h≈251  onward=45.5  exit=(7,80,-153)
+  (-1,11,-7)#0  cost=54.4  h≈252  onward=45.7  exit=(-9,112,-105)
+  (-3,9,-7)#0  cost=55.2  h≈256  onward=46.5  exit=(-41,80,-105)
+  (-4,8,-8)#0  cost=55.3  h≈256  onward=39.3  exit=(-49,64,-121)
+  (0,10,-9)#0  cost=55.3  h≈256  onward=46.7  exit=(7,96,-137)
+  (2,7,-9)#0  cost=55.6  h≈257  onward=43.2  exit=(32,54,-137)
+  (-3,9,-10)#0  cost=55.8  h≈258  onward=47.1  exit=(-41,80,-153)
+  (0,7,-6)#0  cost=55.9  h≈259  onward=46.8  exit=(14,63,-96)
+  (-4,8,-9)#0  cost=56.0  h≈259  onward=40.0  exit=(-49,68,-137)
+  (-3,10,-8)#0  cost=56.6  h≈262  onward=48.0  exit=(-41,96,-121)
+  (1,8,-8)#0  cost=56.7  h≈263  onward=48.1  exit=(23,64,-121)
+  (-3,10,-9)#0  cost=57.2  h≈265  onward=48.6  exit=(-41,96,-137)
+  (-1,7,-11)#0  cost=57.5  h≈266  onward=43.4  exit=(-8,63,-165)
+  (-1,7,-8)#6  cost=57.7  h≈267  onward=54.0  exit=(-1,58,-114)
+  (0,8,-11)#0  cost=58.1  h≈269  onward=49.5  exit=(7,64,-169)
+  (1,7,-7)#0  cost=58.6  h≈271  onward=48.1  exit=(21,49,-112)
+  (-3,8,-6)#0  cost=58.9  h≈273  onward=46.5  exit=(-41,65,-96)
+  (-3,8,-11)#0  cost=59.0  h≈273  onward=47.1  exit=(-41,68,-161)
+  (1,7,-11)#0  cost=59.2  h≈274  onward=49.5  exit=(16,55,-169)
+  (0,7,-10)#0  cost=59.4  h≈275  onward=55.3  exit=(15,48,-158)
+  (-1,8,-12)#0  cost=59.4  h≈275  onward=43.4  exit=(-9,64,-177)
+  (-2,9,-11)#0  cost=59.9  h≈277  onward=51.2  exit=(-25,80,-169)
+  (1,7,-7)#1  cost=60.3  h≈279  onward=48.1  exit=(23,55,-112)
+  (1,8,-10)#0  cost=60.3  h≈279  onward=51.6  exit=(23,64,-153)
+  (-2,9,-6)#0  cost=60.3  h≈279  onward=51.6  exit=(-25,80,-89)
+  (2,7,-8)#0  cost=60.4  h≈280  onward=48.1  exit=(32,48,-121)
+  (-1,8,-5)#0  cost=60.4  h≈280  onward=44.4  exit=(-9,66,-80)
+  (1,9,-9)#0  cost=60.5  h≈280  onward=51.9  exit=(23,80,-137)
+  (-1,10,-11)#0  cost=60.7  h≈281  onward=52.1  exit=(-9,96,-169)
+  (0,9,-6)#0  cost=60.9  h≈282  onward=52.2  exit=(7,80,-89)
+  (2,7,-10)#0  cost=61.1  h≈283  onward=51.6  exit=(32,53,-153)
+  (-2,11,-10)#0  cost=61.2  h≈283  onward=52.5  exit=(-25,112,-153)
+  (-2,11,-7)#0  cost=61.6  h≈285  onward=52.9  exit=(-25,112,-105)
+  (-1,10,-6)#0  cost=61.7  h≈286  onward=53.1  exit=(-9,96,-89)
+  (0,6,-10)#1  cost=62.0  h≈287  onward=59.4  exit=(13,47,-158)
+  (0,11,-7)#0  cost=62.2  h≈288  onward=53.5  exit=(7,112,-105)
+  (0,7,-12)#0  cost=62.2  h≈288  onward=51.7  exit=(8,55,-177)
+  (-4,8,-7)#0  cost=62.5  h≈290  onward=46.5  exit=(-49,65,-105)
+  (2,6,-8)#1  cost=62.7  h≈290  onward=55.5  exit=(32,41,-119)
+  (1,7,-6)#0  cost=62.7  h≈291  onward=55.9  exit=(16,57,-89)
+  (0,10,-10)#0  cost=62.8  h≈291  onward=54.1  exit=(7,96,-153)
+  (-4,8,-10)#0  cost=63.1  h≈292  onward=47.1  exit=(-49,68,-153)
+  (-3,10,-7)#0  cost=63.8  h≈296  onward=55.2  exit=(-41,96,-105)
+  (-4,9,-8)#0  cost=64.0  h≈296  onward=55.3  exit=(-57,80,-121)
+  (0,11,-9)#0  cost=64.0  h≈296  onward=55.3  exit=(7,112,-137)
+  (2,8,-9)#0  cost=64.2  h≈297  onward=55.6  exit=(39,64,-137)
+  (-3,10,-10)#0  cost=64.4  h≈298  onward=55.8  exit=(-41,96,-153)
+  (1,6,-10)#0  cost=64.4  h≈298  onward=55.3  exit=(25,47,-160)
+  (-4,9,-9)#0  cost=64.6  h≈299  onward=56.0  exit=(-57,80,-137)
+  (1,6,-10)#1  cost=65.2  h≈302  onward=55.3  exit=(18,47,-158)
+  (-3,11,-8)#0  cost=65.3  h≈302  onward=56.6  exit=(-41,112,-121)
+  (1,9,-8)#0  cost=65.4  h≈303  onward=56.7  exit=(23,80,-121)
+  (-3,11,-9)#0  cost=65.9  h≈305  onward=57.2  exit=(-41,112,-137)
+  (0,9,-11)#0  cost=66.8  h≈309  onward=58.1  exit=(7,80,-169)
+  (-2,8,-12)#0  cost=67.2  h≈311  onward=51.2  exit=(-25,66,-177)
+  (-3,9,-6)#0  cost=67.5  h≈313  onward=58.9  exit=(-41,80,-89)
+  (0,7,-5)#1  cost=67.6  h≈313  onward=60.6  exit=(9,57,-80)
+  (1,7,-12)#0  cost=67.6  h≈313  onward=59.2  exit=(23,54,-177)
+  (-2,8,-5)#0  cost=67.6  h≈313  onward=51.6  exit=(-25,66,-80)
+  (-3,9,-11)#0  cost=67.7  h≈314  onward=59.0  exit=(-41,80,-169)
+  (1,8,-11)#0  cost=67.8  h≈314  onward=59.2  exit=(23,64,-169)
+  (-1,9,-12)#0  cost=68.1  h≈315  onward=59.4  exit=(-9,80,-185)
+  (0,8,-5)#0  cost=68.2  h≈316  onward=52.2  exit=(7,64,-80)
+  (-1,7,-12)#0  cost=68.4  h≈317  onward=59.4  exit=(-9,63,-186)
+  (-2,10,-11)#0  cost=68.5  h≈317  onward=59.9  exit=(-25,96,-169)
+  (1,6,-11)#0  cost=68.8  h≈319  onward=63.6  exit=(28,47,-162)
+  (1,8,-7)#0  cost=68.9  h≈319  onward=60.3  exit=(23,64,-105)
+  (1,9,-10)#0  cost=68.9  h≈319  onward=60.3  exit=(23,80,-153)
+  (-2,10,-6)#0  cost=68.9  h≈319  onward=60.3  exit=(-25,96,-89)
+  (2,8,-8)#0  cost=69.1  h≈320  onward=60.4  exit=(39,64,-121)
+  (-1,9,-5)#0  cost=69.1  h≈320  onward=60.4  exit=(-9,80,-73)
+  (1,10,-9)#0  cost=69.2  h≈320  onward=60.5  exit=(23,96,-137)
+  (-1,11,-11)#0  cost=69.4  h≈321  onward=60.7  exit=(-9,112,-169)
+  (2,7,-7)#3  cost=69.4  h≈322  onward=60.3  exit=(32,56,-105)
+  (0,10,-6)#0  cost=69.5  h≈322  onward=60.9  exit=(7,96,-89)
+  (2,7,-11)#0  cost=69.7  h≈323  onward=61.1  exit=(39,52,-161)
+  (-4,8,-6)#0  cost=69.8  h≈323  onward=58.9  exit=(-49,68,-89)
+  (2,8,-10)#0  cost=69.8  h≈323  onward=61.1  exit=(39,64,-153)
+  (-1,11,-6)#0  cost=70.4  h≈326  onward=61.7  exit=(-9,112,-89)
+  (0,8,-12)#0  cost=70.8  h≈328  onward=62.2  exit=(7,64,-185)
+  (-4,8,-11)#0  cost=70.9  h≈329  onward=59.0  exit=(-49,68,-169)
+  (-1,7,-5)#0  cost=71.0  h≈329  onward=60.4  exit=(-9,63,-69)
+  (-4,9,-7)#0  cost=71.2  h≈330  onward=62.5  exit=(-57,80,-105)
+  (1,8,-6)#0  cost=71.4  h≈331  onward=62.7  exit=(23,64,-89)
+  (0,11,-10)#0  cost=71.4  h≈331  onward=62.8  exit=(7,112,-153)
+  (-4,9,-10)#0  cost=71.8  h≈333  onward=63.1  exit=(-57,80,-153)
+  (1,7,-5)#1  cost=71.9  h≈333  onward=62.7  exit=(23,56,-80)
+  (-3,11,-7)#0  cost=72.5  h≈336  onward=63.8  exit=(-41,112,-105)
+  (-4,10,-8)#0  cost=72.6  h≈336  onward=64.0  exit=(-57,96,-121)
+  (2,9,-9)#0  cost=72.8  h≈338  onward=64.2  exit=(39,80,-137)
+  (-3,11,-10)#0  cost=73.1  h≈338  onward=64.4  exit=(-41,112,-153)
+  (-4,10,-9)#0  cost=73.2  h≈339  onward=64.6  exit=(-57,96,-137)
+  (2,6,-7)#1  cost=73.4  h≈340  onward=62.7  exit=(40,38,-112)
+  (2,6,-7)#0  cost=73.6  h≈341  onward=62.7  exit=(36,32,-112)
+  (2,7,-7)#2  cost=73.8  h≈342  onward=60.4  exit=(45,56,-112)
+  (1,10,-8)#0  cost=74.0  h≈343  onward=65.4  exit=(23,96,-121)
+  (-3,8,-5)#0  cost=74.9  h≈347  onward=58.9  exit=(-41,67,-80)
+  (-3,8,-12)#0  cost=75.0  h≈348  onward=59.0  exit=(-41,68,-177)
+  (2,7,-6)#1  cost=75.0  h≈348  onward=62.7  exit=(32,56,-89)
+  (0,10,-11)#0  cost=75.4  h≈349  onward=66.8  exit=(7,96,-169)
+  (-2,9,-12)#0  cost=75.9  h≈352  onward=67.2  exit=(-25,80,-185)
+  (-3,10,-6)#0  cost=76.1  h≈353  onward=67.5  exit=(-41,96,-89)
+  (2,6,-8)#0  cost=76.2  h≈353  onward=73.6  exit=(33,32,-113)
+  (1,8,-12)#0  cost=76.2  h≈353  onward=67.6  exit=(23,64,-185)
+  (-2,9,-5)#0  cost=76.3  h≈353  onward=67.6  exit=(-25,80,-73)
+  (-3,10,-11)#0  cost=76.3  h≈354  onward=67.7  exit=(-41,96,-169)
+  (-2,7,-12)#0  cost=76.4  h≈354  onward=68.4  exit=(-17,55,-190)
+  (1,9,-11)#0  cost=76.5  h≈354  onward=67.8  exit=(23,80,-169)
+  (-1,10,-12)#0  cost=76.7  h≈355  onward=68.1  exit=(-9,96,-185)
+  (0,9,-5)#0  cost=76.9  h≈356  onward=68.2  exit=(7,80,-73)
+  (2,7,-12)#1  cost=77.1  h≈357  onward=67.6  exit=(32,60,-185)
+  (-2,11,-11)#0  cost=77.2  h≈357  onward=68.5  exit=(-25,112,-169)
+  (-2,7,-5)#1  cost=77.5  h≈359  onward=71.0  exit=(-17,59,-68)
+  (1,9,-7)#0  cost=77.6  h≈359  onward=68.9  exit=(23,80,-105)
+  (1,10,-10)#0  cost=77.6  h≈359  onward=68.9  exit=(23,96,-153)
+  (-2,11,-6)#0  cost=77.6  h≈359  onward=68.9  exit=(-25,112,-89)
+  (2,9,-8)#0  cost=77.7  h≈360  onward=69.1  exit=(39,80,-121)
+  (-1,10,-5)#0  cost=77.7  h≈360  onward=69.1  exit=(-9,96,-73)
+  (1,11,-9)#0  cost=77.8  h≈360  onward=69.2  exit=(23,112,-137)
+  (1,8,-5)#0  cost=77.8  h≈361  onward=71.9  exit=(23,64,-73)
+  (2,8,-7)#0  cost=78.1  h≈362  onward=69.4  exit=(39,64,-105)
+  (0,11,-6)#0  cost=78.2  h≈362  onward=69.5  exit=(7,112,-89)
+  (2,8,-11)#0  cost=78.4  h≈363  onward=69.7  exit=(39,64,-169)
+  (-4,9,-6)#0  cost=78.4  h≈363  onward=69.8  exit=(-57,80,-89)
+  (2,9,-10)#0  cost=78.4  h≈363  onward=69.8  exit=(39,80,-153)
+  (-1,7,-4)#6  cost=78.7  h≈365  onward=71.0  exit=(-9,56,-64)
+  (1,6,-8)#0  cost=78.8  h≈365  onward=76.2  exit=(31,32,-115)
+  (0,9,-12)#0  cost=79.4  h≈368  onward=70.8  exit=(7,80,-185)
+  (-4,9,-11)#0  cost=79.6  h≈369  onward=70.9  exit=(-57,80,-169)
+  (2,5,-8)#2  cost=79.6  h≈369  onward=76.2  exit=(32,31,-113)
+  (-4,10,-7)#0  cost=79.8  h≈370  onward=71.2  exit=(-57,96,-105)
+  (1,9,-6)#0  cost=80.0  h≈371  onward=71.4  exit=(23,80,-89)
+  (-4,10,-10)#0  cost=80.4  h≈373  onward=71.8  exit=(-57,96,-153)
+  (0,7,-4)#2  cost=80.5  h≈373  onward=67.6  exit=(7,55,-64)
+  (2,5,-7)#2  cost=80.7  h≈374  onward=73.6  exit=(33,31,-112)
+  (-4,11,-8)#0  cost=81.3  h≈376  onward=72.6  exit=(-57,112,-121)
+  (2,10,-9)#0  cost=81.5  h≈378  onward=72.8  exit=(39,96,-137)
+  (1,6,-7)#0  cost=81.8  h≈379  onward=78.8  exit=(31,32,-112)
+  (-4,11,-9)#0  cost=81.9  h≈379  onward=73.2  exit=(-57,112,-137)
+  (1,5,-11)#0  cost=82.0  h≈380  onward=75.4  exit=(30,31,-167)
+  (-4,8,-5)#0  cost=82.1  h≈380  onward=69.8  exit=(-57,69,-80)
+  (2,7,-5)#0  cost=82.4  h≈382  onward=71.9  exit=(32,58,-73)
+  (1,11,-8)#0  cost=82.7  h≈383  onward=74.0  exit=(23,112,-121)
+  (-4,8,-12)#0  cost=82.8  h≈384  onward=70.9  exit=(-57,68,-177)
+  (1,7,-4)#1  cost=82.9  h≈384  onward=75.7  exit=(17,63,-64)
+  (-3,9,-5)#0  cost=83.5  h≈387  onward=74.9  exit=(-41,80,-73)
+  (-2,7,-8)#0  cost=83.5  h≈387  onward=23.3  exit=(-25,63,-121)
+  (2,5,-11)#3  cost=83.5  h≈387  onward=82.0  exit=(32,31,-167)
+  (-2,8,-4)#0  cost=83.6  h≈388  onward=67.6  exit=(-25,64,-64)
+  (-3,9,-12)#0  cost=83.7  h≈388  onward=75.0  exit=(-41,80,-185)
+  (2,8,-6)#0  cost=83.7  h≈388  onward=75.0  exit=(39,64,-89)
+  (2,7,-7)#0  cost=83.8  h≈388  onward=73.4  exit=(46,48,-102)
+  (0,11,-11)#0  cost=84.1  h≈389  onward=75.4  exit=(7,112,-169)
+  (1,6,-7)#1  cost=84.2  h≈390  onward=73.6  exit=(31,34,-101)
+  (-2,7,-4)#2  cost=84.5  h≈391  onward=77.5  exit=(-22,56,-64)
+  (-2,10,-12)#0  cost=84.5  h≈392  onward=75.9  exit=(-25,96,-185)
+  (2,6,-11)#0  cost=84.7  h≈392  onward=75.4  exit=(32,32,-171)
+  (-3,11,-6)#0  cost=84.8  h≈393  onward=76.1  exit=(-41,112,-89)
+  (1,9,-12)#0  cost=84.9  h≈393  onward=76.2  exit=(23,80,-185)
+  (-2,10,-5)#0  cost=84.9  h≈393  onward=76.3  exit=(-25,96,-73)
+  (-3,11,-11)#0  cost=85.0  h≈394  onward=76.3  exit=(-41,112,-169)
+  (1,10,-11)#0  cost=85.1  h≈394  onward=76.5  exit=(23,96,-169)
+  (-1,11,-12)#0  cost=85.4  h≈395  onward=76.7  exit=(-9,112,-185)
+  (0,10,-5)#0  cost=85.5  h≈396  onward=76.9  exit=(7,96,-73)
+  (2,8,-12)#0  cost=85.7  h≈397  onward=77.1  exit=(39,64,-185)
+  (1,10,-7)#0  cost=86.2  h≈399  onward=77.6  exit=(23,96,-105)
+  (1,11,-10)#0  cost=86.2  h≈399  onward=77.6  exit=(23,112,-153)
+  (2,10,-8)#0  cost=86.3  h≈400  onward=77.7  exit=(39,96,-121)
+  (-1,11,-5)#0  cost=86.4  h≈400  onward=77.7  exit=(-9,112,-73)
+  (1,9,-5)#0  cost=86.5  h≈401  onward=77.8  exit=(23,80,-73)
+  (2,9,-7)#0  cost=86.7  h≈402  onward=78.1  exit=(39,80,-105)
+  (2,8,-5)#0  cost=86.8  h≈402  onward=77.8  exit=(32,64,-73)
+  (1,8,-4)#0  cost=86.8  h≈402  onward=77.8  exit=(23,64,-64)
+  (2,9,-11)#0  cost=87.0  h≈403  onward=78.4  exit=(39,80,-169)
+  (-4,10,-6)#0  cost=87.0  h≈403  onward=78.4  exit=(-57,96,-89)
+  (2,10,-10)#0  cost=87.0  h≈403  onward=78.4  exit=(39,96,-153)
+  (-1,8,-4)#0  cost=87.4  h≈405  onward=78.7  exit=(-9,64,-57)
+  (0,10,-12)#0  cost=88.1  h≈408  onward=79.4  exit=(7,96,-185)
+  (-4,10,-11)#0  cost=88.2  h≈409  onward=79.6  exit=(-57,96,-169)
+  (-3,7,-12)#0  cost=88.4  h≈409  onward=79.1  exit=(-36,63,-192)
+  (-4,11,-7)#0  cost=88.5  h≈410  onward=79.8  exit=(-57,112,-105)
+  (-2,6,-12)#3  cost=88.6  h≈410  onward=76.4  exit=(-30,47,-184)
+  (-1,7,-7)#0  cost=88.6  h≈411  onward=28.4  exit=(-9,63,-105)
+  (1,10,-6)#0  cost=88.6  h≈411  onward=80.0  exit=(23,96,-89)
+  (-4,11,-10)#0  cost=89.1  h≈413  onward=80.4  exit=(-57,112,-153)
+  (1,7,-5)#2  cost=89.1  h≈413  onward=77.8  exit=(31,63,-65)
+  (0,8,-4)#0  cost=89.2  h≈413  onward=80.5  exit=(7,64,-57)
+  (2,6,-12)#0  cost=89.9  h≈416  onward=84.7  exit=(33,34,-177)
+  (1,7,-4)#0  cost=90.1  h≈418  onward=89.1  exit=(31,62,-64)
+  (2,11,-9)#0  cost=90.1  h≈418  onward=81.5  exit=(39,112,-137)
+  (-4,9,-5)#0  cost=90.7  h≈420  onward=82.1  exit=(-57,80,-73)
+  (-3,8,-4)#0  cost=90.9  h≈421  onward=74.9  exit=(-41,66,-64)
+  (-3,6,-12)#0  cost=90.9  h≈421  onward=88.6  exit=(-33,47,-184)
+  (-2,7,-4)#1  cost=91.0  h≈421  onward=78.7  exit=(-17,48,-53)
+  (-4,9,-12)#0  cost=91.5  h≈424  onward=82.8  exit=(-57,80,-185)
+  (-3,10,-5)#0  cost=92.1  h≈427  onward=83.5  exit=(-41,96,-73)
+  (-2,9,-4)#0  cost=92.3  h≈428  onward=83.6  exit=(-25,80,-57)
+  (-3,10,-12)#0  cost=92.3  h≈428  onward=83.7  exit=(-41,96,-185)
+  (2,9,-6)#0  cost=92.3  h≈428  onward=83.7  exit=(39,80,-89)
+  (-1,7,-4)#0  cost=92.8  h≈430  onward=91.0  exit=(-16,48,-51)
+  (-1,7,-4)#2  cost=93.1  h≈431  onward=91.0  exit=(-16,50,-52)
+  (-2,11,-12)#0  cost=93.2  h≈432  onward=84.5  exit=(-25,112,-185)
+  (2,6,-5)#1  cost=93.4  h≈433  onward=82.4  exit=(42,47,-70)
+  (1,10,-12)#0  cost=93.5  h≈433  onward=84.9  exit=(23,96,-185)
+  (-2,11,-5)#0  cost=93.6  h≈434  onward=84.9  exit=(-25,112,-73)
+  (1,11,-11)#0  cost=93.8  h≈434  onward=85.1  exit=(23,112,-169)
+  (-1,6,-4)#0  cost=93.8  h≈435  onward=92.8  exit=(-16,47,-50)
+  (0,11,-5)#0  cost=94.2  h≈436  onward=85.5  exit=(7,112,-73)
+  (2,7,-4)#0  cost=94.3  h≈437  onward=82.4  exit=(41,48,-64)
+  (2,9,-12)#0  cost=94.4  h≈437  onward=85.7  exit=(39,80,-185)
+  (1,11,-7)#0  cost=94.8  h≈439  onward=86.2  exit=(23,112,-105)
+  (-1,7,-4)#1  cost=94.9  h≈440  onward=93.8  exit=(-15,48,-50)
+  (2,11,-8)#0  cost=95.0  h≈440  onward=86.3  exit=(39,112,-121)
+  (1,10,-5)#0  cost=95.1  h≈441  onward=86.5  exit=(23,96,-73)
+  (2,10,-7)#0  cost=95.4  h≈442  onward=86.7  exit=(39,96,-105)
+  (-2,7,-10)#0  cost=95.4  h≈442  onward=35.2  exit=(-25,63,-153)
+  (2,9,-5)#0  cost=95.5  h≈442  onward=86.8  exit=(39,80,-73)
+  (1,9,-4)#0  cost=95.5  h≈442  onward=86.8  exit=(23,80,-57)
+  (2,10,-11)#0  cost=95.7  h≈443  onward=87.0  exit=(39,96,-169)
+  (-4,11,-6)#0  cost=95.7  h≈443  onward=87.0  exit=(-57,112,-89)
+  (2,11,-10)#0  cost=95.7  h≈443  onward=87.0  exit=(39,112,-153)
+  (-2,6,-4)#0  cost=96.0  h≈445  onward=91.0  exit=(-20,47,-58)
+  (-1,9,-4)#0  cost=96.0  h≈445  onward=87.4  exit=(-9,80,-57)
+  (0,11,-12)#0  cost=96.7  h≈448  onward=88.1  exit=(7,112,-185)
+  (-4,11,-11)#0  cost=96.9  h≈449  onward=88.2  exit=(-57,112,-169)
+  (1,11,-6)#0  cost=97.3  h≈451  onward=88.6  exit=(23,112,-89)
+  (2,8,-4)#0  cost=97.3  h≈451  onward=88.3  exit=(39,64,-64)
+  (0,9,-4)#0  cost=97.8  h≈453  onward=89.2  exit=(7,80,-57)
+  (-4,8,-4)#0  cost=98.1  h≈454  onward=82.1  exit=(-57,69,-64)
+  (2,7,-4)#1  cost=98.2  h≈455  onward=82.4  exit=(36,54,-64)
+  (2,7,-12)#0  cost=99.0  h≈459  onward=89.9  exit=(42,48,-180)
+  (2,7,-4)#2  cost=99.3  h≈460  onward=82.4  exit=(35,55,-64)
+  (-4,10,-5)#0  cost=99.4  h≈460  onward=90.7  exit=(-57,96,-73)
+  (-3,9,-4)#0  cost=99.5  h≈461  onward=90.9  exit=(-41,80,-57)
+  (-4,10,-12)#0  cost=100.1  h≈464  onward=91.5  exit=(-57,96,-185)
+  (-3,7,-9)#0  cost=100.1  h≈464  onward=40.0  exit=(-41,63,-137)
+  (-3,11,-5)#0  cost=100.8  h≈467  onward=92.1  exit=(-41,112,-73)
+  (-2,10,-4)#0  cost=100.9  h≈468  onward=92.3  exit=(-25,96,-57)
+  (-3,11,-12)#0  cost=101.0  h≈468  onward=92.3  exit=(-41,112,-185)
+  (2,10,-6)#0  cost=101.0  h≈468  onward=92.3  exit=(39,96,-89)
+  (2,6,-4)#1  cost=101.3  h≈469  onward=94.3  exit=(39,47,-57)
+  (-2,7,-4)#0  cost=101.8  h≈472  onward=96.0  exit=(-23,48,-64)
+  (1,11,-12)#0  cost=102.2  h≈473  onward=93.5  exit=(23,112,-185)
+  (-2,6,-5)#1  cost=102.4  h≈474  onward=96.0  exit=(-23,45,-65)
+  (-2,7,-5)#0  cost=102.8  h≈476  onward=101.8  exit=(-23,48,-65)
+  (2,10,-12)#0  cost=103.0  h≈477  onward=94.4  exit=(39,96,-185)
+  (-3,6,-11)#0  cost=103.4  h≈479  onward=90.9  exit=(-45,39,-176)
+  (1,11,-5)#0  cost=103.7  h≈481  onward=95.1  exit=(23,112,-73)
+  (2,11,-7)#0  cost=104.0  h≈482  onward=95.4  exit=(39,112,-105)
+  (2,10,-5)#0  cost=104.1  h≈482  onward=95.5  exit=(39,96,-73)
+  (1,10,-4)#0  cost=104.1  h≈482  onward=95.5  exit=(23,96,-57)
+  (2,11,-11)#0  cost=104.3  h≈483  onward=95.7  exit=(39,112,-169)
+  (-1,7,-6)#0  cost=104.6  h≈485  onward=44.4  exit=(-9,63,-89)
+  (-1,10,-4)#0  cost=104.7  h≈485  onward=96.0  exit=(-9,96,-57)
+  (-4,6,-12)#0  cost=104.7  h≈485  onward=90.9  exit=(-49,40,-180)
+  (2,7,-4)#3  cost=104.9  h≈486  onward=82.4  exit=(32,61,-64)
+  (1,6,-4)#0  cost=105.1  h≈487  onward=90.1  exit=(27,47,-57)
+  (2,9,-4)#0  cost=106.0  h≈491  onward=97.3  exit=(39,80,-57)
+  (-4,7,-12)#0  cost=106.3  h≈493  onward=88.4  exit=(-49,48,-180)
+  (0,10,-4)#0  cost=106.5  h≈493  onward=97.8  exit=(7,96,-57)
+  (-1,7,-8)#8  cost=106.6  h≈494  onward=83.5  exit=(-16,63,-117)
+  (-3,7,-11)#0  cost=106.7  h≈494  onward=99.0  exit=(-45,48,-176)
+  (-4,9,-4)#0  cost=106.7  h≈494  onward=98.1  exit=(-57,80,-57)
+  (0,7,-4)#1  cost=106.9  h≈495  onward=90.1  exit=(15,51,-50)
+  (-4,11,-5)#0  cost=108.0  h≈500  onward=99.4  exit=(-57,112,-73)
+  (-3,10,-4)#0  cost=108.1  h≈501  onward=99.5  exit=(-41,96,-57)
+  (-4,6,-11)#0  cost=108.2  h≈501  onward=103.4  exit=(-49,37,-174)
+  (-4,11,-12)#0  cost=108.8  h≈504  onward=100.1  exit=(-57,112,-185)
+  (-2,11,-4)#0  cost=109.6  h≈508  onward=100.9  exit=(-25,112,-57)
+  (2,11,-6)#0  cost=109.6  h≈508  onward=101.0  exit=(39,112,-89)
+  (-4,7,-11)#0  cost=110.7  h≈513  onward=106.7  exit=(-49,48,-176)
+  (2,6,-4)#0  cost=110.8  h≈513  onward=93.4  exit=(39,32,-64)
+  (-2,7,-11)#0  cost=111.4  h≈516  onward=51.2  exit=(-25,63,-169)
+  (2,6,-5)#0  cost=111.4  h≈516  onward=110.0  exit=(40,32,-65)
+  (2,11,-12)#0  cost=111.6  h≈517  onward=103.0  exit=(39,112,-185)
+  (1,6,-5)#0  cost=111.9  h≈519  onward=105.1  exit=(29,44,-65)
+  (2,11,-5)#0  cost=112.7  h≈522  onward=104.1  exit=(39,112,-73)
+  (1,11,-4)#0  cost=112.7  h≈522  onward=104.1  exit=(23,112,-57)
+  (-1,11,-4)#0  cost=113.3  h≈525  onward=104.7  exit=(-9,112,-57)
+  (-3,7,-10)#0  cost=113.5  h≈526  onward=47.1  exit=(-41,63,-153)
+  (2,10,-4)#0  cost=114.6  h≈531  onward=106.0  exit=(39,96,-57)
+  (0,11,-4)#0  cost=115.1  h≈533  onward=106.5  exit=(7,112,-57)
+  (-4,10,-4)#0  cost=115.4  h≈534  onward=106.7  exit=(-57,96,-57)
+  (2,6,-5)#3  cost=116.0  h≈537  onward=111.9  exit=(32,44,-69)
+  (2,5,-4)#2  cost=116.3  h≈539  onward=110.0  exit=(46,31,-62)
+  (-3,11,-4)#0  cost=116.8  h≈541  onward=108.1  exit=(-41,112,-57)
+  (2,5,-4)#0  cost=116.8  h≈541  onward=110.8  exit=(39,31,-59)
+  (2,5,-5)#0  cost=118.7  h≈550  onward=111.4  exit=(43,31,-70)
+  (-4,5,-11)#0  cost=120.5  h≈558  onward=108.2  exit=(-58,31,-166)
+  (-4,7,-7)#0  cost=122.7  h≈569  onward=62.5  exit=(-57,63,-105)
+  (2,11,-4)#0  cost=123.2  h≈571  onward=114.6  exit=(39,112,-57)
+  (1,7,-5)#0  cost=123.5  h≈572  onward=111.9  exit=(16,48,-69)
+  (-1,7,-8)#7  cost=123.6  h≈573  onward=26.0  exit=(-7,62,-113)
+  (-4,11,-4)#0  cost=124.0  h≈574  onward=115.4  exit=(-57,112,-57)
+  (0,6,-5)#0  cost=124.3  h≈576  onward=111.9  exit=(15,46,-68)
+  (0,7,-5)#0  cost=124.5  h≈577  onward=123.5  exit=(15,48,-68)
+  (-1,7,-8)#3  cost=125.6  h≈582  onward=26.0  exit=(-8,56,-120)
+  (-1,7,-8)#5  cost=125.6  h≈582  onward=26.0  exit=(-8,56,-120)
+  (-4,6,-10)#0  cost=125.9  h≈583  onward=108.2  exit=(-58,32,-160)
+  (2,6,-6)#0  cost=128.4  h≈595  onward=116.0  exit=(42,45,-81)
+  (-4,7,-9)#0  cost=128.6  h≈596  onward=56.0  exit=(-57,63,-137)
+  (0,7,-4)#0  cost=128.6  h≈596  onward=124.5  exit=(12,48,-64)
+  (0,6,-10)#0  cost=129.1  h≈598  onward=36.9  exit=(7,47,-153)
+  (-4,7,-10)#0  cost=129.5  h≈600  onward=63.1  exit=(-57,63,-153)
+  (-1,7,-8)#0  cost=130.5  h≈604  onward=39.0  exit=(-1,49,-117)
+  (-4,5,-10)#0  cost=131.5  h≈609  onward=120.5  exit=(-60,20,-160)
+  (0,7,-8)#1  cost=131.9  h≈611  onward=130.5  exit=(0,48,-118)
+  (-4,5,-10)#1  cost=132.2  h≈612  onward=125.9  exit=(-54,31,-156)
+  (-3,7,-5)#0  cost=135.0  h≈626  onward=74.9  exit=(-41,63,-73)
+  (2,7,-6)#0  cost=135.2  h≈626  onward=128.4  exit=(43,48,-89)
+  (0,6,-11)#0  cost=135.5  h≈628  onward=49.5  exit=(7,47,-169)
+  (-4,7,-6)#0  cost=136.2  h≈631  onward=69.8  exit=(-57,63,-89)
+  (-3,7,-7)#0  cost=138.0  h≈639  onward=46.5  exit=(-41,63,-105)
+  (0,6,-7)#0  cost=138.0  h≈640  onward=46.8  exit=(7,47,-105)
+  (0,6,-8)#4  cost=138.9  h≈643  onward=131.9  exit=(6,47,-118)
+  (1,6,-9)#0  cost=139.3  h≈646  onward=43.2  exit=(23,47,-137)
+  (-3,6,-10)#0  cost=140.8  h≈652  onward=125.9  exit=(-48,32,-151)
+  (-3,5,-10)#1  cost=142.4  h≈660  onward=132.2  exit=(-48,31,-150)
+  (2,7,-7)#1  cost=142.8  h≈662  onward=135.2  exit=(46,50,-97)
+  (-2,7,-6)#0  cost=143.1  h≈663  onward=51.6  exit=(-25,63,-89)
+  (-4,5,-9)#0  cost=145.0  h≈672  onward=131.5  exit=(-57,16,-144)
+  (0,5,-10)#0  cost=145.1  h≈672  onward=129.1  exit=(1,31,-159)
+  (-3,5,-10)#0  cost=145.3  h≈673  onward=131.5  exit=(-48,16,-148)
+  (0,7,-7)#2  cost=145.5  h≈674  onward=46.8  exit=(9,55,-112)
+  (-3,5,-9)#1  cost=149.2  h≈691  onward=142.4  exit=(-46,30,-144)
+  (-3,6,-9)#0  cost=149.5  h≈693  onward=140.8  exit=(-46,32,-144)
+  (-3,5,-9)#0  cost=150.1  h≈695  onward=145.3  exit=(-46,16,-144)
+  (-3,7,-6)#0  cost=150.3  h≈697  onward=58.9  exit=(-41,63,-89)
+  (0,6,-12)#0  cost=150.4  h≈697  onward=62.2  exit=(7,47,-185)
+  (-2,7,-12)#1  cost=152.3  h≈705  onward=76.4  exit=(-24,56,-184)
+  (-2,7,-12)#2  cost=152.3  h≈705  onward=76.4  exit=(-24,56,-184)
+  (-4,6,-9)#0  cost=153.3  h≈710  onward=149.5  exit=(-49,32,-142)
+  (-4,7,-5)#0  cost=154.7  h≈717  onward=82.1  exit=(-57,63,-73)
+  (-1,6,-7)#1  cost=155.5  h≈720  onward=138.0  exit=(-1,32,-105)
+  (0,5,-7)#3  cost=155.9  h≈722  onward=138.0  exit=(0,31,-105)
+  (2,6,-10)#0  cost=157.2  h≈728  onward=61.1  exit=(39,47,-153)
+  (-1,5,-7)#0  cost=157.3  h≈729  onward=155.9  exit=(-1,31,-104)
+  (-4,6,-9)#1  cost=159.1  h≈737  onward=145.0  exit=(-52,32,-132)
+  (2,6,-9)#0  cost=160.5  h≈744  onward=55.6  exit=(39,47,-137)
+  (-4,5,-8)#0  cost=161.0  h≈746  onward=145.0  exit=(-57,21,-128)
+  (0,5,-11)#1  cost=161.1  h≈746  onward=145.1  exit=(0,16,-161)
+  (-3,6,-9)#1  cost=161.2  h≈747  onward=149.2  exit=(-46,32,-132)
+  (-1,5,-10)#0  cost=161.5  h≈748  onward=145.1  exit=(-1,16,-160)
+  (-4,6,-8)#0  cost=163.1  h≈756  onward=159.1  exit=(-52,32,-128)
+  (0,7,-7)#1  cost=163.1  h≈756  onward=46.8  exit=(10,54,-112)
+  (-1,5,-11)#1  cost=163.5  h≈758  onward=161.1  exit=(-1,16,-163)
+  (-3,6,-8)#0  cost=165.2  h≈766  onward=161.2  exit=(-46,32,-128)
+  (-3,5,-8)#1  cost=165.7  h≈767  onward=149.2  exit=(-47,27,-128)
+  (1,6,-6)#0  cost=167.6  h≈777  onward=62.7  exit=(23,47,-89)
+  (-3,5,-8)#0  cost=169.4  h≈785  onward=150.1  exit=(-38,16,-128)
+  (0,6,-9)#0  cost=169.6  h≈786  onward=29.4  exit=(7,47,-137)
+  (1,6,-12)#0  cost=172.5  h≈799  onward=67.6  exit=(23,47,-185)
+  (-2,5,-8)#0  cost=180.9  h≈838  onward=169.4  exit=(-32,16,-119)
+  (-3,5,-7)#0  cost=186.6  h≈865  onward=169.4  exit=(-35,16,-112)
+  (-2,5,-7)#0  cost=188.7  h≈874  onward=180.9  exit=(-30,16,-112)
+  (-1,6,-12)#0  cost=188.8  h≈875  onward=68.4  exit=(-9,47,-185)
+  (1,6,-7)#2  cost=189.0  h≈876  onward=167.6  exit=(29,36,-97)
+  (0,6,-8)#0  cost=190.1  h≈881  onward=169.6  exit=(2,32,-128)
+  (-1,6,-8)#0  cost=190.6  h≈883  onward=39.0  exit=(-9,47,-121)
+  (0,6,-6)#0  cost=193.9  h≈899  onward=55.9  exit=(7,47,-89)
+  (0,6,-4)#0  cost=194.3  h≈900  onward=80.5  exit=(7,47,-57)
+  (0,5,-8)#0  cost=194.5  h≈901  onward=190.1  exit=(3,31,-125)
+  (0,5,-9)#1  cost=199.7  h≈925  onward=194.5  exit=(0,30,-129)
+  (-1,5,-8)#0  cost=201.9  h≈935  onward=194.5  exit=(-1,27,-124)
+  (-1,5,-8)#1  cost=201.9  h≈935  onward=194.5  exit=(-1,29,-128)
+  (-2,6,-12)#0  cost=203.8  h≈944  onward=188.8  exit=(-17,34,-192)
+  (-1,5,-12)#2  cost=204.8  h≈949  onward=188.8  exit=(-11,31,-191)
+  (-2,5,-6)#0  cost=205.5  h≈952  onward=188.7  exit=(-28,16,-96)
+  (-1,7,-4)#3  cost=212.0  h≈982  onward=78.7  exit=(-8,56,-56)
+  (-1,7,-4)#4  cost=212.0  h≈982  onward=78.7  exit=(-8,56,-56)
+  (-1,6,-11)#0  cost=214.2  h≈992  onward=57.5  exit=(-9,47,-169)
+  (-2,7,-7)#0  cost=218.6  h≈1013  onward=35.6  exit=(-25,63,-105)
+  (-1,6,-5)#0  cost=219.4  h≈1017  onward=71.0  exit=(-9,47,-73)
+  (-1,7,-4)#5  cost=226.0  h≈1047  onward=92.8  exit=(-13,50,-49)
+  (-4,7,-8)#0  cost=235.1  h≈1089  onward=52.2  exit=(-49,48,-121)
+  (-3,7,-4)#0  cost=267.4  h≈1239  onward=84.5  exit=(-33,48,-57)
+  (-1,6,-7)#0  cost=273.3  h≈1266  onward=88.6  exit=(-9,47,-105)
+  (-1,6,-9)#0  cost=276.5  h≈1281  onward=28.3  exit=(-9,47,-137)
+  (-2,6,-9)#0  cost=303.8  h≈1407  onward=38.2  exit=(-25,47,-137)
+  (-1,6,-10)#0  cost=316.3  h≈1466  onward=45.3  exit=(-9,47,-153)
+  (-4,7,-4)#0  cost=364.5  h≈1689  onward=98.1  exit=(-57,63,-57)
+  (1,5,-8)#0  cost=370.9  h≈1718  onward=79.6  exit=(31,22,-114)
+  (2,5,-8)#0  cost=371.9  h≈1723  onward=370.9  exit=(32,22,-114)
+  (1,5,-7)#1  cost=377.3  h≈1748  onward=370.9  exit=(26,22,-112)
+  (2,5,-7)#0  cost=380.3  h≈1762  onward=371.9  exit=(39,20,-112)
+  (0,5,-7)#1  cost=390.3  h≈1808  onward=377.3  exit=(15,23,-107)
+  (-2,6,-5)#0  cost=392.0  h≈1816  onward=77.5  exit=(-25,47,-73)
+  (-2,6,-6)#0  cost=400.4  h≈1855  onward=392.0  exit=(-24,44,-81)
+  (-1,6,-8)#3  cost=425.1  h≈1970  onward=138.9  exit=(-1,42,-121)
+  (0,6,-8)#2  cost=426.1  h≈1974  onward=425.1  exit=(0,42,-121)
+  (0,5,-6)#1  cost=478.6  h≈2217  onward=193.9  exit=(3,31,-92)
+  (0,6,-6)#1  cost=480.0  h≈2224  onward=478.6  exit=(2,32,-91)
+  (1,6,-8)#1  cost=513.6  h≈2379  onward=52.4  exit=(24,40,-120)
+  (2,6,-8)#3  cost=627.2  h≈2906  onward=62.7  exit=(40,40,-120)
+  (2,5,-8)#1  cost=644.1  h≈2984  onward=79.6  exit=(38,30,-113)
+  (2,5,-7)#1  cost=645.5  h≈2991  onward=644.1  exit=(39,30,-112)
+  (2,5,-12)#0  cost=654.4  h≈3032  onward=89.9  exit=(39,31,-185)
+  (2,6,-12)#1  cost=654.4  h≈3032  onward=89.9  exit=(40,40,-184)
+  (2,5,-6)#0  cost=664.0  h≈3076  onward=645.5  exit=(45,23,-96)
+  (2,5,-11)#0  cost=665.9  h≈3085  onward=654.4  exit=(45,22,-176)
+  (2,6,-5)#2  cost=694.7  h≈3219  onward=93.4  exit=(40,40,-72)
+  (-1,5,-12)#0  cost=701.7  h≈3251  onward=204.8  exit=(-7,20,-192)
+  (0,5,-10)#1  cost=780.2  h≈3615  onward=145.1  exit=(4,19,-154)
+  (-1,5,-10)#1  cost=788.9  h≈3655  onward=780.2  exit=(-1,17,-148)
+  (0,5,-11)#2  cost=789.7  h≈3659  onward=780.2  exit=(8,20,-161)
+  (0,5,-12)#1  cost=807.0  h≈3739  onward=789.7  exit=(11,23,-177)
+  (0,5,-12)#2  cost=807.3  h≈3740  onward=789.7  exit=(12,22,-177)
+  (0,5,-11)#3  cost=808.9  h≈3748  onward=807.0  exit=(13,23,-176)
+  (-1,5,-12)#1  cost=819.1  h≈3795  onward=807.0  exit=(-1,22,-185)
+  (-3,5,-12)#0  cost=873.1  h≈4045  onward=90.9  exit=(-41,31,-185)
+  (-4,5,-12)#0  cost=889.1  h≈4119  onward=873.1  exit=(-49,16,-184)
+  (2,5,-11)#2  cost=898.5  h≈4163  onward=83.5  exit=(40,24,-168)
+  (-1,6,-6)#0  cost=899.6  h≈4168  onward=193.9  exit=(-1,32,-89)
+  (-1,5,-12)#3  cost=911.4  h≈4223  onward=204.8  exit=(-8,24,-184)
+  (-2,6,-12)#1  cost=913.4  h≈4232  onward=203.8  exit=(-24,42,-192)
+  (1,5,-4)#0  cost=921.1  h≈4268  onward=105.1  exit=(23,31,-57)
+  (-2,5,-9)#0  cost=926.3  h≈4292  onward=150.1  exit=(-32,16,-137)
+  (0,5,-4)#0  cost=930.0  h≈4308  onward=921.1  exit=(15,25,-55)
+  (2,5,-4)#1  cost=935.1  h≈4332  onward=921.1  exit=(32,18,-49)
+  (-1,5,-11)#0  cost=939.8  h≈4354  onward=163.5  exit=(-1,16,-173)
+  (0,5,-11)#0  cost=940.8  h≈4359  onward=939.8  exit=(0,16,-173)
+  (-1,5,-4)#0  cost=946.8  h≈4386  onward=930.0  exit=(-1,26,-57)
+  (0,5,-7)#0  cost=956.9  h≈4433  onward=390.3  exit=(15,19,-101)
+  (1,5,-7)#0  cost=958.3  h≈4440  onward=956.9  exit=(16,18,-100)
+  (1,5,-6)#0  cost=965.9  h≈4475  onward=958.3  exit=(22,16,-96)
+  (0,6,-8)#1  cost=970.7  h≈4497  onward=48.3  exit=(15,35,-125)
+  (1,6,-8)#2  cost=971.8  h≈4502  onward=970.7  exit=(16,35,-126)
+  (-3,5,-6)#0  cost=981.8  h≈4549  onward=205.5  exit=(-33,16,-89)
+  (-4,5,-6)#0  cost=999.0  h≈4628  onward=981.8  exit=(-49,16,-88)
+  (2,5,-5)#1  cost=1002.2  h≈4643  onward=118.7  exit=(32,22,-70)
+  (1,5,-5)#0  cost=1003.2  h≈4648  onward=1002.2  exit=(31,21,-70)
+  (0,5,-6)#0  cost=1008.4  h≈4672  onward=478.6  exit=(6,30,-96)
+  (0,5,-7)#2  cost=1009.4  h≈4676  onward=1008.4  exit=(6,30,-97)
+  (1,5,-4)#1  cost=1011.3  h≈4685  onward=1003.2  exit=(28,24,-64)
+  (2,6,-8)#2  cost=1017.8  h≈4716  onward=62.7  exit=(47,36,-121)
+  (-1,6,-8)#2  cost=1041.4  h≈4825  onward=190.6  exit=(-8,40,-120)
+  (-2,6,-12)#2  cost=1077.5  h≈4992  onward=88.6  exit=(-26,45,-192)
+  (-2,5,-4)#0  cost=1089.9  h≈5050  onward=96.0  exit=(-25,31,-57)
+  (1,5,-10)#0  cost=1093.1  h≈5064  onward=64.4  exit=(23,31,-153)
+  (-2,6,-7)#0  cost=1114.1  h≈5161  onward=188.7  exit=(-25,32,-105)
+  (-2,5,-12)#0  cost=1155.1  h≈5351  onward=88.6  exit=(-25,31,-185)
+  (-2,5,-5)#0  cost=1203.6  h≈5576  onward=102.4  exit=(-25,31,-73)
+  (-2,6,-8)#0  cost=1212.6  h≈5618  onward=83.5  exit=(-25,47,-121)
+  (-2,6,-10)#0  cost=1224.5  h≈5673  onward=95.4  exit=(-25,47,-153)
+  (-1,6,-8)#1  cost=1231.3  h≈5705  onward=1212.6  exit=(-16,39,-119)
+  (-3,5,-11)#0  cost=1237.4  h≈5733  onward=103.4  exit=(-41,31,-169)
+  (-2,6,-11)#0  cost=1240.5  h≈5747  onward=111.4  exit=(-25,47,-169)
+  (-4,6,-7)#0  cost=1251.8  h≈5799  onward=122.7  exit=(-57,47,-105)
+  (-3,6,-5)#0  cost=1264.1  h≈5856  onward=135.0  exit=(-41,47,-73)
+  (-4,6,-6)#0  cost=1265.2  h≈5862  onward=136.2  exit=(-57,47,-89)
+  (-3,6,-7)#0  cost=1267.1  h≈5870  onward=138.0  exit=(-41,47,-105)
+  (1,5,-9)#0  cost=1268.4  h≈5876  onward=139.3  exit=(23,31,-137)
+  (-3,6,-6)#0  cost=1279.4  h≈5927  onward=150.3  exit=(-41,47,-89)
+  (0,5,-12)#0  cost=1279.5  h≈5928  onward=150.4  exit=(7,31,-185)
+  (-4,6,-5)#0  cost=1283.7  h≈5948  onward=154.7  exit=(-57,47,-73)
+  (2,5,-9)#1  cost=1284.5  h≈5951  onward=1268.4  exit=(32,16,-131)
+  (2,5,-10)#0  cost=1286.3  h≈5959  onward=157.2  exit=(39,31,-153)
+  (2,5,-9)#0  cost=1286.8  h≈5962  onward=1268.4  exit=(32,16,-134)
+  (0,5,-9)#0  cost=1298.7  h≈6017  onward=169.6  exit=(7,31,-137)
+  (1,5,-12)#0  cost=1301.6  h≈6030  onward=172.5  exit=(23,31,-185)
+  (2,5,-11)#1  cost=1304.7  h≈6044  onward=1286.3  exit=(43,16,-161)
+  (-1,5,-9)#0  cost=1328.8  h≈6156  onward=199.7  exit=(-1,16,-137)
+  (-1,5,-5)#0  cost=1348.5  h≈6247  onward=219.4  exit=(-9,31,-73)
+  (-3,6,-4)#0  cost=1396.5  h≈6470  onward=267.4  exit=(-41,47,-57)
+  (-4,5,-7)#0  cost=1435.2  h≈6649  onward=161.0  exit=(-57,16,-112)
+  (-1,5,-6)#0  cost=1475.7  h≈6837  onward=205.5  exit=(-16,16,-89)
+
+legend: 'E <seq> <x> <y> <z> g=<g> f=<f> via=<move|start>' = one expansion (pop), in order;  '  C <move> <x> <y> <z> cost=<c> <OK|worse|corridor>' = a candidate it emitted (OK=relaxed onto the open set, worse=not an improvement).
+
+E 0 -13 67 -107 g=0.0 f=247.00241 via=start
+  C Traverse -12 67 -107 cost=4.63 OK
+  C Traverse -14 67 -107 cost=4.63 OK
+  C Traverse -13 67 -106 cost=4.63 OK
+  C Traverse -13 67 -108 cost=4.63 OK
+  C Diagonal -12 67 -106 cost=6.55 OK
+  C Diagonal -12 67 -108 cost=6.55 OK
+  C Diagonal -14 67 -106 cost=6.55 OK
+  C Diagonal -14 67 -108 cost=6.55 OK
+  C Ascend -12 68 -107 cost=210.63 OK
+  C Ascend -14 68 -107 cost=210.63 OK
+  C Ascend -13 68 -106 cost=210.63 OK
+  C Ascend -13 68 -108 cost=210.63 OK
+  C Descend -12 66 -107 cost=22.63 OK
+  C Descend -14 66 -107 cost=22.63 OK
+  C Descend -13 66 -106 cost=22.63 OK
+  C Descend -13 66 -108 cost=22.63 OK
+  C Pillar -13 68 -107 cost=210.63 OK
+  C MineDown -13 66 -107 cost=22.63 OK
+E 1 -12 67 -108 g=6.552051 f=240.45119 via=Diagonal
+  C Traverse -11 67 -108 cost=4.63 OK
+  C Traverse -13 67 -108 cost=4.63 worse
+  C Traverse -12 67 -107 cost=4.63 worse
+  C Traverse -12 67 -109 cost=4.63 OK
+  C Diagonal -11 67 -107 cost=6.55 OK
+  C Diagonal -11 67 -109 cost=6.55 OK
+  C Diagonal -13 67 -107 cost=6.55 worse
+  C Diagonal -13 67 -109 cost=6.55 OK
+  C Ascend -11 68 -108 cost=210.63 OK
+  C Ascend -13 68 -108 cost=210.63 worse
+  C Ascend -12 68 -107 cost=210.63 worse
+  C Ascend -12 68 -109 cost=210.63 OK
+  C Descend -11 66 -108 cost=22.63 OK
+  C Descend -13 66 -108 cost=22.63 worse
+  C Descend -12 66 -107 cost=22.63 worse
+  C Descend -12 66 -109 cost=22.63 OK
+  C Pillar -12 68 -108 cost=210.63 OK
+  C MineDown -12 66 -108 cost=22.63 OK
+E 2 -11 67 -109 g=13.104102 f=233.89992 via=Diagonal
+  C Traverse -10 67 -109 cost=4.63 OK
+  C Traverse -12 67 -109 cost=4.63 worse
+  C Traverse -11 67 -108 cost=4.63 worse
+  C Traverse -11 67 -110 cost=4.63 OK
+  C Diagonal -10 67 -108 cost=6.55 OK
+  C Diagonal -10 67 -110 cost=6.55 OK
+  C Diagonal -12 67 -108 cost=6.55 worse
+  C Diagonal -12 67 -110 cost=6.55 OK
+  C Ascend -10 68 -109 cost=210.63 OK
+  C Ascend -12 68 -109 cost=210.63 worse
+  C Ascend -11 68 -108 cost=210.63 worse
+  C Ascend -11 68 -110 cost=210.63 OK
+  C Descend -10 66 -109 cost=22.63 OK
+  C Descend -12 66 -109 cost=22.63 worse
+  C Descend -11 66 -108 cost=22.63 worse
+  C Descend -11 66 -110 cost=22.63 OK
+  C Pillar -11 68 -109 cost=210.63 OK
+  C MineDown -11 66 -109 cost=22.63 OK
+E 3 -10 67 -110 g=19.656153 f=227.34871 via=Diagonal
+  C Traverse -9 67 -110 cost=4.63 OK
+  C Traverse -11 67 -110 cost=4.63 worse
+  C Traverse -10 67 -109 cost=4.63 worse
+  C Traverse -10 67 -111 cost=4.63 OK
+  C Diagonal -9 67 -109 cost=6.55 OK
+  C Diagonal -9 67 -111 cost=6.55 OK
+  C Diagonal -11 67 -109 cost=6.55 worse
+  C Diagonal -11 67 -111 cost=6.55 OK
+  C Ascend -9 68 -110 cost=210.63 OK
+  C Ascend -11 68 -110 cost=210.63 worse
+  C Ascend -10 68 -109 cost=210.63 worse
+  C Ascend -10 68 -111 cost=210.63 OK
+  C Descend -9 66 -110 cost=22.63 OK
+  C Descend -11 66 -110 cost=22.63 worse
+  C Descend -10 66 -109 cost=22.63 worse
+  C Descend -10 66 -111 cost=22.63 OK
+  C Pillar -10 68 -110 cost=210.63 OK
+  C MineDown -10 66 -110 cost=22.63 OK
+E 4 -9 67 -111 g=26.208204 f=220.79749 via=Diagonal
+  C Traverse -8 67 -111 cost=4.63 OK
+  C Traverse -10 67 -111 cost=4.63 worse
+  C Traverse -9 67 -110 cost=4.63 worse
+  C Traverse -9 67 -112 cost=4.63 OK
+  C Diagonal -8 67 -110 cost=6.55 OK
+  C Diagonal -8 67 -112 cost=6.55 OK
+  C Diagonal -10 67 -110 cost=6.55 worse
+  C Diagonal -10 67 -112 cost=6.55 OK
+  C Ascend -8 68 -111 cost=210.63 OK
+  C Ascend -10 68 -111 cost=210.63 worse
+  C Ascend -9 68 -110 cost=210.63 worse
+  C Ascend -9 68 -112 cost=210.63 OK
+  C Descend -8 66 -111 cost=22.63 OK
+  C Descend -10 66 -111 cost=22.63 worse
+  C Descend -9 66 -110 cost=22.63 worse
+  C Pillar -9 68 -111 cost=210.63 OK
+  C MineDown -9 66 -111 cost=22.63 OK
+E 5 -9 67 -112 g=30.841204 f=216.16432 via=Traverse
+  C Traverse -8 67 -112 cost=4.63 worse
+  C Traverse -10 67 -112 cost=4.63 worse
+  C Traverse -9 67 -111 cost=4.63 worse
+  C Traverse -9 67 -113 cost=210.63 OK
+  C Diagonal -8 67 -111 cost=6.55 worse
+  C Diagonal -8 67 -113 cost=6.55 OK
+  C Diagonal -10 67 -111 cost=6.55 worse
+  C Ascend -8 68 -112 cost=210.63 OK
+  C Ascend -10 68 -112 cost=210.63 OK
+  C Ascend -9 68 -111 cost=210.63 worse
+  C Ascend -9 68 -113 cost=416.63 OK
+  C Descend -8 66 -112 cost=22.63 OK
+  C Descend -10 66 -112 cost=22.63 OK
+  C Descend -9 66 -111 cost=22.63 worse
+  C Descend -9 66 -113 cost=4.63 OK
+  C Pillar -9 68 -112 cost=210.63 worse
+  C Parkour -9 67 -114 cost=15.63 OK
+  C DiagonalParkour -11 67 -114 cost=20.05 OK
+  C DiagonalDescend -10 66 -113 cost=6.55 OK
+E 6 -10 67 -112 g=32.760254 f=221.92053 via=Diagonal
+  C Traverse -9 67 -112 cost=4.63 worse
+  C Traverse -11 67 -112 cost=4.63 OK
+  C Traverse -10 67 -111 cost=4.63 worse
+  C Traverse -10 67 -113 cost=210.63 OK
+  C Diagonal -9 67 -111 cost=6.55 worse
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Ascend -9 68 -112 cost=210.63 worse
+  C Ascend -11 68 -112 cost=210.63 OK
+  C Ascend -10 68 -111 cost=210.63 worse
+  C Ascend -10 68 -113 cost=416.63 OK
+  C Descend -11 66 -112 cost=22.63 OK
+  C Descend -10 66 -111 cost=22.63 worse
+  C Descend -10 66 -113 cost=4.63 worse
+  C Pillar -10 68 -112 cost=210.63 worse
+  C MineDown -10 66 -112 cost=22.63 worse
+  C Parkour -10 67 -114 cost=15.63 OK
+  C DiagonalParkour -8 67 -114 cost=20.05 OK
+  C DiagonalParkour -13 67 -115 cost=24.05 OK
+  C DiagonalDescend -9 66 -113 cost=6.55 worse
+  C DiagonalDescend -11 66 -113 cost=6.55 OK
+E 7 -8 67 -112 g=32.760254 f=221.92245 via=Diagonal
+  C Traverse -7 67 -112 cost=4.63 OK
+  C Traverse -9 67 -112 cost=4.63 worse
+  C Traverse -8 67 -111 cost=4.63 worse
+  C Traverse -8 67 -113 cost=4.63 worse
+  C Diagonal -7 67 -111 cost=6.55 OK
+  C Diagonal -7 67 -113 cost=6.55 OK
+  C Diagonal -9 67 -111 cost=6.55 worse
+  C Ascend -7 68 -112 cost=210.63 OK
+  C Ascend -9 68 -112 cost=210.63 worse
+  C Ascend -8 68 -111 cost=210.63 worse
+  C Ascend -8 68 -113 cost=210.63 OK
+  C Descend -7 66 -112 cost=22.63 OK
+  C Descend -8 66 -111 cost=22.63 worse
+  C Descend -8 66 -113 cost=22.63 OK
+  C Pillar -8 68 -112 cost=210.63 worse
+  C MineDown -8 66 -112 cost=22.63 worse
+  C DiagonalParkour -10 67 -114 cost=20.05 worse
+  C DiagonalDescend -9 66 -113 cost=6.55 worse
+E 8 -10 67 -111 g=24.289152 f=222.71556 via=Traverse
+  C Traverse -9 67 -111 cost=4.63 worse
+  C Traverse -11 67 -111 cost=4.63 worse
+  C Traverse -10 67 -110 cost=4.63 worse
+  C Traverse -10 67 -112 cost=4.63 OK
+  C Diagonal -9 67 -110 cost=6.55 worse
+  C Diagonal -9 67 -112 cost=6.55 worse
+  C Diagonal -11 67 -110 cost=6.55 worse
+  C Diagonal -11 67 -112 cost=6.55 OK
+  C Ascend -9 68 -111 cost=210.63 OK
+  C Ascend -11 68 -111 cost=210.63 OK
+  C Ascend -10 68 -110 cost=210.63 worse
+  C Ascend -10 68 -112 cost=210.63 OK
+  C Descend -9 66 -111 cost=22.63 OK
+  C Descend -11 66 -111 cost=22.63 OK
+  C Descend -10 66 -110 cost=22.63 worse
+  C Descend -10 66 -112 cost=22.63 OK
+  C Pillar -10 68 -111 cost=210.63 worse
+  C MineDown -10 66 -111 cost=22.63 worse
+E 9 -10 67 -112 g=28.922152 f=218.08243 via=Traverse
+  C Traverse -9 67 -112 cost=4.63 worse
+  C Traverse -11 67 -112 cost=4.63 worse
+  C Traverse -10 67 -111 cost=4.63 worse
+  C Traverse -10 67 -113 cost=210.63 OK
+  C Diagonal -9 67 -111 cost=6.55 worse
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Ascend -9 68 -112 cost=210.63 worse
+  C Ascend -11 68 -112 cost=210.63 OK
+  C Ascend -10 68 -111 cost=210.63 worse
+  C Ascend -10 68 -113 cost=416.63 OK
+  C Descend -11 66 -112 cost=22.63 OK
+  C Descend -10 66 -111 cost=22.63 worse
+  C Descend -10 66 -113 cost=4.63 OK
+  C Pillar -10 68 -112 cost=210.63 worse
+  C MineDown -10 66 -112 cost=22.63 worse
+  C Parkour -10 67 -114 cost=15.63 OK
+  C DiagonalParkour -8 67 -114 cost=20.05 OK
+  C DiagonalParkour -13 67 -115 cost=24.05 OK
+  C DiagonalDescend -9 66 -113 cost=6.55 OK
+  C DiagonalDescend -11 66 -113 cost=6.55 OK
+E 10 -11 67 -112 g=30.841204 f=223.83868 via=Diagonal
+  C Traverse -10 67 -112 cost=4.63 worse
+  C Traverse -12 67 -112 cost=4.63 OK
+  C Traverse -11 67 -111 cost=4.63 worse
+  C Traverse -11 67 -113 cost=210.63 OK
+  C Diagonal -10 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -111 cost=6.55 OK
+  C Diagonal -12 67 -113 cost=6.55 OK
+  C Ascend -10 68 -112 cost=210.63 worse
+  C Ascend -12 68 -112 cost=210.63 OK
+  C Ascend -11 68 -111 cost=210.63 worse
+  C Ascend -11 68 -113 cost=416.63 OK
+  C Descend -10 66 -112 cost=22.63 worse
+  C Descend -12 66 -112 cost=22.63 OK
+  C Descend -11 66 -111 cost=22.63 worse
+  C Descend -11 66 -113 cost=4.63 worse
+  C Pillar -11 68 -112 cost=210.63 worse
+  C MineDown -11 66 -112 cost=22.63 worse
+  C Parkour -11 67 -114 cost=15.63 OK
+  C DiagonalParkour -9 67 -114 cost=20.05 worse
+  C DiagonalDescend -10 66 -113 cost=6.55 worse
+E 11 -10 66 -112 g=46.92215 f=226.81631 via=Descend
+  C Traverse -11 66 -112 cost=22.63 worse
+  C Traverse -10 66 -111 cost=22.63 worse
+  C Traverse -10 66 -113 cost=4.63 worse
+  C Ascend -9 67 -112 cost=4.63 worse
+  C Ascend -11 67 -112 cost=4.63 worse
+  C Ascend -10 67 -111 cost=4.63 worse
+  C Ascend -10 67 -113 cost=210.63 worse
+  C Descend -10 65 -113 cost=22.63 OK
+  C Pillar -10 67 -112 cost=210.63 worse
+E 12 -9 67 -110 g=24.289152 f=228.14458 via=Traverse
+  C Traverse -8 67 -110 cost=4.63 OK
+  C Traverse -10 67 -110 cost=4.63 worse
+  C Traverse -9 67 -109 cost=4.63 worse
+  C Traverse -9 67 -111 cost=4.63 worse
+  C Diagonal -8 67 -109 cost=6.55 OK
+  C Diagonal -8 67 -111 cost=6.55 worse
+  C Diagonal -10 67 -109 cost=6.55 worse
+  C Diagonal -10 67 -111 cost=6.55 worse
+  C Ascend -8 68 -110 cost=210.63 OK
+  C Ascend -10 68 -110 cost=210.63 worse
+  C Ascend -9 68 -109 cost=210.63 OK
+  C Ascend -9 68 -111 cost=210.63 worse
+  C Descend -8 66 -110 cost=22.63 OK
+  C Descend -10 66 -110 cost=22.63 worse
+  C Descend -9 66 -109 cost=22.63 OK
+  C Descend -9 66 -111 cost=22.63 worse
+  C Pillar -9 68 -110 cost=210.63 worse
+  C MineDown -9 66 -110 cost=22.63 worse
+E 13 -11 67 -111 g=26.208204 f=228.47177 via=Diagonal
+  C Traverse -10 67 -111 cost=4.63 worse
+  C Traverse -12 67 -111 cost=4.63 OK
+  C Traverse -11 67 -110 cost=4.63 worse
+  C Traverse -11 67 -112 cost=4.63 worse
+  C Diagonal -10 67 -110 cost=6.55 worse
+  C Diagonal -10 67 -112 cost=6.55 worse
+  C Diagonal -12 67 -110 cost=6.55 worse
+  C Diagonal -12 67 -112 cost=6.55 OK
+  C Ascend -10 68 -111 cost=210.63 worse
+  C Ascend -12 68 -111 cost=210.63 OK
+  C Ascend -11 68 -110 cost=210.63 worse
+  C Ascend -11 68 -112 cost=210.63 OK
+  C Descend -10 66 -111 cost=22.63 worse
+  C Descend -12 66 -111 cost=22.63 OK
+  C Descend -11 66 -110 cost=22.63 worse
+  C Descend -11 66 -112 cost=22.63 OK
+  C Pillar -11 68 -111 cost=210.63 worse
+  C MineDown -11 66 -111 cost=22.63 worse
+E 14 -11 67 -110 g=17.737103 f=229.2668 via=Traverse
+  C Traverse -10 67 -110 cost=4.63 worse
+  C Traverse -12 67 -110 cost=4.63 worse
+  C Traverse -11 67 -109 cost=4.63 worse
+  C Traverse -11 67 -111 cost=4.63 OK
+  C Diagonal -10 67 -109 cost=6.55 worse
+  C Diagonal -10 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -109 cost=6.55 worse
+  C Diagonal -12 67 -111 cost=6.55 OK
+  C Ascend -10 68 -110 cost=210.63 OK
+  C Ascend -12 68 -110 cost=210.63 OK
+  C Ascend -11 68 -109 cost=210.63 worse
+  C Ascend -11 68 -111 cost=210.63 OK
+  C Descend -10 66 -110 cost=22.63 OK
+  C Descend -12 66 -110 cost=22.63 OK
+  C Descend -11 66 -109 cost=22.63 worse
+  C Descend -11 66 -111 cost=22.63 OK
+  C Pillar -11 68 -110 cost=210.63 worse
+  C MineDown -11 66 -110 cost=22.63 worse
+E 15 -11 67 -111 g=22.370102 f=224.63367 via=Traverse
+  C Traverse -10 67 -111 cost=4.63 worse
+  C Traverse -12 67 -111 cost=4.63 worse
+  C Traverse -11 67 -110 cost=4.63 worse
+  C Traverse -11 67 -112 cost=4.63 OK
+  C Diagonal -10 67 -110 cost=6.55 worse
+  C Diagonal -10 67 -112 cost=6.55 worse
+  C Diagonal -12 67 -110 cost=6.55 worse
+  C Diagonal -12 67 -112 cost=6.55 OK
+  C Ascend -10 68 -111 cost=210.63 worse
+  C Ascend -12 68 -111 cost=210.63 OK
+  C Ascend -11 68 -110 cost=210.63 worse
+  C Ascend -11 68 -112 cost=210.63 OK
+  C Descend -10 66 -111 cost=22.63 worse
+  C Descend -12 66 -111 cost=22.63 OK
+  C Descend -11 66 -110 cost=22.63 worse
+  C Descend -11 66 -112 cost=22.63 OK
+  C Pillar -11 68 -111 cost=210.63 worse
+  C MineDown -11 66 -111 cost=22.63 worse
+E 16 -11 67 -112 g=27.003101 f=220.00058 via=Traverse
+  C Traverse -10 67 -112 cost=4.63 worse
+  C Traverse -12 67 -112 cost=4.63 worse
+  C Traverse -11 67 -111 cost=4.63 worse
+  C Traverse -11 67 -113 cost=210.63 OK
+  C Diagonal -10 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -113 cost=6.55 OK
+  C Ascend -10 68 -112 cost=210.63 worse
+  C Ascend -12 68 -112 cost=210.63 OK
+  C Ascend -11 68 -111 cost=210.63 worse
+  C Ascend -11 68 -113 cost=416.63 OK
+  C Descend -10 66 -112 cost=22.63 worse
+  C Descend -12 66 -112 cost=22.63 OK
+  C Descend -11 66 -111 cost=22.63 worse
+  C Descend -11 66 -113 cost=4.63 OK
+  C Pillar -11 68 -112 cost=210.63 worse
+  C MineDown -11 66 -112 cost=22.63 worse
+  C Parkour -11 67 -114 cost=15.63 OK
+  C DiagonalParkour -9 67 -114 cost=20.05 worse
+  C DiagonalDescend -10 66 -113 cost=6.55 worse
+E 17 -12 67 -112 g=28.922153 f=225.75714 via=Diagonal
+  C Traverse -11 67 -112 cost=4.63 worse
+  C Traverse -13 67 -112 cost=4.63 OK
+  C Traverse -12 67 -111 cost=4.63 worse
+  C Traverse -12 67 -113 cost=4.63 worse
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -111 cost=6.55 OK
+  C Diagonal -13 67 -113 cost=6.55 OK
+  C Ascend -11 68 -112 cost=210.63 worse
+  C Ascend -13 68 -112 cost=210.63 OK
+  C Ascend -12 68 -111 cost=210.63 worse
+  C Ascend -12 68 -113 cost=210.63 OK
+  C Descend -11 66 -112 cost=22.63 worse
+  C Descend -13 66 -112 cost=22.63 OK
+  C Descend -12 66 -111 cost=22.63 worse
+  C Descend -12 66 -113 cost=22.63 OK
+  C Pillar -12 68 -112 cost=210.63 worse
+  C MineDown -12 66 -112 cost=22.63 worse
+  C DiagonalParkour -10 67 -114 cost=20.05 worse
+  C DiagonalDescend -11 66 -113 cost=6.55 worse
+E 18 -11 66 -112 g=45.0031 f=228.7344 via=Descend
+  C Traverse -10 66 -112 cost=22.63 worse
+  C Traverse -12 66 -112 cost=22.63 worse
+  C Traverse -11 66 -111 cost=22.63 worse
+  C Traverse -11 66 -113 cost=4.63 worse
+  C Ascend -10 67 -112 cost=4.63 worse
+  C Ascend -12 67 -112 cost=4.63 worse
+  C Ascend -11 67 -111 cost=4.63 worse
+  C Ascend -11 67 -113 cost=210.63 worse
+  C Descend -11 65 -113 cost=22.63 OK
+  C Pillar -11 67 -112 cost=210.63 worse
+E 19 -8 67 -111 g=30.841204 f=229.26955 via=Traverse
+  C Traverse -7 67 -111 cost=4.63 OK
+  C Traverse -9 67 -111 cost=4.63 worse
+  C Traverse -8 67 -110 cost=4.63 worse
+  C Traverse -8 67 -112 cost=4.63 worse
+  C Diagonal -7 67 -110 cost=6.55 OK
+  C Diagonal -7 67 -112 cost=6.55 worse
+  C Diagonal -9 67 -110 cost=6.55 worse
+  C Diagonal -9 67 -112 cost=6.55 worse
+  C Ascend -7 68 -111 cost=210.63 OK
+  C Ascend -9 68 -111 cost=210.63 worse
+  C Ascend -8 68 -110 cost=210.63 worse
+  C Ascend -8 68 -112 cost=210.63 worse
+  C Descend -7 66 -111 cost=22.63 OK
+  C Descend -9 66 -111 cost=22.63 worse
+  C Descend -8 66 -110 cost=22.63 worse
+  C Descend -8 66 -112 cost=22.63 worse
+  C Pillar -8 68 -111 cost=210.63 worse
+  C MineDown -8 66 -111 cost=22.63 worse
+E 20 -12 67 -111 g=24.289154 f=230.39008 via=Diagonal
+  C Traverse -11 67 -111 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 OK
+  C Traverse -12 67 -110 cost=4.63 worse
+  C Traverse -12 67 -112 cost=4.63 worse
+  C Diagonal -11 67 -110 cost=6.55 worse
+  C Diagonal -11 67 -112 cost=6.55 worse
+  C Diagonal -13 67 -110 cost=6.55 OK
+  C Diagonal -13 67 -112 cost=6.55 OK
+  C Ascend -11 68 -111 cost=210.63 worse
+  C Ascend -13 68 -111 cost=210.63 OK
+  C Ascend -12 68 -110 cost=210.63 worse
+  C Ascend -12 68 -112 cost=210.63 OK
+  C Descend -11 66 -111 cost=22.63 worse
+  C Descend -13 66 -111 cost=22.63 OK
+  C Descend -12 66 -110 cost=22.63 worse
+  C Descend -12 66 -112 cost=22.63 OK
+  C Pillar -12 68 -111 cost=210.63 worse
+  C MineDown -12 66 -111 cost=22.63 worse
+E 21 -7 67 -112 g=37.393253 f=230.39452 via=Traverse
+  C Traverse -6 67 -112 cost=4.63 OK
+  C Traverse -8 67 -112 cost=4.63 worse
+  C Traverse -7 67 -111 cost=4.63 worse
+  C Traverse -7 67 -113 cost=4.63 worse
+  C Diagonal -6 67 -111 cost=6.55 OK
+  C Diagonal -6 67 -113 cost=6.55 OK
+  C Diagonal -8 67 -111 cost=6.55 worse
+  C Diagonal -8 67 -113 cost=6.55 worse
+  C Ascend -6 68 -112 cost=210.63 OK
+  C Ascend -8 68 -112 cost=210.63 worse
+  C Ascend -7 68 -111 cost=210.63 worse
+  C Ascend -7 68 -113 cost=210.63 OK
+  C Descend -6 66 -112 cost=22.63 OK
+  C Descend -8 66 -112 cost=22.63 worse
+  C Descend -7 66 -111 cost=22.63 worse
+  C Descend -7 66 -113 cost=22.63 OK
+  C Pillar -7 68 -112 cost=210.63 worse
+  C MineDown -7 66 -112 cost=22.63 worse
+E 22 -10 66 -111 g=42.289154 f=231.44952 via=Descend
+  C Traverse -9 66 -111 cost=22.63 worse
+  C Traverse -11 66 -111 cost=22.63 worse
+  C Traverse -10 66 -110 cost=22.63 worse
+  C Traverse -10 66 -112 cost=22.63 worse
+  C Ascend -9 67 -111 cost=4.63 worse
+  C Ascend -11 67 -111 cost=4.63 worse
+  C Ascend -10 67 -110 cost=4.63 worse
+  C Ascend -10 67 -112 cost=4.63 worse
+  C Pillar -10 67 -111 cost=210.63 worse
+E 23 -13 67 -112 g=30.841206 f=231.51472 via=Diagonal
+  C Traverse -12 67 -112 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 OK
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -13 67 -113 cost=4.63 worse
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -113 cost=6.55 worse
+  C Diagonal -14 67 -111 cost=6.55 OK
+  C Diagonal -14 67 -113 cost=6.55 OK
+  C Ascend -12 68 -112 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 OK
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -13 68 -113 cost=210.63 OK
+  C Descend -12 66 -112 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 OK
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -13 66 -113 cost=22.63 OK
+  C Pillar -13 68 -112 cost=210.63 worse
+  C MineDown -13 66 -112 cost=22.63 worse
+E 24 -9 66 -111 g=46.92215 f=232.24538 via=Descend
+  C Traverse -8 66 -111 cost=22.63 worse
+  C Traverse -10 66 -111 cost=22.63 worse
+  C Traverse -9 66 -110 cost=22.63 worse
+  C Ascend -8 67 -111 cost=4.63 worse
+  C Ascend -10 67 -111 cost=4.63 worse
+  C Ascend -9 67 -110 cost=4.63 worse
+  C Ascend -9 67 -112 cost=4.63 worse
+  C Pillar -9 67 -111 cost=210.63 worse
+E 25 -11 66 -111 g=40.370102 f=233.36763 via=Descend
+  C Traverse -10 66 -111 cost=22.63 worse
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Traverse -11 66 -110 cost=22.63 worse
+  C Traverse -11 66 -112 cost=22.63 worse
+  C Ascend -10 67 -111 cost=4.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Ascend -11 67 -110 cost=4.63 worse
+  C Ascend -11 67 -112 cost=4.63 worse
+  C Pillar -11 67 -111 cost=210.63 worse
+E 26 -8 66 -112 g=53.474205 f=233.37033 via=Descend
+  C Traverse -7 66 -112 cost=22.63 worse
+  C Traverse -8 66 -111 cost=22.63 worse
+  C Traverse -8 66 -113 cost=22.63 worse
+  C Ascend -7 67 -112 cost=4.63 worse
+  C Ascend -9 67 -112 cost=4.63 worse
+  C Ascend -8 67 -111 cost=4.63 worse
+  C Ascend -8 67 -113 cost=4.63 worse
+  C Pillar -8 67 -112 cost=210.63 worse
+E 27 -12 66 -112 g=46.922153 f=234.49078 via=Descend
+  C Traverse -11 66 -112 cost=22.63 worse
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Traverse -12 66 -113 cost=22.63 worse
+  C Ascend -11 67 -112 cost=4.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Ascend -12 67 -113 cost=4.63 worse
+  C Pillar -12 67 -112 cost=210.63 worse
+E 28 -10 67 -109 g=17.737103 f=234.69582 via=Traverse
+  C Traverse -9 67 -109 cost=4.63 OK
+  C Traverse -11 67 -109 cost=4.63 worse
+  C Traverse -10 67 -108 cost=4.63 worse
+  C Traverse -10 67 -110 cost=4.63 worse
+  C Diagonal -9 67 -108 cost=6.55 OK
+  C Diagonal -9 67 -110 cost=6.55 worse
+  C Diagonal -11 67 -108 cost=6.55 worse
+  C Diagonal -11 67 -110 cost=6.55 worse
+  C Ascend -9 68 -109 cost=210.63 OK
+  C Ascend -11 68 -109 cost=210.63 worse
+  C Ascend -10 68 -108 cost=210.63 OK
+  C Ascend -10 68 -110 cost=210.63 worse
+  C Descend -9 66 -109 cost=22.63 OK
+  C Descend -11 66 -109 cost=22.63 worse
+  C Descend -10 66 -108 cost=22.63 OK
+  C Descend -10 66 -110 cost=22.63 worse
+  C Pillar -10 68 -109 cost=210.63 worse
+  C MineDown -10 66 -109 cost=22.63 worse
+E 29 -12 67 -110 g=19.656153 f=235.02309 via=Diagonal
+  C Traverse -11 67 -110 cost=4.63 worse
+  C Traverse -13 67 -110 cost=4.63 OK
+  C Traverse -12 67 -109 cost=4.63 worse
+  C Traverse -12 67 -111 cost=4.63 OK
+  C Diagonal -11 67 -109 cost=6.55 worse
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -109 cost=6.55 worse
+  C Diagonal -13 67 -111 cost=6.55 OK
+  C Ascend -11 68 -110 cost=210.63 worse
+  C Ascend -13 68 -110 cost=210.63 OK
+  C Ascend -12 68 -109 cost=210.63 worse
+  C Ascend -12 68 -111 cost=210.63 OK
+  C Descend -11 66 -110 cost=22.63 worse
+  C Descend -13 66 -110 cost=22.63 OK
+  C Descend -12 66 -109 cost=22.63 worse
+  C Descend -12 66 -111 cost=22.63 OK
+  C Pillar -12 68 -110 cost=210.63 worse
+  C MineDown -12 66 -110 cost=22.63 worse
+E 30 -12 67 -111 g=24.289152 f=230.39008 via=Traverse
+  C Traverse -11 67 -111 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -12 67 -110 cost=4.63 worse
+  C Traverse -12 67 -112 cost=4.63 OK
+  C Diagonal -11 67 -110 cost=6.55 worse
+  C Diagonal -11 67 -112 cost=6.55 worse
+  C Diagonal -13 67 -110 cost=6.55 worse
+  C Diagonal -13 67 -112 cost=6.55 OK
+  C Ascend -11 68 -111 cost=210.63 worse
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -12 68 -110 cost=210.63 worse
+  C Ascend -12 68 -112 cost=210.63 worse
+  C Descend -11 66 -111 cost=22.63 worse
+  C Descend -13 66 -111 cost=22.63 OK
+  C Descend -12 66 -110 cost=22.63 worse
+  C Descend -12 66 -112 cost=22.63 OK
+  C Pillar -12 68 -111 cost=210.63 worse
+  C MineDown -12 66 -111 cost=22.63 worse
+E 31 -12 67 -112 g=28.922152 f=225.75714 via=Traverse
+  C Traverse -11 67 -112 cost=4.63 worse
+  C Traverse -13 67 -112 cost=4.63 worse
+  C Traverse -12 67 -111 cost=4.63 worse
+  C Traverse -12 67 -113 cost=4.63 worse
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -113 cost=6.55 OK
+  C Ascend -11 68 -112 cost=210.63 worse
+  C Ascend -13 68 -112 cost=210.63 worse
+  C Ascend -12 68 -111 cost=210.63 worse
+  C Ascend -12 68 -113 cost=210.63 worse
+  C Descend -11 66 -112 cost=22.63 worse
+  C Descend -13 66 -112 cost=22.63 worse
+  C Descend -12 66 -111 cost=22.63 worse
+  C Descend -12 66 -113 cost=22.63 worse
+  C Pillar -12 68 -112 cost=210.63 worse
+  C MineDown -12 66 -112 cost=22.63 worse
+  C DiagonalParkour -10 67 -114 cost=20.05 worse
+  C DiagonalDescend -11 66 -113 cost=6.55 worse
+E 32 -13 67 -112 g=30.841204 f=231.51472 via=Diagonal
+  C Traverse -12 67 -112 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -13 67 -113 cost=4.63 worse
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -113 cost=6.55 worse
+  C Diagonal -14 67 -111 cost=6.55 OK
+  C Diagonal -14 67 -113 cost=6.55 OK
+  C Ascend -12 68 -112 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 worse
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -13 68 -113 cost=210.63 worse
+  C Descend -12 66 -112 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 worse
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -13 66 -113 cost=22.63 worse
+  C Pillar -13 68 -112 cost=210.63 worse
+  C MineDown -13 66 -112 cost=22.63 worse
+E 33 -12 66 -112 g=46.92215 f=234.49078 via=Descend
+  C Traverse -11 66 -112 cost=22.63 worse
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Traverse -12 66 -113 cost=22.63 worse
+  C Ascend -11 67 -112 cost=4.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Ascend -12 67 -113 cost=4.63 worse
+  C Pillar -12 67 -112 cost=210.63 worse
+E 34 -9 67 -109 g=22.370102 f=235.4917 via=Traverse
+  C Traverse -8 67 -109 cost=4.63 OK
+  C Traverse -10 67 -109 cost=4.63 worse
+  C Traverse -9 67 -108 cost=4.63 worse
+  C Traverse -9 67 -110 cost=4.63 worse
+  C Diagonal -8 67 -108 cost=6.55 OK
+  C Diagonal -8 67 -110 cost=6.55 worse
+  C Diagonal -10 67 -108 cost=6.55 worse
+  C Diagonal -10 67 -110 cost=6.55 worse
+  C Ascend -8 68 -109 cost=210.63 OK
+  C Ascend -10 68 -109 cost=210.63 worse
+  C Ascend -9 68 -108 cost=210.63 OK
+  C Ascend -9 68 -110 cost=210.63 worse
+  C Descend -8 66 -109 cost=22.63 OK
+  C Descend -10 66 -109 cost=22.63 worse
+  C Descend -9 66 -108 cost=22.63 OK
+  C Descend -9 66 -110 cost=22.63 worse
+  C Pillar -9 68 -109 cost=210.63 worse
+  C MineDown -9 66 -109 cost=22.63 worse
+E 35 -12 67 -109 g=11.185051 f=235.81805 via=Traverse
+  C Traverse -11 67 -109 cost=4.63 worse
+  C Traverse -13 67 -109 cost=4.63 worse
+  C Traverse -12 67 -108 cost=4.63 worse
+  C Traverse -12 67 -110 cost=4.63 OK
+  C Diagonal -11 67 -108 cost=6.55 worse
+  C Diagonal -11 67 -110 cost=6.55 worse
+  C Diagonal -13 67 -108 cost=6.55 worse
+  C Diagonal -13 67 -110 cost=6.55 OK
+  C Ascend -11 68 -109 cost=210.63 OK
+  C Ascend -13 68 -109 cost=210.63 OK
+  C Ascend -12 68 -108 cost=210.63 worse
+  C Ascend -12 68 -110 cost=210.63 OK
+  C Descend -11 66 -109 cost=22.63 OK
+  C Descend -13 66 -109 cost=22.63 OK
+  C Descend -12 66 -108 cost=22.63 worse
+  C Descend -12 66 -110 cost=22.63 OK
+  C Pillar -12 68 -109 cost=210.63 worse
+  C MineDown -12 66 -109 cost=22.63 worse
+E 36 -12 67 -110 g=15.81805 f=231.18498 via=Traverse
+  C Traverse -11 67 -110 cost=4.63 worse
+  C Traverse -13 67 -110 cost=4.63 worse
+  C Traverse -12 67 -109 cost=4.63 worse
+  C Traverse -12 67 -111 cost=4.63 OK
+  C Diagonal -11 67 -109 cost=6.55 worse
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -109 cost=6.55 worse
+  C Diagonal -13 67 -111 cost=6.55 OK
+  C Ascend -11 68 -110 cost=210.63 worse
+  C Ascend -13 68 -110 cost=210.63 OK
+  C Ascend -12 68 -109 cost=210.63 worse
+  C Ascend -12 68 -111 cost=210.63 OK
+  C Descend -11 66 -110 cost=22.63 worse
+  C Descend -13 66 -110 cost=22.63 OK
+  C Descend -12 66 -109 cost=22.63 worse
+  C Descend -12 66 -111 cost=22.63 OK
+  C Pillar -12 68 -110 cost=210.63 worse
+  C MineDown -12 66 -110 cost=22.63 worse
+E 37 -12 67 -111 g=20.45105 f=226.55197 via=Traverse
+  C Traverse -11 67 -111 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -12 67 -110 cost=4.63 worse
+  C Traverse -12 67 -112 cost=4.63 OK
+  C Diagonal -11 67 -110 cost=6.55 worse
+  C Diagonal -11 67 -112 cost=6.55 worse
+  C Diagonal -13 67 -110 cost=6.55 worse
+  C Diagonal -13 67 -112 cost=6.55 OK
+  C Ascend -11 68 -111 cost=210.63 worse
+  C Ascend -13 68 -111 cost=210.63 OK
+  C Ascend -12 68 -110 cost=210.63 worse
+  C Ascend -12 68 -112 cost=210.63 OK
+  C Descend -11 66 -111 cost=22.63 worse
+  C Descend -13 66 -111 cost=22.63 OK
+  C Descend -12 66 -110 cost=22.63 worse
+  C Descend -12 66 -112 cost=22.63 OK
+  C Pillar -12 68 -111 cost=210.63 worse
+  C MineDown -12 66 -111 cost=22.63 worse
+E 38 -12 67 -112 g=25.08405 f=221.91904 via=Traverse
+  C Traverse -11 67 -112 cost=4.63 worse
+  C Traverse -13 67 -112 cost=4.63 worse
+  C Traverse -12 67 -111 cost=4.63 worse
+  C Traverse -12 67 -113 cost=4.63 OK
+  C Diagonal -11 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -113 cost=6.55 OK
+  C Ascend -11 68 -112 cost=210.63 worse
+  C Ascend -13 68 -112 cost=210.63 OK
+  C Ascend -12 68 -111 cost=210.63 worse
+  C Ascend -12 68 -113 cost=210.63 OK
+  C Descend -11 66 -112 cost=22.63 worse
+  C Descend -13 66 -112 cost=22.63 OK
+  C Descend -12 66 -111 cost=22.63 worse
+  C Descend -12 66 -113 cost=22.63 OK
+  C Pillar -12 68 -112 cost=210.63 worse
+  C MineDown -12 66 -112 cost=22.63 worse
+  C DiagonalParkour -10 67 -114 cost=20.05 worse
+  C DiagonalDescend -11 66 -113 cost=6.55 worse
+E 39 -13 67 -112 g=27.003101 f=227.67662 via=Diagonal
+  C Traverse -12 67 -112 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 OK
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -13 67 -113 cost=4.63 worse
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -113 cost=6.55 worse
+  C Diagonal -14 67 -111 cost=6.55 OK
+  C Diagonal -14 67 -113 cost=6.55 OK
+  C Ascend -12 68 -112 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 OK
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -13 68 -113 cost=210.63 OK
+  C Descend -12 66 -112 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 OK
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -13 66 -113 cost=22.63 OK
+  C Pillar -13 68 -112 cost=210.63 worse
+  C MineDown -13 66 -112 cost=22.63 worse
+E 40 -12 66 -112 g=43.08405 f=230.65268 via=Descend
+  C Traverse -11 66 -112 cost=22.63 worse
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Traverse -12 66 -113 cost=22.63 worse
+  C Ascend -11 67 -112 cost=4.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Ascend -12 67 -113 cost=4.63 worse
+  C Pillar -12 67 -112 cost=210.63 worse
+E 41 -13 67 -111 g=22.370102 f=232.3094 via=Diagonal
+  C Traverse -12 67 -111 cost=4.63 worse
+  C Traverse -14 67 -111 cost=4.63 OK
+  C Traverse -13 67 -110 cost=4.63 worse
+  C Traverse -13 67 -112 cost=4.63 worse
+  C Diagonal -12 67 -110 cost=6.55 worse
+  C Diagonal -12 67 -112 cost=6.55 worse
+  C Diagonal -14 67 -110 cost=6.55 OK
+  C Diagonal -14 67 -112 cost=6.55 OK
+  C Ascend -12 68 -111 cost=210.63 worse
+  C Ascend -14 68 -111 cost=210.63 OK
+  C Ascend -13 68 -110 cost=210.63 worse
+  C Ascend -13 68 -112 cost=210.63 OK
+  C Descend -12 66 -111 cost=22.63 worse
+  C Descend -14 66 -111 cost=22.63 OK
+  C Descend -13 66 -110 cost=22.63 worse
+  C Descend -13 66 -112 cost=22.63 OK
+  C Pillar -13 68 -111 cost=210.63 worse
+  C MineDown -13 66 -111 cost=22.63 worse
+E 42 -14 67 -112 g=28.922153 f=233.43465 via=Diagonal
+  C Traverse -13 67 -112 cost=4.63 worse
+  C Traverse -15 67 -112 cost=4.63 OK
+  C Traverse -14 67 -111 cost=4.63 worse
+  C Traverse -14 67 -113 cost=4.63 worse
+  C Diagonal -13 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -113 cost=6.55 worse
+  C Diagonal -15 67 -111 cost=6.55 OK
+  C Diagonal -15 67 -113 cost=6.55 OK
+  C Ascend -13 68 -112 cost=210.63 worse
+  C Ascend -15 68 -112 cost=210.63 OK
+  C Ascend -14 68 -111 cost=210.63 worse
+  C Ascend -14 68 -113 cost=210.63 OK
+  C Descend -13 66 -112 cost=22.63 worse
+  C Descend -15 66 -112 cost=22.63 OK
+  C Descend -14 66 -111 cost=22.63 worse
+  C Descend -14 66 -113 cost=22.63 OK
+  C Pillar -14 68 -112 cost=210.63 worse
+  C MineDown -14 66 -112 cost=22.63 worse
+E 43 -12 66 -111 g=38.45105 f=235.28587 via=Descend
+  C Traverse -11 66 -111 cost=22.63 worse
+  C Traverse -13 66 -111 cost=22.63 worse
+  C Traverse -12 66 -110 cost=22.63 worse
+  C Traverse -12 66 -112 cost=22.63 worse
+  C Ascend -11 67 -111 cost=4.63 worse
+  C Ascend -13 67 -111 cost=4.63 worse
+  C Ascend -12 67 -110 cost=4.63 worse
+  C Ascend -12 67 -112 cost=4.63 worse
+  C Pillar -12 67 -111 cost=210.63 worse
+E 44 -13 66 -112 g=45.0031 f=236.41048 via=Descend
+  C Traverse -12 66 -112 cost=22.63 worse
+  C Traverse -14 66 -112 cost=22.63 worse
+  C Traverse -13 66 -111 cost=22.63 worse
+  C Traverse -13 66 -113 cost=22.63 worse
+  C Ascend -12 67 -112 cost=4.63 worse
+  C Ascend -14 67 -112 cost=4.63 worse
+  C Ascend -13 67 -111 cost=4.63 worse
+  C Ascend -13 67 -113 cost=4.63 worse
+  C Pillar -13 67 -112 cost=210.63 worse
+E 45 -8 67 -110 g=28.922152 f=236.61665 via=Traverse
+  C Traverse -7 67 -110 cost=4.63 OK
+  C Traverse -9 67 -110 cost=4.63 worse
+  C Traverse -8 67 -109 cost=4.63 worse
+  C Traverse -8 67 -111 cost=4.63 worse
+  C Diagonal -7 67 -109 cost=6.55 OK
+  C Diagonal -7 67 -111 cost=6.55 OK
+  C Diagonal -9 67 -109 cost=6.55 worse
+  C Diagonal -9 67 -111 cost=6.55 worse
+  C Ascend -7 68 -110 cost=210.63 OK
+  C Ascend -9 68 -110 cost=210.63 worse
+  C Ascend -8 68 -109 cost=210.63 worse
+  C Ascend -8 68 -111 cost=210.63 worse
+  C Descend -7 66 -110 cost=22.63 OK
+  C Descend -9 66 -110 cost=22.63 worse
+  C Descend -8 66 -109 cost=22.63 worse
+  C Descend -8 66 -111 cost=22.63 worse
+  C Pillar -8 68 -110 cost=210.63 worse
+  C MineDown -8 66 -110 cost=22.63 worse
+E 46 -9 66 -110 g=42.289154 f=236.87859 via=Descend
+  C Traverse -8 66 -110 cost=22.63 worse
+  C Traverse -10 66 -110 cost=22.63 worse
+  C Traverse -9 66 -109 cost=22.63 worse
+  C Traverse -9 66 -111 cost=22.63 worse
+  C Ascend -8 67 -110 cost=4.63 worse
+  C Ascend -10 67 -110 cost=4.63 worse
+  C Ascend -9 67 -109 cost=4.63 worse
+  C Ascend -9 67 -111 cost=4.63 worse
+  C Pillar -9 67 -110 cost=210.63 worse
+E 47 -13 67 -110 g=17.737103 f=236.94218 via=Diagonal
+  C Traverse -12 67 -110 cost=4.63 worse
+  C Traverse -14 67 -110 cost=4.63 OK
+  C Traverse -13 67 -109 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Diagonal -12 67 -109 cost=6.55 worse
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -14 67 -109 cost=6.55 OK
+  C Diagonal -14 67 -111 cost=6.55 OK
+  C Ascend -12 68 -110 cost=210.63 worse
+  C Ascend -14 68 -110 cost=210.63 OK
+  C Ascend -13 68 -109 cost=210.63 worse
+  C Ascend -13 68 -111 cost=210.63 OK
+  C Descend -12 66 -110 cost=22.63 worse
+  C Descend -14 66 -110 cost=22.63 OK
+  C Descend -13 66 -109 cost=22.63 worse
+  C Descend -13 66 -111 cost=22.63 OK
+  C Pillar -13 68 -110 cost=210.63 worse
+  C MineDown -13 66 -110 cost=22.63 worse
+E 48 -7 67 -111 g=35.4742 f=237.74162 via=Diagonal
+  C Traverse -6 67 -111 cost=4.63 OK
+  C Traverse -8 67 -111 cost=4.63 worse
+  C Traverse -7 67 -110 cost=4.63 worse
+  C Traverse -7 67 -112 cost=4.63 worse
+  C Diagonal -6 67 -110 cost=6.55 OK
+  C Diagonal -6 67 -112 cost=6.55 worse
+  C Diagonal -8 67 -110 cost=6.55 worse
+  C Diagonal -8 67 -112 cost=6.55 worse
+  C Ascend -6 68 -111 cost=210.63 OK
+  C Ascend -8 68 -111 cost=210.63 worse
+  C Ascend -7 68 -110 cost=210.63 worse
+  C Ascend -7 68 -112 cost=210.63 worse
+  C Descend -6 66 -111 cost=22.63 OK
+  C Descend -8 66 -111 cost=22.63 worse
+  C Descend -7 66 -110 cost=22.63 worse
+  C Descend -7 66 -112 cost=22.63 worse
+  C Pillar -7 68 -111 cost=210.63 worse
+  C MineDown -7 66 -111 cost=22.63 worse
+E 49 -11 66 -110 g=35.737103 f=238.00084 via=Descend
+  C Traverse -10 66 -110 cost=22.63 worse
+  C Traverse -12 66 -110 cost=22.63 worse
+  C Traverse -11 66 -109 cost=22.63 worse
+  C Traverse -11 66 -111 cost=22.63 worse
+  C Ascend -10 67 -110 cost=4.63 worse
+  C Ascend -12 67 -110 cost=4.63 worse
+  C Ascend -11 67 -109 cost=4.63 worse
+  C Ascend -11 67 -111 cost=4.63 worse
+  C Pillar -11 67 -110 cost=210.63 worse
+E 50 -8 66 -111 g=48.8412 f=238.00351 via=Descend
+  C Traverse -7 66 -111 cost=22.63 worse
+  C Traverse -9 66 -111 cost=22.63 worse
+  C Traverse -8 66 -110 cost=22.63 worse
+  C Traverse -8 66 -112 cost=22.63 worse
+  C Ascend -7 67 -111 cost=4.63 worse
+  C Ascend -9 67 -111 cost=4.63 worse
+  C Ascend -8 67 -110 cost=4.63 worse
+  C Ascend -8 67 -112 cost=4.63 worse
+  C Pillar -8 67 -111 cost=210.63 worse
+E 51 -14 67 -111 g=24.289154 f=238.06743 via=Diagonal
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -15 67 -111 cost=4.63 OK
+  C Traverse -14 67 -110 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Diagonal -13 67 -110 cost=6.55 worse
+  C Diagonal -13 67 -112 cost=6.55 worse
+  C Diagonal -15 67 -110 cost=6.55 OK
+  C Diagonal -15 67 -112 cost=6.55 OK
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -15 68 -111 cost=210.63 OK
+  C Ascend -14 68 -110 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 OK
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -15 66 -111 cost=22.63 OK
+  C Descend -14 66 -110 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 OK
+  C Pillar -14 68 -111 cost=210.63 worse
+  C MineDown -14 66 -111 cost=22.63 worse
+E 52 -10 66 -110 g=40.370102 f=238.79666 via=Descend
+  C Traverse -9 66 -110 cost=22.63 worse
+  C Traverse -11 66 -110 cost=22.63 worse
+  C Traverse -10 66 -109 cost=22.63 worse
+  C Traverse -10 66 -111 cost=22.63 worse
+  C Ascend -9 67 -110 cost=4.63 worse
+  C Ascend -11 67 -110 cost=4.63 worse
+  C Ascend -10 67 -109 cost=4.63 worse
+  C Ascend -10 67 -111 cost=4.63 worse
+  C Pillar -10 67 -110 cost=210.63 worse
+E 53 -6 67 -112 g=42.026253 f=238.86661 via=Traverse
+  C Traverse -5 67 -112 cost=4.63 OK
+  C Traverse -7 67 -112 cost=4.63 worse
+  C Traverse -6 67 -111 cost=4.63 worse
+  C Traverse -6 67 -113 cost=4.63 worse
+  C Diagonal -5 67 -111 cost=6.55 OK
+  C Diagonal -5 67 -113 cost=6.55 OK
+  C Diagonal -7 67 -111 cost=6.55 worse
+  C Diagonal -7 67 -113 cost=6.55 worse
+  C Ascend -5 68 -112 cost=210.63 OK
+  C Ascend -7 68 -112 cost=210.63 worse
+  C Ascend -6 68 -111 cost=210.63 worse
+  C Ascend -6 68 -113 cost=210.63 OK
+  C Descend -5 66 -112 cost=22.63 OK
+  C Descend -7 66 -112 cost=22.63 worse
+  C Descend -6 66 -111 cost=22.63 worse
+  C Descend -6 66 -113 cost=22.63 OK
+  C Pillar -6 68 -112 cost=210.63 worse
+  C MineDown -6 66 -112 cost=22.63 worse
+E 54 -7 66 -112 g=55.393253 f=239.12846 via=Descend
+  C Traverse -6 66 -112 cost=22.63 worse
+  C Traverse -8 66 -112 cost=22.63 worse
+  C Traverse -7 66 -111 cost=22.63 worse
+  C Traverse -7 66 -113 cost=22.63 worse
+  C Ascend -6 67 -112 cost=4.63 worse
+  C Ascend -8 67 -112 cost=4.63 worse
+  C Ascend -7 67 -111 cost=4.63 worse
+  C Ascend -7 67 -113 cost=4.63 worse
+  C Pillar -7 67 -112 cost=210.63 worse
+E 55 -15 67 -112 g=30.841206 f=239.19273 via=Diagonal
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Traverse -16 67 -112 cost=4.63 OK
+  C Traverse -15 67 -111 cost=4.63 worse
+  C Traverse -15 67 -113 cost=4.63 worse
+  C Diagonal -14 67 -111 cost=6.55 worse
+  C Diagonal -14 67 -113 cost=6.55 worse
+  C Diagonal -16 67 -111 cost=6.55 OK
+  C Diagonal -16 67 -113 cost=6.55 OK
+  C Ascend -14 68 -112 cost=210.63 worse
+  C Ascend -16 68 -112 cost=210.63 OK
+  C Ascend -15 68 -111 cost=210.63 worse
+  C Ascend -15 68 -113 cost=210.63 OK
+  C Descend -14 66 -112 cost=22.63 worse
+  C Descend -16 66 -112 cost=22.63 OK
+  C Descend -15 66 -111 cost=22.63 worse
+  C Descend -15 66 -113 cost=22.63 OK
+  C Pillar -15 68 -112 cost=210.63 worse
+  C MineDown -15 66 -112 cost=22.63 worse
+E 56 -12 66 -110 g=33.81805 f=239.9191 via=Descend
+  C Traverse -11 66 -110 cost=22.63 worse
+  C Traverse -13 66 -110 cost=22.63 worse
+  C Traverse -12 66 -109 cost=22.63 worse
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Ascend -11 67 -110 cost=4.63 worse
+  C Ascend -13 67 -110 cost=4.63 worse
+  C Ascend -12 67 -109 cost=4.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Pillar -12 67 -110 cost=210.63 worse
+E 57 -13 66 -111 g=40.370102 f=241.04337 via=Descend
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Traverse -14 66 -111 cost=22.63 worse
+  C Traverse -13 66 -110 cost=22.63 worse
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Ascend -14 67 -111 cost=4.63 worse
+  C Ascend -13 67 -110 cost=4.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Pillar -13 67 -111 cost=210.63 worse
+E 58 -11 67 -108 g=11.185051 f=241.24704 via=Traverse
+  C Traverse -10 67 -108 cost=4.63 OK
+  C Traverse -12 67 -108 cost=4.63 worse
+  C Traverse -11 67 -107 cost=4.63 worse
+  C Traverse -11 67 -109 cost=4.63 worse
+  C Diagonal -10 67 -107 cost=6.55 OK
+  C Diagonal -10 67 -109 cost=6.55 worse
+  C Diagonal -12 67 -107 cost=6.55 worse
+  C Diagonal -12 67 -109 cost=6.55 worse
+  C Ascend -10 68 -108 cost=210.63 OK
+  C Ascend -12 68 -108 cost=210.63 worse
+  C Ascend -11 68 -107 cost=210.63 OK
+  C Ascend -11 68 -109 cost=210.63 worse
+  C Descend -10 66 -108 cost=22.63 OK
+  C Descend -12 66 -108 cost=22.63 worse
+  C Descend -11 66 -107 cost=22.63 OK
+  C Descend -11 66 -109 cost=22.63 worse
+  C Pillar -11 68 -108 cost=210.63 worse
+  C MineDown -11 66 -108 cost=22.63 worse
+E 59 -13 67 -109 g=13.104102 f=241.57495 via=Diagonal
+  C Traverse -12 67 -109 cost=4.63 worse
+  C Traverse -14 67 -109 cost=4.63 OK
+  C Traverse -13 67 -108 cost=4.63 worse
+  C Traverse -13 67 -110 cost=4.63 worse
+  C Diagonal -12 67 -108 cost=6.55 worse
+  C Diagonal -12 67 -110 cost=6.55 worse
+  C Diagonal -14 67 -108 cost=6.55 worse
+  C Diagonal -14 67 -110 cost=6.55 OK
+  C Ascend -12 68 -109 cost=210.63 worse
+  C Ascend -14 68 -109 cost=210.63 OK
+  C Ascend -13 68 -108 cost=210.63 worse
+  C Ascend -13 68 -110 cost=210.63 OK
+  C Descend -12 66 -109 cost=22.63 worse
+  C Descend -14 66 -109 cost=22.63 OK
+  C Descend -13 66 -108 cost=22.63 worse
+  C Descend -13 66 -110 cost=22.63 OK
+  C Pillar -13 68 -109 cost=210.63 worse
+  C MineDown -13 66 -109 cost=22.63 worse
+E 60 -10 67 -108 g=15.81805 f=242.04292 via=Traverse
+  C Traverse -9 67 -108 cost=4.63 OK
+  C Traverse -11 67 -108 cost=4.63 worse
+  C Traverse -10 67 -107 cost=4.63 worse
+  C Traverse -10 67 -109 cost=4.63 worse
+  C Diagonal -9 67 -107 cost=6.55 OK
+  C Diagonal -9 67 -109 cost=6.55 worse
+  C Diagonal -11 67 -107 cost=6.55 worse
+  C Diagonal -11 67 -109 cost=6.55 worse
+  C Ascend -9 68 -108 cost=210.63 OK
+  C Ascend -11 68 -108 cost=210.63 worse
+  C Ascend -10 68 -107 cost=210.63 OK
+  C Ascend -10 68 -109 cost=210.63 worse
+  C Descend -9 66 -108 cost=22.63 OK
+  C Descend -11 66 -108 cost=22.63 worse
+  C Descend -10 66 -107 cost=22.63 OK
+  C Descend -10 66 -109 cost=22.63 worse
+  C Pillar -10 68 -108 cost=210.63 worse
+  C MineDown -10 66 -108 cost=22.63 worse
+E 61 -14 66 -112 g=46.922153 f=242.16856 via=Descend
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Traverse -15 66 -112 cost=22.63 worse
+  C Traverse -14 66 -111 cost=22.63 worse
+  C Traverse -14 66 -113 cost=22.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Ascend -15 67 -112 cost=4.63 worse
+  C Ascend -14 67 -111 cost=4.63 worse
+  C Ascend -14 67 -113 cost=4.63 worse
+  C Pillar -14 67 -112 cost=210.63 worse
+E 62 -13 67 -108 g=4.633 f=242.36963 via=Traverse
+  C Traverse -12 67 -108 cost=4.63 worse
+  C Traverse -14 67 -108 cost=4.63 worse
+  C Traverse -13 67 -107 cost=4.63 worse
+  C Traverse -13 67 -109 cost=4.63 OK
+  C Diagonal -12 67 -107 cost=6.55 worse
+  C Diagonal -12 67 -109 cost=6.55 worse
+  C Diagonal -14 67 -107 cost=6.55 worse
+  C Diagonal -14 67 -109 cost=6.55 OK
+  C Ascend -12 68 -108 cost=210.63 OK
+  C Ascend -14 68 -108 cost=210.63 OK
+  C Ascend -13 68 -107 cost=210.63 worse
+  C Ascend -13 68 -109 cost=210.63 OK
+  C Descend -12 66 -108 cost=22.63 OK
+  C Descend -14 66 -108 cost=22.63 OK
+  C Descend -13 66 -107 cost=22.63 worse
+  C Descend -13 66 -109 cost=22.63 OK
+  C Pillar -13 68 -108 cost=210.63 worse
+  C MineDown -13 66 -108 cost=22.63 worse
+E 63 -13 67 -109 g=9.266 f=237.73686 via=Traverse
+  C Traverse -12 67 -109 cost=4.63 worse
+  C Traverse -14 67 -109 cost=4.63 worse
+  C Traverse -13 67 -108 cost=4.63 worse
+  C Traverse -13 67 -110 cost=4.63 OK
+  C Diagonal -12 67 -108 cost=6.55 worse
+  C Diagonal -12 67 -110 cost=6.55 worse
+  C Diagonal -14 67 -108 cost=6.55 worse
+  C Diagonal -14 67 -110 cost=6.55 OK
+  C Ascend -12 68 -109 cost=210.63 worse
+  C Ascend -14 68 -109 cost=210.63 OK
+  C Ascend -13 68 -108 cost=210.63 worse
+  C Ascend -13 68 -110 cost=210.63 OK
+  C Descend -12 66 -109 cost=22.63 worse
+  C Descend -14 66 -109 cost=22.63 OK
+  C Descend -13 66 -108 cost=22.63 worse
+  C Descend -13 66 -110 cost=22.63 OK
+  C Pillar -13 68 -109 cost=210.63 worse
+  C MineDown -13 66 -109 cost=22.63 worse
+E 64 -13 67 -110 g=13.899 f=233.10408 via=Traverse
+  C Traverse -12 67 -110 cost=4.63 worse
+  C Traverse -14 67 -110 cost=4.63 worse
+  C Traverse -13 67 -109 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 OK
+  C Diagonal -12 67 -109 cost=6.55 worse
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -14 67 -109 cost=6.55 worse
+  C Diagonal -14 67 -111 cost=6.55 OK
+  C Ascend -12 68 -110 cost=210.63 worse
+  C Ascend -14 68 -110 cost=210.63 OK
+  C Ascend -13 68 -109 cost=210.63 worse
+  C Ascend -13 68 -111 cost=210.63 OK
+  C Descend -12 66 -110 cost=22.63 worse
+  C Descend -14 66 -110 cost=22.63 OK
+  C Descend -13 66 -109 cost=22.63 worse
+  C Descend -13 66 -111 cost=22.63 OK
+  C Pillar -13 68 -110 cost=210.63 worse
+  C MineDown -13 66 -110 cost=22.63 worse
+E 65 -13 67 -111 g=18.532 f=228.4713 via=Traverse
+  C Traverse -12 67 -111 cost=4.63 worse
+  C Traverse -14 67 -111 cost=4.63 worse
+  C Traverse -13 67 -110 cost=4.63 worse
+  C Traverse -13 67 -112 cost=4.63 OK
+  C Diagonal -12 67 -110 cost=6.55 worse
+  C Diagonal -12 67 -112 cost=6.55 worse
+  C Diagonal -14 67 -110 cost=6.55 worse
+  C Diagonal -14 67 -112 cost=6.55 OK
+  C Ascend -12 68 -111 cost=210.63 worse
+  C Ascend -14 68 -111 cost=210.63 OK
+  C Ascend -13 68 -110 cost=210.63 worse
+  C Ascend -13 68 -112 cost=210.63 OK
+  C Descend -12 66 -111 cost=22.63 worse
+  C Descend -14 66 -111 cost=22.63 OK
+  C Descend -13 66 -110 cost=22.63 worse
+  C Descend -13 66 -112 cost=22.63 OK
+  C Pillar -13 68 -111 cost=210.63 worse
+  C MineDown -13 66 -111 cost=22.63 worse
+E 66 -13 67 -112 g=23.164999 f=223.83852 via=Traverse
+  C Traverse -12 67 -112 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -13 67 -113 cost=4.63 OK
+  C Diagonal -12 67 -111 cost=6.55 worse
+  C Diagonal -12 67 -113 cost=6.55 worse
+  C Diagonal -14 67 -111 cost=6.55 worse
+  C Diagonal -14 67 -113 cost=6.55 OK
+  C Ascend -12 68 -112 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 OK
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -13 68 -113 cost=210.63 OK
+  C Descend -12 66 -112 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 OK
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -13 66 -113 cost=22.63 OK
+  C Pillar -13 68 -112 cost=210.63 worse
+  C MineDown -13 66 -112 cost=22.63 worse
+E 67 -14 67 -112 g=25.084051 f=229.59654 via=Diagonal
+  C Traverse -13 67 -112 cost=4.63 worse
+  C Traverse -15 67 -112 cost=4.63 OK
+  C Traverse -14 67 -111 cost=4.63 worse
+  C Traverse -14 67 -113 cost=4.63 worse
+  C Diagonal -13 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -113 cost=6.55 worse
+  C Diagonal -15 67 -111 cost=6.55 worse
+  C Diagonal -15 67 -113 cost=6.55 OK
+  C Ascend -13 68 -112 cost=210.63 worse
+  C Ascend -15 68 -112 cost=210.63 OK
+  C Ascend -14 68 -111 cost=210.63 worse
+  C Ascend -14 68 -113 cost=210.63 OK
+  C Descend -13 66 -112 cost=22.63 worse
+  C Descend -15 66 -112 cost=22.63 OK
+  C Descend -14 66 -111 cost=22.63 worse
+  C Descend -14 66 -113 cost=22.63 OK
+  C Pillar -14 68 -112 cost=210.63 worse
+  C MineDown -14 66 -112 cost=22.63 worse
+E 68 -13 66 -112 g=41.165 f=232.57239 via=Descend
+  C Traverse -12 66 -112 cost=22.63 worse
+  C Traverse -14 66 -112 cost=22.63 worse
+  C Traverse -13 66 -111 cost=22.63 worse
+  C Traverse -13 66 -113 cost=22.63 worse
+  C Ascend -12 67 -112 cost=4.63 worse
+  C Ascend -14 67 -112 cost=4.63 worse
+  C Ascend -13 67 -111 cost=4.63 worse
+  C Ascend -13 67 -113 cost=4.63 worse
+  C Pillar -13 67 -112 cost=210.63 worse
+E 69 -14 67 -111 g=20.451052 f=234.22932 via=Diagonal
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -15 67 -111 cost=4.63 OK
+  C Traverse -14 67 -110 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Diagonal -13 67 -110 cost=6.55 worse
+  C Diagonal -13 67 -112 cost=6.55 worse
+  C Diagonal -15 67 -110 cost=6.55 OK
+  C Diagonal -15 67 -112 cost=6.55 OK
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -15 68 -111 cost=210.63 OK
+  C Ascend -14 68 -110 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 OK
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -15 66 -111 cost=22.63 OK
+  C Descend -14 66 -110 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 OK
+  C Pillar -14 68 -111 cost=210.63 worse
+  C MineDown -14 66 -111 cost=22.63 worse
+E 70 -15 67 -112 g=27.003103 f=235.35463 via=Diagonal
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Traverse -16 67 -112 cost=4.63 OK
+  C Traverse -15 67 -111 cost=4.63 worse
+  C Traverse -15 67 -113 cost=4.63 worse
+  C Diagonal -14 67 -111 cost=6.55 worse
+  C Diagonal -14 67 -113 cost=6.55 worse
+  C Diagonal -16 67 -111 cost=6.55 OK
+  C Diagonal -16 67 -113 cost=6.55 OK
+  C Ascend -14 68 -112 cost=210.63 worse
+  C Ascend -16 68 -112 cost=210.63 OK
+  C Ascend -15 68 -111 cost=210.63 worse
+  C Ascend -15 68 -113 cost=210.63 OK
+  C Descend -14 66 -112 cost=22.63 worse
+  C Descend -16 66 -112 cost=22.63 OK
+  C Descend -15 66 -111 cost=22.63 worse
+  C Descend -15 66 -113 cost=22.63 OK
+  C Pillar -15 68 -112 cost=210.63 worse
+  C MineDown -15 66 -112 cost=22.63 worse
+E 71 -13 66 -111 g=36.531998 f=237.20526 via=Descend
+  C Traverse -12 66 -111 cost=22.63 worse
+  C Traverse -14 66 -111 cost=22.63 worse
+  C Traverse -13 66 -110 cost=22.63 worse
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Ascend -12 67 -111 cost=4.63 worse
+  C Ascend -14 67 -111 cost=4.63 worse
+  C Ascend -13 67 -110 cost=4.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Pillar -13 67 -111 cost=210.63 worse
+E 72 -14 66 -112 g=43.084053 f=238.33047 via=Descend
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Traverse -15 66 -112 cost=22.63 worse
+  C Traverse -14 66 -111 cost=22.63 worse
+  C Traverse -14 66 -113 cost=22.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Ascend -15 67 -112 cost=4.63 worse
+  C Ascend -14 67 -111 cost=4.63 worse
+  C Ascend -14 67 -113 cost=4.63 worse
+  C Pillar -14 67 -112 cost=210.63 worse
+E 73 -14 67 -110 g=15.81805 f=238.86214 via=Diagonal
+  C Traverse -13 67 -110 cost=4.63 worse
+  C Traverse -15 67 -110 cost=4.63 OK
+  C Traverse -14 67 -109 cost=4.63 worse
+  C Traverse -14 67 -111 cost=4.63 OK
+  C Diagonal -13 67 -109 cost=6.55 worse
+  C Diagonal -13 67 -111 cost=6.55 worse
+  C Diagonal -15 67 -109 cost=6.55 OK
+  C Diagonal -15 67 -111 cost=6.55 OK
+  C Ascend -13 68 -110 cost=210.63 worse
+  C Ascend -15 68 -110 cost=210.63 OK
+  C Ascend -14 68 -109 cost=210.63 worse
+  C Ascend -14 68 -111 cost=210.63 OK
+  C Descend -13 66 -110 cost=22.63 worse
+  C Descend -15 66 -110 cost=22.63 OK
+  C Descend -14 66 -109 cost=22.63 worse
+  C Descend -14 66 -111 cost=22.63 OK
+  C Pillar -14 68 -110 cost=210.63 worse
+  C MineDown -14 66 -110 cost=22.63 worse
+E 74 -14 67 -111 g=20.45105 f=234.22932 via=Traverse
+  C Traverse -13 67 -111 cost=4.63 worse
+  C Traverse -15 67 -111 cost=4.63 worse
+  C Traverse -14 67 -110 cost=4.63 worse
+  C Traverse -14 67 -112 cost=4.63 OK
+  C Diagonal -13 67 -110 cost=6.55 worse
+  C Diagonal -13 67 -112 cost=6.55 worse
+  C Diagonal -15 67 -110 cost=6.55 worse
+  C Diagonal -15 67 -112 cost=6.55 OK
+  C Ascend -13 68 -111 cost=210.63 worse
+  C Ascend -15 68 -111 cost=210.63 worse
+  C Ascend -14 68 -110 cost=210.63 worse
+  C Ascend -14 68 -112 cost=210.63 worse
+  C Descend -13 66 -111 cost=22.63 worse
+  C Descend -15 66 -111 cost=22.63 OK
+  C Descend -14 66 -110 cost=22.63 worse
+  C Descend -14 66 -112 cost=22.63 OK
+  C Pillar -14 68 -111 cost=210.63 worse
+  C MineDown -14 66 -111 cost=22.63 worse
+E 75 -14 67 -112 g=25.08405 f=229.59654 via=Traverse
+  C Traverse -13 67 -112 cost=4.63 worse
+  C Traverse -15 67 -112 cost=4.63 worse
+  C Traverse -14 67 -111 cost=4.63 worse
+  C Traverse -14 67 -113 cost=4.63 OK
+  C Diagonal -13 67 -111 cost=6.55 worse
+  C Diagonal -13 67 -113 cost=6.55 worse
+  C Diagonal -15 67 -111 cost=6.55 worse
+  C Diagonal -15 67 -113 cost=6.55 OK
+  C Ascend -13 68 -112 cost=210.63 worse
+  C Ascend -15 68 -112 cost=210.63 worse
+  C Ascend -14 68 -111 cost=210.63 worse
+  C Ascend -14 68 -113 cost=210.63 worse
+  C Descend -13 66 -112 cost=22.63 worse
+  C Descend -15 66 -112 cost=22.63 worse
+  C Descend -14 66 -111 cost=22.63 worse
+  C Descend -14 66 -113 cost=22.63 worse
+  C Pillar -14 68 -112 cost=210.63 worse
+  C MineDown -14 66 -112 cost=22.63 worse
+E 76 -15 67 -112 g=27.003101 f=235.35463 via=Diagonal
+  C Traverse -14 67 -112 cost=4.63 worse
+  C Traverse -16 67 -112 cost=4.63 OK
+  C Traverse -15 67 -111 cost=4.63 worse
+  C Traverse -15 67 -113 cost=4.63 worse
+  C Diagonal -14 67 -111 cost=6.55 worse
+  C Diagonal -14 67 -113 cost=6.55 worse
+  C Diagonal -16 67 -111 cost=6.55 worse
+  C Diagonal -16 67 -113 cost=6.55 worse
+  C Ascend -14 68 -112 cost=210.63 worse
+  C Ascend -16 68 -112 cost=210.63 worse
+  C Ascend -15 68 -111 cost=210.63 worse
+  C Ascend -15 68 -113 cost=210.63 worse
+  C Descend -14 66 -112 cost=22.63 worse
+  C Descend -16 66 -112 cost=22.63 worse
+  C Descend -15 66 -111 cost=22.63 worse
+  C Descend -15 66 -113 cost=22.63 worse
+  C Pillar -15 68 -112 cost=210.63 worse
+  C MineDown -15 66 -112 cost=22.63 worse
+E 77 -14 66 -112 g=43.08405 f=238.33046 via=Descend
+  C Traverse -13 66 -112 cost=22.63 worse
+  C Traverse -15 66 -112 cost=22.63 worse
+  C Traverse -14 66 -111 cost=22.63 worse
+  C Traverse -14 66 -113 cost=22.63 worse
+  C Ascend -13 67 -112 cost=4.63 worse
+  C Ascend -15 67 -112 cost=4.63 worse
+  C Ascend -14 67 -111 cost=4.63 worse
+  C Ascend -14 67 -113 cost=4.63 worse
+  C Pillar -14 67 -112 cost=210.63 worse
+E 78 -15 67 -111 g=22.370102 f=239.98744 via=Diagonal
+  C Traverse -14 67 -111 cost=4.63 worse
+  C Traverse -16 67 -111 cost=4.63 OK
+  C Traverse -15 67 -110 cost=4.63 worse
+  C Traverse -15 67 -112 cost=4.63 worse
+  C Diagonal -14 67 -110 cost=6.55 worse
+  C Diagonal -14 67 -112 cost=6.55 worse
+  C Diagonal -16 67 -110 cost=6.55 OK
+  C Diagonal -16 67 -112 cost=6.55 OK
+  C Ascend -14 68 -111 cost=210.63 worse
+  C Ascend -16 68 -111 cost=210.63 OK
+  C Ascend -15 68 -110 cost=210.63 worse
+  C Ascend -15 68 -112 cost=210.63 OK
+  C Descend -14 66 -111 cost=22.63 worse
+  C Descend -16 66 -111 cost=22.63 OK
+  C Descend -15 66 -110 cost=22.63 worse
+  C Descend -15 66 -112 cost=22.63 OK
+  C Pillar -15 68 -111 cost=210.63 worse
+  C MineDown -15 66 -111 cost=22.63 worse
+E 79 -16 67 -112 g=28.922153 f=241.11275 via=Diagonal
+  C Traverse -15 67 -112 cost=4.63 worse
+  C Traverse -17 67 -112 cost=4.63 OK
+  C Traverse -16 67 -111 cost=4.63 worse
+  C Traverse -16 67 -113 cost=4.63 worse
+  C Diagonal -15 67 -111 cost=6.55 worse
+  C Diagonal -15 67 -113 cost=6.55 worse
+  C Diagonal -17 67 -111 cost=6.55 OK
+  C Diagonal -17 67 -113 cost=6.55 OK
+  C Ascend -15 68 -112 cost=210.63 worse
+  C Ascend -17 68 -112 cost=210.63 OK
+  C Ascend -16 68 -111 cost=210.63 worse
+  C Ascend -16 68 -113 cost=210.63 OK
+  C Descend -15 66 -112 cost=22.63 worse
+  C Descend -17 66 -112 cost=22.63 OK
+  C Descend -16 66 -111 cost=22.63 worse
+  C Descend -16 66 -113 cost=22.63 OK
+  C Pillar -16 68 -112 cost=210.63 worse
+  C MineDown -16 66 -112 cost=22.63 worse
+E 80 -13 66 -110 g=31.898998 f=241.83823 via=Descend
+  C Traverse -12 66 -110 cost=22.63 worse
+  C Traverse -14 66 -110 cost=22.63 worse
+  C Traverse -13 66 -109 cost=22.63 worse
+  C Traverse -13 66 -111 cost=22.63 worse
+  C Ascend -12 67 -110 cost=4.63 worse
+  C Ascend -14 67 -110 cost=4.63 worse
+  C Ascend -13 67 -109 cost=4.63 worse
+  C Ascend -13 67 -111 cost=4.63 worse
+  C Pillar -13 67 -110 cost=210.63 worse
+E 81 -17 67 -113 g=35.474205 f=242.23807 via=Diagonal
+  C Traverse -16 67 -113 cost=4.63 worse
+  C Traverse -18 67 -113 cost=4.63 OK
+  C Traverse -17 67 -112 cost=4.63 worse
+  C Traverse -17 67 -114 cost=4.63 OK
+  C Diagonal -16 67 -112 cost=6.55 worse
+  C Diagonal -16 67 -114 cost=6.55 OK
+  C Diagonal -18 67 -112 cost=6.55 OK
+  C Diagonal -18 67 -114 cost=6.55 OK
+  C Ascend -16 68 -113 cost=210.63 worse
+  C Ascend -18 68 -113 cost=210.63 OK
+  C Ascend -17 68 -112 cost=210.63 worse
+  C Ascend -17 68 -114 cost=210.63 OK
+  C Descend -16 66 -113 cost=22.63 worse
+  C Descend -18 66 -113 cost=22.63 OK
+  C Descend -17 66 -112 cost=22.63 worse
+  C Descend -17 66 -114 cost=22.63 OK
+  C Pillar -17 68 -113 cost=210.63 OK
+  C MineDown -17 66 -113 cost=22.63 OK
+E 82 -17 67 -114 g=40.107204 f=237.60529 via=Traverse
+  C Traverse -16 67 -114 cost=4.63 worse
+  C Traverse -18 67 -114 cost=4.63 worse
+  C Traverse -17 67 -113 cost=4.63 worse
+  C Traverse -17 67 -115 cost=4.63 OK
+  C Diagonal -16 67 -113 cost=6.55 worse
+  C Diagonal -16 67 -115 cost=6.55 OK
+  C Diagonal -18 67 -113 cost=6.55 worse
+  C Diagonal -18 67 -115 cost=6.55 OK
+  C Ascend -16 68 -114 cost=210.63 OK
+  C Ascend -18 68 -114 cost=210.63 OK
+  C Ascend -17 68 -113 cost=210.63 worse
+  C Ascend -17 68 -115 cost=210.63 OK
+  C Descend -16 66 -114 cost=22.63 OK
+  C Descend -18 66 -114 cost=22.63 OK
+  C Descend -17 66 -113 cost=22.63 worse
+  C Descend -17 66 -115 cost=22.63 OK
+  C Pillar -17 68 -114 cost=210.63 worse
+  C MineDown -17 66 -114 cost=22.63 worse
+E 83 -17 67 -115 g=44.740204 f=232.97247 via=Traverse
+  C Traverse -16 67 -115 cost=4.63 worse
+  C Traverse -18 67 -115 cost=4.63 worse
+  C Traverse -17 67 -114 cost=4.63 worse
+  C Traverse -17 67 -116 cost=4.63 OK
+  C Diagonal -16 67 -114 cost=6.55 worse
+  C Diagonal -16 67 -116 cost=6.55 OK
+  C Diagonal -18 67 -114 cost=6.55 worse
+  C Diagonal -18 67 -116 cost=6.55 OK
+  C Ascend -16 68 -115 cost=210.63 OK
+  C Ascend -18 68 -115 cost=210.63 OK
+  C Ascend -17 68 -114 cost=210.63 worse
+  C Ascend -17 68 -116 cost=210.63 OK
+  C Descend -16 66 -115 cost=22.63 OK
+  C Descend -18 66 -115 cost=22.63 OK
+  C Descend -17 66 -114 cost=22.63 worse
+  C Descend -17 66 -116 cost=22.63 OK
+  C Pillar -17 68 -115 cost=210.63 worse
+  C MineDown -17 66 -115 cost=22.63 worse
+E 84 -17 67 -116 g=49.373203 f=228.33968 via=Traverse
+  C Traverse -16 67 -116 cost=4.63 worse
+  C Traverse -18 67 -116 cost=4.63 worse
+  C Traverse -17 67 -115 cost=4.63 worse
+  C Traverse -17 67 -117 cost=4.63 OK
+  C Diagonal -16 67 -115 cost=6.55 worse
+  C Diagonal -16 67 -117 cost=6.55 OK
+  C Diagonal -18 67 -115 cost=6.55 worse
+  C Diagonal -18 67 -117 cost=6.55 OK
+  C Ascend -16 68 -116 cost=210.63 OK
+  C Ascend -18 68 -116 cost=210.63 OK
+  C Ascend -17 68 -115 cost=210.63 worse
+  C Ascend -17 68 -117 cost=210.63 OK
+  C Descend -16 66 -116 cost=22.63 OK
+  C Descend -18 66 -116 cost=22.63 OK
+  C Descend -17 66 -115 cost=22.63 worse
+  C Descend -17 66 -117 cost=22.63 OK
+  C Pillar -17 68 -116 cost=210.63 worse
+  C MineDown -17 66 -116 cost=22.63 worse
+E 85 -17 67 -117 g=54.006203 f=223.70688 via=Traverse
+  C Traverse -16 67 -117 cost=4.63 worse
+  C Traverse -18 67 -117 cost=4.63 worse
+  C Traverse -17 67 -116 cost=4.63 worse
+  C Traverse -17 67 -118 cost=4.63 OK
+  C Diagonal -16 67 -116 cost=6.55 worse
+  C Diagonal -16 67 -118 cost=6.55 OK
+  C Diagonal -18 67 -116 cost=6.55 worse
+  C Diagonal -18 67 -118 cost=6.55 OK
+  C Ascend -16 68 -117 cost=210.63 OK
+  C Ascend -18 68 -117 cost=210.63 OK
+  C Ascend -17 68 -116 cost=210.63 worse
+  C Ascend -17 68 -118 cost=210.63 OK
+  C Descend -16 66 -117 cost=22.63 OK
+  C Descend -18 66 -117 cost=22.63 OK
+  C Descend -17 66 -116 cost=22.63 worse
+  C Descend -17 66 -118 cost=22.63 OK
+  C Pillar -17 68 -117 cost=210.63 worse
+  C MineDown -17 66 -117 cost=22.63 worse
+E 86 -17 67 -118 g=58.639202 f=219.0741 via=Traverse
+  C Traverse -16 67 -118 cost=4.63 worse
+  C Traverse -18 67 -118 cost=4.63 worse
+  C Traverse -17 67 -117 cost=4.63 worse
+  C Traverse -17 67 -119 cost=4.63 OK
+  C Diagonal -16 67 -117 cost=6.55 worse
+  C Diagonal -16 67 -119 cost=6.55 OK
+  C Diagonal -18 67 -117 cost=6.55 worse
+  C Diagonal -18 67 -119 cost=6.55 OK
+  C Ascend -16 68 -118 cost=210.63 OK
+  C Ascend -18 68 -118 cost=210.63 OK
+  C Ascend -17 68 -117 cost=210.63 worse
+  C Ascend -17 68 -119 cost=210.63 OK
+  C Descend -16 66 -118 cost=22.63 OK
+  C Descend -18 66 -118 cost=22.63 OK
+  C Descend -17 66 -117 cost=22.63 worse
+  C Descend -17 66 -119 cost=22.63 OK
+  C Pillar -17 68 -118 cost=210.63 worse
+  C MineDown -17 66 -118 cost=22.63 worse
+E 87 -17 67 -119 g=63.2722 f=214.44128 via=Traverse
+  C Traverse -16 67 -119 cost=4.63 worse
+  C Traverse -18 67 -119 cost=4.63 worse
+  C Traverse -17 67 -118 cost=4.63 worse
+  C Traverse -17 67 -120 cost=4.63 OK
+  C Diagonal -16 67 -118 cost=6.55 worse
+  C Diagonal -16 67 -120 cost=6.55 OK
+  C Diagonal -18 67 -118 cost=6.55 worse
+  C Diagonal -18 67 -120 cost=6.55 OK
+  C Ascend -16 68 -119 cost=210.63 OK
+  C Ascend -18 68 -119 cost=210.63 OK
+  C Ascend -17 68 -118 cost=210.63 worse
+  C Ascend -17 68 -120 cost=210.63 OK
+  C Descend -16 66 -119 cost=22.63 OK
+  C Descend -18 66 -119 cost=22.63 OK
+  C Descend -17 66 -118 cost=22.63 worse
+  C Descend -17 66 -120 cost=22.63 OK
+  C Pillar -17 68 -119 cost=210.63 worse
+  C MineDown -17 66 -119 cost=22.63 worse
+E 88 -17 67 -120 g=67.905205 f=209.8085 via=Traverse
+  C Traverse -16 67 -120 cost=4.63 worse
+  C Traverse -18 67 -120 cost=4.63 worse
+  C Traverse -17 67 -119 cost=4.63 worse
+  C Traverse -17 67 -121 cost=210.63 OK
+  C Diagonal -16 67 -119 cost=6.55 worse
+  C Diagonal -18 67 -119 cost=6.55 worse
+  C Ascend -16 68 -120 cost=210.63 OK
+  C Ascend -18 68 -120 cost=210.63 OK
+  C Ascend -17 68 -119 cost=210.63 worse
+  C Ascend -17 68 -121 cost=416.63 OK
+  C Descend -16 66 -120 cost=22.63 OK
+  C Descend -18 66 -120 cost=22.63 OK
+  C Descend -17 66 -119 cost=22.63 worse
+  C Descend -17 66 -121 cost=4.63 OK
+  C Pillar -17 68 -120 cost=210.63 worse
+  C MineDown -17 66 -120 cost=22.63 worse
+  C Parkour -17 66 -122 cost=17.63 OK
+  C Parkour -17 66 -123 cost=20.63 OK
+  C Parkour -17 66 -124 cost=23.63 OK
+  C DiagonalParkour -20 67 -123 cost=24.05 OK
+  C DiagonalDescend -16 66 -121 cost=6.55 OK
+  C DiagonalDescend -18 66 -121 cost=6.55 OK
+E 89 -17 66 -121 g=72.53821 f=195.90952 via=Descend
+  C Traverse -16 66 -121 cost=4.63 worse
+  C Traverse -18 66 -121 cost=4.63 worse
+  C Traverse -17 66 -120 cost=22.63 worse
+  C Traverse -17 66 -122 cost=4.63 OK
+  C Diagonal -16 66 -122 cost=6.55 OK
+  C Diagonal -18 66 -122 cost=6.55 OK
+  C Ascend -16 67 -121 cost=210.63 OK
+  C Ascend -18 67 -121 cost=210.63 OK
+  C Ascend -17 67 -120 cost=4.63 worse
+  C Ascend -17 67 -122 cost=210.63 OK
+  C Descend -16 65 -121 cost=22.63 OK
+  C Descend -18 65 -121 cost=22.63 OK
+  C Descend -17 65 -122 cost=22.63 OK
+  C Pillar -17 67 -121 cost=210.63 worse
+  C MineDown -17 65 -121 cost=22.63 OK
+E 90 -17 66 -122 g=77.17121 f=196.70459 via=Traverse
+  C Traverse -16 66 -122 cost=4.63 worse
+  C Traverse -18 66 -122 cost=4.63 worse
+  C Traverse -17 66 -121 cost=4.63 worse
+  C Traverse -17 66 -123 cost=4.63 OK
+  C Diagonal -16 66 -121 cost=6.55 worse
+  C Diagonal -16 66 -123 cost=6.55 OK
+  C Diagonal -18 66 -121 cost=6.55 worse
+  C Diagonal -18 66 -123 cost=6.55 OK
+  C Ascend -16 67 -122 cost=210.63 OK
+  C Ascend -18 67 -122 cost=210.63 OK
+  C Ascend -17 67 -121 cost=210.63 worse
+  C Ascend -17 67 -123 cost=210.63 OK
+  C Descend -16 65 -122 cost=22.63 OK
+  C Descend -18 65 -122 cost=22.63 OK
+  C Descend -17 65 -121 cost=22.63 worse
+  C Descend -17 65 -123 cost=22.63 OK
+  C Pillar -17 67 -122 cost=210.63 worse
+  C MineDown -17 65 -122 cost=22.63 worse
+E 91 -17 66 -123 g=81.804214 f=197.4997 via=Traverse
+  C Traverse -16 66 -123 cost=4.63 worse
+  C Traverse -18 66 -123 cost=4.63 worse
+  C Traverse -17 66 -122 cost=4.63 worse
+  C Traverse -17 66 -124 cost=4.63 OK
+  C Diagonal -16 66 -122 cost=6.55 worse
+  C Diagonal -16 66 -124 cost=6.55 OK
+  C Diagonal -18 66 -122 cost=6.55 worse
+  C Diagonal -18 66 -124 cost=6.55 OK
+  C Ascend -16 67 -123 cost=210.63 OK
+  C Ascend -18 67 -123 cost=210.63 OK
+  C Ascend -17 67 -122 cost=210.63 worse
+  C Ascend -17 67 -124 cost=210.63 OK
+  C Descend -16 65 -123 cost=22.63 OK
+  C Descend -18 65 -123 cost=22.63 OK
+  C Descend -17 65 -122 cost=22.63 worse
+  C Descend -17 65 -124 cost=22.63 OK
+  C Pillar -17 67 -123 cost=210.63 worse
+  C MineDown -17 65 -123 cost=22.63 worse
+E 92 -17 66 -124 g=86.43722 f=198.2948 via=Traverse
+  C Traverse -16 66 -124 cost=4.63 worse
+  C Traverse -18 66 -124 cost=4.63 worse
+  C Traverse -17 66 -123 cost=4.63 worse
+  C Traverse -17 66 -125 cost=4.63 OK
+  C Diagonal -16 66 -123 cost=6.55 worse
+  C Diagonal -16 66 -125 cost=6.55 OK
+  C Diagonal -18 66 -123 cost=6.55 worse
+  C Ascend -16 67 -124 cost=210.63 OK
+  C Ascend -18 67 -124 cost=210.63 OK
+  C Ascend -17 67 -123 cost=210.63 worse
+  C Ascend -17 67 -125 cost=210.63 OK
+  C Descend -16 65 -124 cost=22.63 OK
+  C Descend -18 65 -124 cost=22.63 OK
+  C Descend -17 65 -123 cost=22.63 worse
+  C Descend -17 65 -125 cost=22.63 OK
+  C Pillar -17 67 -124 cost=210.63 worse
+  C MineDown -17 65 -124 cost=22.63 worse
+  C DiagonalAscend -18 67 -125 cost=6.55 OK
+E 93 -17 66 -125 g=91.07022 f=199.0899 via=Traverse
+  C Traverse -16 66 -125 cost=4.63 worse
+  C Traverse -18 66 -125 cost=22.63 OK
+  C Traverse -17 66 -124 cost=4.63 worse
+  C Traverse -17 66 -126 cost=4.63 OK
+  C Diagonal -16 66 -124 cost=6.55 worse
+  C Diagonal -16 66 -126 cost=6.55 OK
+  C Ascend -16 67 -125 cost=210.63 OK
+  C Ascend -18 67 -125 cost=4.63 worse
+  C Ascend -17 67 -124 cost=210.63 worse
+  C Ascend -17 67 -126 cost=210.63 OK
+  C Descend -16 65 -125 cost=22.63 OK
+  C Descend -17 65 -124 cost=22.63 worse
+  C Descend -17 65 -126 cost=22.63 OK
+  C Pillar -17 67 -125 cost=210.63 worse
+  C MineDown -17 65 -125 cost=22.63 worse
+E 94 -17 66 -126 g=95.703224 f=199.885 via=Traverse
+  C Traverse -16 66 -126 cost=4.63 worse
+  C Traverse -18 66 -126 cost=22.63 OK
+  C Traverse -17 66 -125 cost=4.63 worse
+  C Traverse -17 66 -127 cost=4.63 OK
+  C Diagonal -16 66 -125 cost=6.55 worse
+  C Diagonal -16 66 -127 cost=6.55 OK
+  C Ascend -16 67 -126 cost=210.63 OK
+  C Ascend -18 67 -126 cost=4.63 OK
+  C Ascend -17 67 -125 cost=210.63 worse
+  C Ascend -17 67 -127 cost=210.63 OK
+  C Descend -16 65 -126 cost=22.63 OK
+  C Descend -17 65 -125 cost=22.63 worse
+  C Descend -17 65 -127 cost=22.63 OK
+  C Pillar -17 67 -126 cost=210.63 worse
+  C MineDown -17 65 -126 cost=22.63 worse
+E 95 -17 66 -127 g=100.33623 f=200.6801 via=Traverse
+  C Traverse -16 66 -127 cost=4.63 worse
+  C Traverse -18 66 -127 cost=22.63 OK
+  C Traverse -17 66 -126 cost=4.63 worse
+  C Traverse -17 66 -128 cost=4.63 OK
+  C Diagonal -16 66 -126 cost=6.55 worse
+  C Diagonal -16 66 -128 cost=6.55 OK
+  C Ascend -16 67 -127 cost=210.63 OK
+  C Ascend -18 67 -127 cost=4.63 OK
+  C Ascend -17 67 -126 cost=210.63 worse
+  C Ascend -17 67 -128 cost=210.63 OK
+  C Descend -16 65 -127 cost=22.63 OK
+  C Descend -17 65 -126 cost=22.63 worse
+  C Descend -17 65 -128 cost=22.63 OK
+  C Pillar -17 67 -127 cost=210.63 worse
+  C MineDown -17 65 -127 cost=22.63 worse
+E 96 -17 66 -128 g=104.96923 f=201.47519 via=Traverse
+  C Traverse -16 66 -128 cost=4.63 worse
+  C Traverse -18 66 -128 cost=22.63 OK
+  C Traverse -17 66 -127 cost=4.63 worse
+  C Traverse -17 66 -129 cost=4.63 OK
+  C Diagonal -16 66 -127 cost=6.55 worse
+  C Diagonal -16 66 -129 cost=6.55 OK
+  C Ascend -16 67 -128 cost=210.63 OK
+  C Ascend -18 67 -128 cost=4.63 OK
+  C Ascend -17 67 -127 cost=210.63 worse
+  C Ascend -17 67 -129 cost=210.63 OK
+  C Descend -16 65 -128 cost=22.63 OK
+  C Descend -17 65 -127 cost=22.63 worse
+  C Descend -17 65 -129 cost=22.63 OK
+  C Pillar -17 67 -128 cost=210.63 worse
+  C MineDown -17 65 -128 cost=22.63 worse
+E 97 -16 66 -129 g=111.52128 f=194.9224 via=Diagonal
+  C Traverse -15 66 -129 cost=4.63 OK
+  C Traverse -17 66 -129 cost=4.63 worse
+  C Traverse -16 66 -128 cost=4.63 worse
+  C Traverse -16 66 -130 cost=4.63 OK
+  C Diagonal -15 66 -128 cost=6.55 OK
+  C Diagonal -17 66 -128 cost=6.55 worse
+  C Diagonal -17 66 -130 cost=6.55 OK
+  C Ascend -15 67 -129 cost=210.63 OK
+  C Ascend -17 67 -129 cost=210.63 worse
+  C Ascend -16 67 -128 cost=210.63 worse
+  C Ascend -16 67 -130 cost=210.63 OK
+  C Descend -15 65 -129 cost=22.63 OK
+  C Descend -17 65 -129 cost=22.63 worse
+  C Descend -16 65 -128 cost=22.63 worse
+  C Descend -16 65 -130 cost=22.63 OK
+  C Pillar -16 67 -129 cost=210.63 OK
+  C MineDown -16 65 -129 cost=22.63 OK
+  C DiagonalDescend -15 65 -130 cost=6.55 OK
+E 98 -15 65 -130 g=118.073326 f=186.77959 via=DiagonalDescend
+  C Traverse -14 65 -130 cost=4.63 OK
+  C Traverse -16 65 -130 cost=22.63 worse
+  C Traverse -15 65 -129 cost=22.63 worse
+  C Traverse -15 65 -131 cost=4.63 OK
+  C Diagonal -14 65 -131 cost=6.55 OK
+  C Ascend -14 66 -130 cost=210.63 OK
+  C Ascend -16 66 -130 cost=4.63 worse
+  C Ascend -15 66 -129 cost=4.63 worse
+  C Ascend -15 66 -131 cost=210.63 OK
+  C Descend -14 64 -130 cost=22.63 OK
+  C Descend -15 64 -131 cost=22.63 OK
+  C Pillar -15 66 -130 cost=210.63 OK
+  C MineDown -15 64 -130 cost=22.63 OK
+E 99 -14 65 -130 g=122.70633 f=182.14563 via=Traverse
+  C Traverse -13 65 -130 cost=4.63 OK
+  C Traverse -15 65 -130 cost=4.63 worse
+  C Traverse -14 65 -129 cost=4.63 OK
+  C Traverse -14 65 -131 cost=4.63 worse
+  C Diagonal -13 65 -129 cost=6.55 OK
+  C Diagonal -13 65 -131 cost=6.55 OK
+  C Diagonal -15 65 -131 cost=6.55 worse
+  C Ascend -13 66 -130 cost=210.63 OK
+  C Ascend -15 66 -130 cost=210.63 worse
+  C Ascend -14 66 -129 cost=210.63 OK
+  C Ascend -14 66 -131 cost=210.63 OK
+  C Descend -13 64 -130 cost=22.63 OK
+  C Descend -15 64 -130 cost=22.63 worse
+  C Descend -14 64 -129 cost=22.63 OK
+  C Descend -14 64 -131 cost=22.63 OK
+  C Pillar -14 66 -130 cost=210.63 worse
+  C MineDown -14 64 -130 cost=22.63 worse
+  C DiagonalAscend -15 66 -129 cost=6.55 worse
+E 100 -13 65 -129 g=129.25838 f=175.5924 via=Diagonal
+  C Traverse -12 65 -129 cost=4.63 OK
+  C Traverse -14 65 -129 cost=4.63 worse
+  C Traverse -13 65 -128 cost=4.63 OK
+  C Traverse -13 65 -130 cost=4.63 worse
+  C Diagonal -12 65 -128 cost=6.55 OK
+  C Diagonal -14 65 -130 cost=6.55 worse
+  C Ascend -12 66 -129 cost=210.63 OK
+  C Ascend -14 66 -129 cost=210.63 worse
+  C Ascend -13 66 -128 cost=210.63 OK
+  C Ascend -13 66 -130 cost=210.63 worse
+  C Descend -12 64 -129 cost=22.63 OK
+  C Descend -14 64 -129 cost=22.63 worse
+  C Descend -13 64 -128 cost=22.63 OK
+  C Descend -13 64 -130 cost=22.63 worse
+  C Pillar -13 66 -129 cost=210.63 OK
+  C MineDown -13 64 -129 cost=22.63 OK
+  C DiagonalAscend -14 66 -128 cost=6.55 OK
+  C DiagonalDescend -12 64 -130 cost=6.55 OK
+E 101 -12 64 -130 g=135.81042 f=167.44966 via=DiagonalDescend
+  C Traverse -11 64 -130 cost=4.63 OK
+  C Traverse -13 64 -130 cost=22.63 worse
+  C Traverse -12 64 -129 cost=22.63 worse
+  C Traverse -12 64 -131 cost=4.63 OK
+  C Diagonal -11 64 -131 cost=6.55 OK
+  C Ascend -11 65 -130 cost=210.63 OK
+  C Ascend -13 65 -130 cost=4.63 worse
+  C Ascend -12 65 -129 cost=4.63 worse
+  C Ascend -12 65 -131 cost=210.63 OK
+  C Descend -11 63 -130 cost=22.63 OK
+  C Descend -12 63 -131 cost=22.63 OK
+  C Pillar -12 65 -130 cost=210.63 OK
+  C MineDown -12 63 -130 cost=22.63 OK
+E 102 -11 64 -130 g=140.44342 f=162.81567 via=Traverse
+  C Traverse -10 64 -130 cost=4.63 OK
+  C Traverse -12 64 -130 cost=4.63 worse
+  C Traverse -11 64 -129 cost=4.63 OK
+  C Traverse -11 64 -131 cost=4.63 worse
+  C Diagonal -10 64 -129 cost=6.55 OK
+  C Diagonal -10 64 -131 cost=6.55 OK
+  C Diagonal -12 64 -131 cost=6.55 worse
+  C Ascend -10 65 -130 cost=210.63 OK
+  C Ascend -12 65 -130 cost=210.63 worse
+  C Ascend -11 65 -129 cost=210.63 OK
+  C Ascend -11 65 -131 cost=210.63 OK
+  C Descend -10 63 -130 cost=22.63 OK
+  C Descend -12 63 -130 cost=22.63 worse
+  C Descend -11 63 -129 cost=22.63 OK
+  C Descend -11 63 -131 cost=22.63 OK
+  C Pillar -11 65 -130 cost=210.63 worse
+  C MineDown -11 63 -130 cost=22.63 worse
+  C DiagonalAscend -12 65 -129 cost=6.55 worse
+
+RESULT: 28wp cost=146.99547  expansions=103
+PATH: [Traverse(-13,68,-108) Traverse(-13,68,-109) Diagonal(-14,68,-110) Diagonal(-15,68,-111) Diagonal(-16,68,-112) Diagonal(-17,68,-113) Traverse(-17,68,-114) Traverse(-17,68,-115) Traverse(-17,68,-116) Traverse(-17,68,-117) Traverse(-17,68,-118) Traverse(-17,68,-119) Traverse(-17,68,-120) Descend(-17,67,-121) Traverse(-17,67,-122) Traverse(-17,67,-123) Traverse(-17,67,-124) Traverse(-17,67,-125) Traverse(-17,67,-126) Traverse(-17,67,-127) Traverse(-17,67,-128) Diagonal(-16,67,-129) DiagonalDescend(-15,66,-130) Traverse(-14,66,-130) Diagonal(-13,66,-129) DiagonalDescend(-12,65,-130) Traverse(-11,65,-130) Diagonal(-10,65,-129)]
