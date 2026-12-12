@@ -1,0 +1,99 @@
+Orebit REGION A* trace  start=BlockPos{x=-2, y=63, z=10}  goal=BlockPos{x=-35, y=61, z=-21}  caps=BotCaps[jumpHeight=1, safeFallDistance=4096, maxFallDistance=4096, takesDamage=false, costPerHitpoint=100.0, canBreak=true, canPlace=true, maxBreakHardness=255, allowUnbreakable=false, maxNodes=10000, greedyWeight=2.0, mayToggleDoors=true, boxedInScanRadius=3, mayFall=true, mayTrampleLand=false]  (FULL CASCADE — what /bot goto evaluates; expansions level-tagged 'E <seq> L<level>')
+
+== live cascade skeleton (cross-check) ==
+skeleton 5 steps  fragmentModel=true  committed=0  window=[0..3]  goalRegion=(-3,7,-2)  reachedGoal=true
+  CASCADE top=L0
+  L0 (driven):
+  S0 win     region=(-1,7,0) frag=1 kind=MIXED navSection=built  portal=none  center=(-8,56,8)[buried]
+  S1 win     region=(-1,7,-1) frag=1 kind=MIXED navSection=built  portal=(-12,62,-1)[stand]  center=(-8,56,-8)[buried]
+  S2 win     region=(-2,7,-1) frag=0 kind=MIXED navSection=built  portal=(-17,61,-9)[water]  center=(-24,56,-8)[buried]
+  S3 *TARGET region=(-2,7,-2) frag=0 kind=MIXED navSection=built  portal=(-25,61,-17)[water]  center=(-24,56,-24)[buried]
+  S4         region=(-3,7,-2) frag=63 kind=MIXED navSection=built  portal=(-35,61,-21)[water]  center=(-40,56,-24)[water]
+
+legend: 'E <seq> L<level> region=x,y,z frag=<f> g=<g> f=<f> [kind]' = one expansion (pop), in order;  '  C <kind> -> x,y,z frag=<f> cost=<c> crossing=wx,wy,wz <OK|worse>' = a candidate edge it emitted. kinds: walk|air-fall|air-pillar|solid-mine|water-swim|collapsed|unbuilt|mine-sibling|mine-fallback|mine-solid|dig-through.
+
+E 1 L0 region=-1,7,0 frag=1 g=0.0 f=45.254833 [mixed frags=2]
+  C mine-sibling -> -1,7,0 frag=0 cost=105.478264 crossing=-10,50,0 OK
+      ~ mine-sibling: walk=22.0 (22 blk) + dig=83.478264 ((2·10+12) blk × mine=2.6086957/blk) = 105.478264 ticks
+  C walk -> -2,7,0 frag=0 cost=12.506832 crossing=-17,62,7 OK
+      ~ traverse[swimH=11.736833 (octile 15.2426405×SWIM 0.77/blk) + down=1.0 (1×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C dig-through -> 0,7,0 frag=0 cost=131.34784 crossing=0,48,7 OK
+      ~ dig-through: walk=27.0 (27 blk) + dig=104.34783 ((2·13+14) blk × mine=2.6086957/blk) = 131.34784 ticks
+  C dig-through -> -1,6,0 frag=0 cost=79.0 crossing=-9,47,7 OK
+      ~ dig-through: walk=19.0 (19 blk) + dig=60.000004 ((2·4+15) blk × mine=2.6086957/blk) = 79.0 ticks
+  C walk -> -1,8,0 frag=0 cost=11.656833 crossing=-9,64,7 OK
+      ~ traverse[swimH=8.656833 (octile 11.2426405×SWIM 0.77/blk)]  +  cross[horiz=3.0 (octile 3.0×1.0/blk) + up=1.0 (1×STAIRS 1.0/blk)]
+  C walk -> -1,7,-1 frag=1 cost=11.659445 crossing=-12,62,-1 OK
+      ~ traverse[swimH=10.889444 (octile 14.142136×SWIM 0.77/blk) + down=1.0 (1×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C walk -> -1,7,1 frag=0 cost=10.8347225 crossing=-13,63,16 OK
+      ~ traverse[swimH=10.064722 (octile 13.071068×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+E 2 L0 region=-1,7,-1 frag=1 g=11.659445 f=47.43653 [mixed frags=2]
+  C mine-sibling -> -1,7,-1 frag=0 cost=95.652176 crossing=-10,50,-1 OK
+      ~ mine-sibling: walk=20.0 (20 blk) + dig=75.652176 ((2·9+11) blk × mine=2.6086957/blk) = 95.652176 ticks
+  C walk -> -2,7,-1 frag=0 cost=8.435778 crossing=-17,61,-9 OK
+      ~ traverse[swimH=7.4357777 (octile 9.656855×SWIM 0.77/blk) + down=2.0 (2×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk) + up=1.0 (1×STAIRS 1.0/blk)]
+  C dig-through -> 0,7,-1 frag=0 cost=127.739136 crossing=0,48,-9 OK
+      ~ dig-through: walk=26.0 (26 blk) + dig=101.739136 ((2·13+13) blk × mine=2.6086957/blk) = 127.739136 ticks
+  C dig-through -> -1,6,-1 frag=0 cost=75.39131 crossing=-9,47,-9 OK
+      ~ dig-through: walk=18.0 (18 blk) + dig=57.391308 ((2·4+14) blk × mine=2.6086957/blk) = 75.39131 ticks
+  C walk -> -1,8,-1 frag=0 cost=8.478944 crossing=-9,64,-9 OK
+      ~ traverse[swimH=6.478944 (octile 8.414213×SWIM 0.77/blk) + up=1.0 (1×STAIRS 1.0/blk)]  +  cross[horiz=2.0 (octile 2.0×1.0/blk) + up=1.0 (1×STAIRS 1.0/blk)]
+  C walk -> -1,7,-2 frag=0 cost=12.638945 crossing=-11,61,-17 OK
+      ~ traverse[swimH=11.868944 (octile 15.414213×SWIM 0.77/blk) + down=1.0 (1×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C walk -> -1,7,0 frag=1 cost=0.77 crossing=-12,62,0 OK
+      ~ traverse[swimH=0.0 (octile 0.0×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+E 3 L0 region=-2,7,-1 frag=0 g=20.095222 f=42.72264 [mixed frags=1]
+  C walk -> -3,7,-1 frag=0 cost=12.32 crossing=-33,62,-9 OK
+      ~ traverse[swimH=11.549999 (octile 15.0×SWIM 0.77/blk) + up=1.0 (1×STAIRS 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C walk -> -1,7,-1 frag=1 cost=1.0 crossing=-16,60,-9 OK
+      ~ traverse[swimH=0.0 (octile 0.0×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk) + down=1.0 (1×FALL 1.0/blk)]
+  C dig-through -> -2,6,-1 frag=0 cost=86.434784 crossing=-25,47,-9 OK
+      ~ dig-through: walk=16.0 (16 blk) + dig=70.434784 ((2·2+14) blk × mine=3.9130435/blk) = 86.434784 ticks
+  C air-pillar -> -2,8,-1 frag=0 cost=141.33218 crossing=-25,64,-9 OK
+  C walk -> -2,7,-2 frag=0 cost=9.162611 crossing=-25,61,-17 OK
+      ~ traverse[swimH=8.3926115 (octile 10.899495×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C walk -> -2,7,0 frag=0 cost=9.7115555 crossing=-25,62,0 OK
+      ~ traverse[swimH=8.7115555 (octile 11.313708×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk) + up=1.0 (1×STAIRS 1.0/blk)]
+E 4 L0 region=-2,7,-2 frag=0 g=29.257833 f=45.257835 [mixed frags=1]
+  C walk -> -3,7,-2 frag=3 cost=9.162611 crossing=-33,55,-25 OK
+      ~ traverse[swimH=8.3926115 (octile 10.899495×SWIM 0.77/blk) + down=6.0 (6×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C walk -> -1,7,-2 frag=0 cost=9.7115555 crossing=-16,56,-25 OK
+      ~ traverse[swimH=8.7115555 (octile 11.313708×SWIM 0.77/blk) + down=4.0 (4×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk) + down=1.0 (1×FALL 1.0/blk)]
+  C dig-through -> -2,6,-2 frag=0 cost=71.69565 crossing=-25,47,-25 OK
+      ~ dig-through: walk=13.0 (13 blk) + dig=58.695652 ((2·2+11) blk × mine=3.9130435/blk) = 71.69565 ticks
+  C air-pillar -> -2,8,-2 frag=0 cost=141.33218 crossing=-25,64,-25 OK
+  C walk -> -2,7,-3 frag=0 cost=12.32 crossing=-25,56,-33 OK
+      ~ traverse[swimH=11.549999 (octile 15.0×SWIM 0.77/blk) + down=5.0 (5×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C walk -> -2,7,-1 frag=0 cost=0.77 crossing=-25,61,-16 OK
+      ~ traverse[swimH=0.0 (octile 0.0×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C virtual-goal(walk from -2,7,-2 frag=0 g=29.257833) -> -3,7,-2 frag=63 cost=11.656855 crossing=-35,61,-21 OK
+E 5 L0 region=-3,7,-2 frag=3 g=38.420444 f=38.420444 [mixed frags=5]
+  C mine-sibling -> -3,7,-2 frag=0 cost=131.47827 crossing=-48,49,-21 OK
+      ~ mine-sibling: walk=18.0 (18 blk) + dig=113.478264 ((2·11+7) blk × mine=3.9130435/blk) = 131.47827 ticks
+  C mine-sibling -> -3,7,-2 frag=1 cost=117.73913 crossing=-48,50,-22 OK
+      ~ mine-sibling: walk=16.0 (16 blk) + dig=101.73913 ((2·10+6) blk × mine=3.9130435/blk) = 117.73913 ticks
+  C mine-sibling -> -3,7,-2 frag=2 cost=70.608696 crossing=-40,56,-24 OK
+      ~ mine-sibling: walk=8.0 (8 blk) + dig=62.608696 ((2·8+0) blk × mine=3.9130435/blk) = 70.608696 ticks
+  C mine-sibling -> -3,7,-2 frag=4 cost=70.608696 crossing=-40,56,-24 OK
+      ~ mine-sibling: walk=8.0 (8 blk) + dig=62.608696 ((2·8+0) blk × mine=3.9130435/blk) = 70.608696 ticks
+  C walk -> -4,7,-2 frag=0 cost=13.549999 crossing=-49,49,-25 OK
+      ~ traverse[swimH=11.549999 (octile 15.0×SWIM 0.77/blk) + down=4.0 (4×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk) + down=2.0 (2×FALL 1.0/blk)]
+  C walk -> -2,7,-2 frag=0 cost=0.77 crossing=-32,55,-25 OK
+      ~ traverse[swimH=0.0 (octile 0.0×SWIM 0.77/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C dig-through -> -3,6,-2 frag=0 cost=61.869564 crossing=-41,47,-25 OK
+      ~ dig-through: walk=11.0 (11 blk) + dig=50.869564 ((2·2+9) blk × mine=3.9130435/blk) = 61.869564 ticks
+  C air-pillar -> -3,8,-2 frag=0 cost=141.33218 crossing=-41,64,-25 OK
+  C walk -> -3,7,-3 frag=0 cost=9.3926115 crossing=-41,59,-33 OK
+      ~ traverse[swimH=8.3926115 (octile 10.899495×SWIM 0.77/blk) + up=3.0 (3×STAIRS 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk) + up=1.0 (1×STAIRS 1.0/blk)]
+  C walk -> -3,7,-1 frag=0 cost=9.481556 crossing=-41,54,-16 OK
+      ~ traverse[swimH=8.7115555 (octile 11.313708×SWIM 0.77/blk) + down=1.0 (1×FALL 1.0/blk)]  +  cross[swimH=0.77 (octile 1.0×SWIM 0.77/blk)]
+  C virtual-goal(walk from -3,7,-2 frag=3 g=38.420444) -> -3,7,-2 frag=63 cost=6.0 crossing=-35,61,-21 worse
+GOAL reached region=-3,7,-2 frag=63 g=40.91469
+
+RESULT: cascade top=L0
+  L0: 5 regions (reached goal region) committed=0
+    [0] region=-1,7,0 frag=1
+    [1] region=-1,7,-1 frag=1 crossing=BlockPos{x=-12, y=62, z=-1}
+    [2] region=-2,7,-1 frag=0 crossing=BlockPos{x=-17, y=61, z=-9}
+    [3] region=-2,7,-2 frag=0 crossing=BlockPos{x=-25, y=61, z=-17}
+    [4] region=-3,7,-2 frag=63 crossing=BlockPos{x=-35, y=61, z=-21}

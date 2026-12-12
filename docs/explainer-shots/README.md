@@ -1,93 +1,83 @@
-# Explainer screenshots
+# Explainer screenshots (second set, `p*` and `x-*` files)
 
-Real in-game captures of Orebit for the explainer PDF, taken 2026-12-12 from the repo's own dev
-run tasks. Nothing here is mocked up or edited; every PNG is an unmodified F2 screenshot at
-1920x1080, GUI scale 3.
+Real, unedited in-game captures taken 2026-12-12 for the explainer PDF. The earlier numbered set
+(`01-…` to `33-…`) is still in this folder and is described in `README-first-set.md`.
 
-## How these were captured
+## Applies to every shot
 
-- **Build:** the developer's local `main` at `01534b6` (newer than the commit this branch is based on; that newer work is not published here), Minecraft **26.2**, Fabric, JDK 25.
-- **Server:** `./gradlew :26.2:runServer` (dedicated server with the mod; fresh world, seed `orebit`,
-  creative default game mode, peaceful, `online-mode=false`).
-- **Client:** `./gradlew :26.2:runClient --args="--quickPlayMultiplayer 127.0.0.1:25565"` (player name
-  `Dev`, so the bot is `Dev_bot`). Orebit is server-side only, so the client is plain Fabric.
-- **World state:** `/time set 1000`, `/weather clear`, time/weather/mob-spawning gamerules frozen.
-- **Driving:** `/bot ...` commands were typed into the real chat box by script; the camera was placed
-  with `/tp ... facing entity Dev_bot` from the server console, and F2 was pressed by script.
+| | |
+|---|---|
+| Minecraft / loader | **26.2**, **Fabric** (fabric-loader 0.19.3, fabric-api), JDK 25 |
+| Source | branch **`main`**, commit **`01534b6`** (the developer's local `main`; it is newer than this branch's base commit and is not published here). No source file was changed. |
+| Mod jar | `orebit-1.0.0+26.2.jar`, built with `./gradlew :26.2:buildAndCollect` |
+| How the game was started | `./gradlew :26.2:runServer` (with an external Gradle init script that only moves the server's working folder) and `./gradlew :26.2:runClient --args="--quickPlayMultiplayer 127.0.0.1:25565"` |
+| Player / bot | `Dev` (operator, creative, usually hovering) / `Dev_bot` |
+| Picture | 1920x1080, GUI scale 3, Particles: All, F2 screenshots, HUD visible |
+| World | seed `orebit`, `/time set 1000`, `/weather clear`, time/weather/mob-spawning gamerules frozen, Peaceful (except the fight shot) |
+| Orebit config | generated defaults (`config/orebit.properties`), except where a shot says otherwise |
 
-Things in the pictures that are **not** Orebit, so nobody mistakes them for mod features:
+**Differences from the brief that apply to all shots**
 
-- The coordinate readout in the top-left corner is vanilla's debug overlay (it was already enabled
-  in this dev profile). It is handy for matching a shot to the command coordinates below.
-- "Saved screenshot as ..." chat lines are vanilla's reply to F2.
-- The first-person arm, hotbar and the occasional hovering viewpoint are the observing player
-  (creative mode, flying).
+- **Not a single-player world.** The game ran as a dedicated dev server on localhost with the dev
+  client joined to it. This let helper commands (camera placement, giving items, building props,
+  slowing the clock) go through the server console instead of the chat box, so the chat in every
+  picture contains only what a player typed and what the bot answered. The server address is not
+  visible in any picture.
+- **Camera** was placed with `/tp Dev … facing …` from the server console.
+- **Slow motion.** Where noted, `/tick rate N` (N between 1 and 5) was set for the moment of the
+  picture so a mid-action frame could be caught. It changes speed only.
+- "Typed command and reply" shots were made as the brief says: run the command, press T, press
+  Up, press F2.
+- "Saved screenshot as …" lines in a few pictures are vanilla's reply to F2. The "New Recipe(s)
+  Unlocked" toast in the swim shots is vanilla too.
+- Leftovers from earlier takes (thin cobblestone pillars, a plank shaft, a hut) are visible in the
+  background of some desert shots. They were all built by the bot or as props for other shots.
 
-Staging that was done, stated plainly:
+## Shots
 
-- `/tick rate 5` (or 8) was used during shots 13-15, 20-22, 28-29 to slow the game so a mid-action
-  frame could be caught. It changes speed only, not behaviour.
-- The two grey stone-brick platforms in shots 10-14 were placed with `/fill` as targets. Every
-  cobblestone block in those shots was placed by the bot.
-- The bot was handed a diamond pickaxe, shovel and axe with `/give` before shot 15.
-- Shots 18 and 19 (inside the tunnel) use a Night Vision effect on the observing player; without it
-  the tunnel is too dark to see.
-- In shot 27 the dropped log stack was moved onto the player with a command so it would be picked
-  up. In shot 33 the player was simply standing next to the drop and picked it up normally.
+Replies are quoted exactly as they appeared in chat.
 
-## Files
+| # | File | Commands typed in chat | Settings / staging | Bot's chat reply | Differences |
+|---|---|---|---|---|---|
+| 1 | `p02-follow.png` | `/bot follow` | Savanna; `/tick rate 4` for the frame | `Bot is now following you.` | none |
+| 2 | `p03-mods-folder.png` | none | Windows File Explorer showing a `mods` folder that holds only the built jar, selected | n/a | The folder is a **staged copy** (`C:\Users\Public\orebit-demo\.minecraft\mods`), made so no account name or other file is on screen. The picture is a capture of that one window, cropped to remove the navigation pane. |
+| 3 | `p03-spawn.png` | `/bot spawn` | Bot alive, standing | `Your bot is alive and well.` | none |
+| 4 | `p04-gather-1-ask.png` | `/bot gather iron 5` | Bot holds a stone pickaxe. The stone outcrop with six exposed iron ore blocks was **placed by command** as a prop. `/tick rate 4` | `gathering iron ×5…` | none |
+| 5 | `p04-gather-2-dig.png` | `/bot debug on`, `/bot gather iron 5` | Same outcrop, ore refilled; `/tick rate 3` | `Bot debug ON.` / `gathering iron ×5…` / `[bot] moving to S1/1 (-7,8,-5)` | Crack marks, orange flames on the chosen ore and red route dots are all visible. A blue column (doorway marker) is also in frame. |
+| 6 | `p04-gather-3-got.png` | `/bot gather iron 5` | Debug off; `/tick rate 2` after the line appeared | `got 5 iron — heading back.` | Separate run from shot 5 (ore refilled each time). The whole gather takes about 10 s. |
+| 7 | `p04-gather-4-back.png` | (same run as 6) | | `back with 5 iron.` | none |
+| 8 | `p04-find-report.png` | `/bot find iron`, `/bot report`, then T | | The report table: header row `resource near mid far global`, then 17 resource rows (sandstone … obsidian) | **Chat holds only 20 lines at this GUI scale**, so the `find` lines have scrolled off here. See next row. |
+| 8b | `p04-find-report-b.png` | (same, then Page Up) | | `nearest iron (5) — coords are the 16³ region CENTRE, not the ore cell:` and five `iron x~N in region @ … [LIVE: N exact, nearest …]` lines, then the first lines of the report | Extra file, added so the `find` numbers are readable. |
+| 9 | `p07-probe.png` | `/bot probe -114 68 -70` | Observer standing on plain stone (the prop outcrop); chat scrolled to the top of the reply with Page Up | `probe (-114,68,-70) as FLOOR cell:` / `cell: built navtype=1 standable=true passable=false damaging=false transitSlow=none climbable=false portal=false protected=false hardness=8 breakable=true` / `flags=0xc headroom=jump CLEARABLE_HAZARD=false SLOW_TRANSIT=false RISKS_GRAVITY=false HAS_FLUID_NEIGHBOR=false` / two `body y+N:` lines / `bodyTransitCost(flags-gated)=0.0` / `caps: …` / `protectedBlocks: …` | The reply ends with the full protected-blocks list (about 55 more wrapped lines), which continues below the visible area. |
+| 10 | `p09-stairs.png` | `/bot goto 48 94 170` | Natural terraced hill; `/tick rate 5` | `Bot heading to 48 94 170.` | none |
+| 11 | `p09-ladder.png` | `/bot goto -5 72 20` | Shaft of oak planks 3x3x8 with a ladder inside, placed as a prop. The side facing the camera is **glass** so the bot can be seen (glass is protected too). `/tick rate 3` | `Bot heading to -5 72 20.` | The bot climbed the ladder to the top and did not dig or pillar. |
+| 12 | `p09-pillar.png` | `/bot goto -28 76 -126` (bot started at y=66) | Flat sand | `Bot heading to -28 76 -126.` (not in frame) | Chat is empty in this picture; it was taken after the climb finished. |
+| 13 | `p09-sprint-swim.png` | `/bot goto 0 64 10` | Bay about 50 blocks wide; camera under water; `/tick rate 4` | `Bot heading to 0 64 10.` (not in frame) | Head-on underwater view; it is dim, as it is in game. |
+| 13b | `p09-sprint-swim-b.png` | (same crossing) | Camera at the waterline | | Extra file: side view of the bot lying flat just under the surface. |
+| 14 | `p10-route-dots.png` | `/bot debug on`, `/bot goto 48 94 170` | Same hill as shot 10, from the side; `/tick rate 4` | `Bot debug ON.` / `Bot heading to 48 94 170.` / `[bot] moving to S3/3 (3,9,10)` | The bot is small (lower right). Also in frame: a white dotted line and an orange column from the region overlay, and a blue column. |
+| 15 | `p11-tower.png` | `/bot debug on`, `/bot goto -34 97 -132` (bot started at y=67) | Flat sand; `/tick rate 3` | `Bot debug ON.` / `Bot heading to -34 97 -132.` / `[bot] moving to S2/2 (-3,10,-9)` | none. Red dots run straight up above the bot; ground visible. |
+| 16 | `p12-skeleton.png` | `/bot goto -190 65 -128` (debug still on) | 146 blocks over desert and savanna; `/tick rate 3` | `Bot heading to -190 65 -128.` / `[bot] moving to S2/8 (-5,8,-8)` | Visible: green column, white connector line, one orange column in the distance, one blue column, red route. **No white columns** for later regions: the particles are only sent near the observer, and the later regions were farther away. |
+| 16b | `p12-skeleton-b.png` | (same journey, a few seconds later) | Higher camera | adds `[bot] moving to S5/8 (-8,8,-8) [digging through to buried crossing]` | Second view as allowed by the brief. Fewer markers in frame than the first. |
+| 17 | `p14-pillar-1-jump.png`, `p14-pillar-2-place.png`, `p14-pillar-3-land.png` | `/bot goto -22 78 -114` | Fixed camera; `/tick rate 1`, frames taken about one game tick apart; chat cleared between frames | `Bot heading to -22 78 -114.` (not in frame) | One pillar step (y 70 to 71): feet in the air above the old block / new block placed under it, arm coming down / standing on it. An older pillar is in the background. |
+| 18 | `p14-dig.png` | `/bot mine 2 65 6` | Stone wall placed as a prop; stone pickaxe; `/tick rate 3` | `Bot mining 2 65 6.` (then `[bot] mined (2,65,6)` after the frame) | Crack marks are visible but partly behind the pickaxe. |
+| 19 | `p16-farm.png` | `/bot farm` | 9x9 hydrated farmland with a water block in the middle and wheat (ripe and unripe rows), placed by command. Bot given an iron hoe and 16 wheat seeds and put in the field. | `farming around 12,63,14…` / `farm: harvested 53, planted 53, tilled 0 — watching the farm.` | Between the two lines the bot also printed four `[bot] path blocked — invalidating a region crossing and rerouting.` lines. They are in the picture. |
+| 19b | `p16-farm-working.png` | `/bot farm` (first run) | | `farming around 12,63,14…` and vanilla's `Dev_bot has made the advancement [A Seedy Place]` | Extra file: the bot mid-harvest. |
+| 20 | `p16-build.png` | `/bot build house -6 64 4` | `orebit-schematics/house.litematic` in the server folder: an **original** 5x4x5 hut (71 blocks) generated for this purpose; a copy is in this folder. Bot given 64 oak planks, 16 cobblestone, 8 glass. | `building 'house' (71 blocks) at -6,64,4…` | The whole build takes about 6 s, so "half finished" is one frame taken 3 s in. |
+| 20b | `p16-build-done.png` | (same) | | `build done — placed 71, cleared 0.` | The bot is inside the hut (name tag visible through the wall). |
+| 21 | `p16-craft.png` | `/bot craft torch 8` | Bot given 8 coal, 8 sticks, 4 oak planks | `crafting torch ×8…` / `crafted 8 torch.` | The bot was still holding the stone pickaxe from the previous shot. |
+| 22 | `p16-fight.png` | none (the zombie was summoned from the server console) | `survival.takesDamage=true`, `combat.defend=true`, config reloaded; iron sword; `/time set 14000` (night); difficulty Normal; one zombie; observer in creative; `/tick rate 5`. **takesDamage was set back to false afterwards.** | `[bot] defending myself — Zombie!` | The bot is striking the zombie (zombie flashes red). The chat also carries five "Saved screenshot" lines because this is the sixth frame of a burst. It is night, so the picture is dark. |
+| 22b | `p16-fight-b.png` | (same fight, earlier frame) | | same line | Extra file: the zombie approaching, cleaner chat. |
+| 23 | `p16-roam.png` | `/bot roam 64` | Savanna with small ledges | `Bot is off exploring (within 64 blocks, and it won't walk off any ledges). Use /bot stay or /bot follow to call it off.` / `roaming to (-93,68,-140) (58m from where I started).` / `roaming to (-46,67,-155) (29m from where I started).` | The bot is at the right edge of the frame; it ran past the camera. |
+| 24 | `x-trace-files.png` | `/bot trace -30 67 -128` (run from the server console as `Dev`) | | `A* trace (start=bot, goal=(-30,66,-128)) written to baseline=40 expansions → orebit-trace.txt   |   region-heuristic=131 expansions → orebit-trace-region.txt  (field pillar=45.79/blk vs stand-in 2.29)` | **Not an editor.** The first 30 lines were printed in a plain terminal window and that window was captured. Long lines wrap, so the picture shows roughly lines 13 to 30. The files themselves are here: `orebit-trace.txt`, `orebit-trace-region.txt`, and `orebit-region-trace.txt` (from `/bot rtrace`). |
+| 25 | `x-verbose.png` | `/bot debug verbose on`, `/bot goto 0 64 10`, then T | Bay crossing; `/tick rate 4` | `Bot debug verbose ON — announcing the executing movement + medium per change.` (scrolled off), then many `[bot] seam: k=…` lines, `[bot] drive: SEAM-PAUSE (holding centered at terminal step 8)` and `[bot] swim STAND->PRONE sprint=true inWater=true underWater=true vy=-0.014 move=StartSprintSwim steered=true` | Verbose prints far more than the movement name; most lines are `seam:` progress lines. |
 
-| File | Command run | What is happening |
-|---|---|---|
-| `01-spawn-command-typed.png` | `/bot spawn` (typed, not yet sent) | Chat box open with the command. The bot had been killed first (`/kill Dev_bot`, visible as "Dev_bot was killed"), so no bot is in the world. |
-| `02-spawn-bot-standing.png` | `/bot spawn` | Replies "Dev_bot joined the game" and "Bot respawned."; the bot stands next to the player. (Normally the bot spawns automatically when its owner joins; `/bot spawn` is the recovery command.) |
-| `03-chat-replies-and-refusals.png` | `/bot stay`, `/bot spawn`, `/bot gather unobtainium 3`, `/bot find diamond`, `/bot mine ~ ~40 ~` | Chat history with one reply per command: "Bot will stay here."; the **refusal** "Your bot is alive and well."; the **error** "unknown output 'unobtainium' (try: cobblestone, stone, iron, ...)"; the `find` table of nearest diamond regions; "Bot mining ..." / "[bot] mined ...". The tall cobblestone column behind the bot is what it built to reach the block 40 above it. `/bot report` is typed, not yet sent. |
-| `04-report-and-command-suggestions.png` | `/bot report`, then `/bot ` typed | The resource "compass" table (near / mid / far / global counts per resource) and vanilla tab-completion listing the `/bot` subcommands. |
-| `05-walking-uneven-ground-a.png` | `/bot goto -30 67 -130` | Reply "Bot heading to -30 67 -130."; the bot running along sand terraces. |
-| `06-walking-uneven-ground-b.png` | (same journey, ~4 s later) | Further along, stepping up the terraces between cacti. It reached the goal, 82 blocks away, in under 25 s. |
-| `07-water-crossing-swimming-a.png` | `/bot goto 0 64 10` | Reply in chat; the bot wading into the bay from the north shore. |
-| `08-water-crossing-swimming-b.png` | (same journey) | The bot swimming submerged (prone sprint-swim) across the bay. |
-| `09-water-crossing-arrived.png` | (same journey) | The bot standing on the far shore at the goal, about 66 blocks from where it started, roughly 30 s later. |
-| `10-pillaring-up-a.png` | `/bot goto 11 72 15` | Goal is the top of a floating platform 6 blocks above the sand. The bot has just placed its first cobblestone block. |
-| `11-pillaring-up-b.png` | (same journey) | The bot on top of the cobblestone pillar it built, about to step across to the platform. |
-| `12-pillaring-up-arrived.png` | (same journey) | The bot standing on the platform; the pillar it left behind is in the foreground. The whole climb took a few seconds. |
-| `13-bridging-gap-a.png` | `/bot goto 21 72 15` | Goal is a second platform across a 7-block gap. The bot is laying cobblestone outwards from the first platform. |
-| `14-bridging-gap-b.png` | (same journey) | The bot bridged four blocks and is caught mid-air jumping the remaining gap to the second platform. |
-| `15-mining-staircase-start.png` | `/bot goto 34 50 30` | Goal is a cell 15 blocks underground. The bot is digging down into the sand; the opening it has cut is visible around it. |
-| `16-mining-staircase-result-from-entrance.png` | (after arrival) | The tunnel mouth seen from the surface. |
-| `18-mining-staircase-looking-down.png` | (after arrival) | Inside the result: a one-wide staircase the bot dug from y=64 down to y=50, looking down it. Night Vision on the observer. |
-| `19-mining-tunnel-bot-at-goal.png` | (after arrival) | The level tunnel at the bottom, with the bot standing at the goal cell. Night Vision on the observer. |
-| `20-gather-command-typed.png` | `/bot gather wood 6` (typed, not yet sent) | Chat box with the gather command. |
-| `21-gather-wood-chopping-a.png` | `/bot gather wood 6` | The bot standing on cobblestone it placed, swinging a diamond axe at an acacia trunk under the canopy. The lower trunk is already gone. |
-| `22-gather-wood-chopping-b.png` | (same task) | Earlier in the same task: the bot under the cut trunk, reaching up for the next log. |
-| `23-gather-wood-heading-back.png` | `/bot gather wood 3` (the first run) | Chat shows "gathering wood x3...", "got 3 wood - heading back."; the bot is running back to where the command was issued, axe in hand. This whole run took about 6 s. |
-| `24-gather-wedged-hopping-under-canopy.png` | (the `wood 6` run) | **A failure.** After 4 of the 6 logs the bot stopped making progress and hopped in place under the canopy for over 40 s until `/bot stay` was sent. See "What did not work". |
-| `25-handover-drop-wood.png` | `/bot here`, `/bot stay`, `/bot drop wood` | Replies "Bot teleported to you.", "Bot will stay here.", "dropped 7 items (wood)". This is how the bot hands items over: it tosses them on the ground. |
-| `26-handover-logs-on-ground.png` | (after the drop) | The dropped acacia log stack lying on the sand in front of the bot. |
-| `27-handover-logs-in-player-hotbar.png` | (after pickup) | The player's hotbar now holds the 7 acacia logs. |
-| `28-debug-overlay-path-particles-a.png` | `/bot debug on`, `/bot goto -30 67 -130` | The mod's debug overlay, drawn with particles, just after the journey starts. |
-| `29-debug-overlay-path-particles-b.png` | (same journey) | The clearest view of the overlay: the red line is the bot's current block-level path, the white dotted line is the coarse region route, the coloured vertical beams are waypoint markers. Chat shows the debug progress lines ("[bot] moving to S2/8 ..."). |
-| `30-diagnostics-stats.png` | `/bot stats`; `/bot probe -30 66 -130` typed | The journey statistics table (searches, partial paths, replans, distance, route efficiency). Note the "expansions total / max" values (4295017342 / 2147483647) look like a counter overflow rather than real counts. |
-| `32-gather-iron-returned.png` | `/bot config reload`, `/bot find iron`, `/bot gather iron 3`; `/bot drop iron` typed | Full chat history of an underground ore run: the config-reload echo, the `find iron` table, "gathering iron x3...", "Dev_bot has made the advancement [Stone Age]", "got 3 iron - heading back.", "back with 3 iron." The bot went about 55 blocks away and down to y=31, then walked back, in a little over 2 minutes. |
-| `33-handover-raw-iron-dropped.png` | `/bot drop iron` | Reply "dropped 3 items (iron)"; the 3 raw iron are in the player's hotbar next to the logs, with vanilla's "New Recipe(s) Unlocked" toast. |
-| `orebit.properties` | (none) | The config file exactly as the mod generated it on first server start (`<server dir>/config/orebit.properties`). This is the file a server owner edits; `/bot config reload` applies changes. |
-| `game-log-gather-wood.txt` | `/bot gather wood 3`, then `/bot gather wood 6` | 27 lines of the server log covering the two wood-gathering runs (debug off): path searches with timings, the blocks broken, and the per-journey `NAVSTATS` summaries. Only the timestamped lines are kept; the indented per-search candidate dumps between them are left out. |
+## Missing or different, in short
 
-The "wow" moments, in my judgement: shot 14 (the bot builds a bridge only as far as it needs to and
-jumps the rest), shot 29 (the planner's route drawn in the world), and shot 32 (one typed command
-sends the bot underground for ore and it comes back with it).
-
-## What did not work or does not exist
-
-- **LLM / natural-language commands: not implemented.** There is no shot of it because there is
-  nothing to run. The natural-language pipeline exists in this repo only as design notes; the only
-  way to command the bot today is the `/bot` command.
-- **No custom screen or HUD.** The mod is server-side and draws no GUI. Its only visuals are chat
-  replies and the particle overlay from `/bot debug on` (shots 28-29).
-- **No chest or inventory screen for the bot.** There is no command that shows the bot's inventory
-  or stores items in a chest. Hand-over is `/bot drop ...` (shots 25-27, 33).
-- **The second wood run stalled** (shot 24): asked for 6 logs, the bot collected 4 and then hopped
-  in place until told to stop. The first run (3 logs) and the iron run completed normally.
-- **No mid-dig shot from inside the tunnel.** One attempt put the camera inside a block and was
-  discarded; the dig is shown at its start (15) and as the finished result (16, 18, 19).
-- Not attempted: `/bot follow`, `/bot roam`, `/bot craft`, `/bot farm`, `/bot build`, combat.
+- Nothing on the list is missing.
+- Not single-player (dedicated local server); see top.
+- Shot 2 is a staged folder; shot 24 is a terminal window, not an editor.
+- Shot 8 needed a second picture because chat shows 20 lines.
+- Shot 12 has no chat; shots 13 and 17 do not show the `goto` reply.
+- Shot 16 shows no white "later" columns.
+- Shot 22's chat has extra screenshot lines and the scene is dark.
+- Props placed by command: iron-ore outcrop (4-7, 9), ladder shaft (11), stone wall (18), wheat field (19). Items were given to the bot by command.
