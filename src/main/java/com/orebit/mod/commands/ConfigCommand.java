@@ -33,6 +33,7 @@ public final class ConfigCommand implements BotCommand {
                             + "(maxNodes=" + c.maxNodes() + ", greedyWeight=" + c.greedyWeight()
                             + ", costPerHitpoint=" + c.costPerHitpoint()
                             + ", shellCheapTicksPerBlock=" + c.shellCheapTicksPerBlock()
+                            + ", stringPullShellShare=" + c.stringPullShellShare()
                             + ", canMine=" + c.canMine() + ", canPlace=" + c.canPlace() + ").");
                     return 1;
                 })));

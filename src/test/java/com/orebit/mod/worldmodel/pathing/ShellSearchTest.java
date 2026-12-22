@@ -301,10 +301,10 @@ class ShellSearchTest {
     // Random worlds: completeness parity and the price in route cost
     // ---------------------------------------------------------------------------------------------
 
-    private static final int R_MINC = -2, R_MAXC = 2, R_LO = -32 + 8, R_HI = 47 - 8;
+    static final int R_MINC = -2, R_MAXC = 2, R_LO = -32 + 8, R_HI = 47 - 8;
 
     /** A seeded 64x64 plain with random walls, ponds and raised blocks. */
-    private static FloodScenes.BlockFn randomWorld(long seed) {
+    static FloodScenes.BlockFn randomWorld(long seed) {
         Random r = new Random(seed);
         final int n = R_HI - R_LO + 1;
         final byte[] cell = new byte[n * n];           // 0 floor, 1 wall, 2 pond, 3 step
@@ -335,7 +335,7 @@ class ShellSearchTest {
         };
     }
 
-    private static BotCaps caps(float weight) {
+    static BotCaps caps(float weight) {
         return new BotCaps(1, BotCaps.DEFAULT_SAFE_FALL, BotCaps.DEFAULT_MAX_FALL, true,
                 BotCaps.DEFAULT_COST_PER_HITPOINT, false, false, BotCaps.UNBREAKABLE, false,
                 FloodScenes.NODE_CAP, weight);
@@ -391,7 +391,7 @@ class ShellSearchTest {
     }
 
     /** A random plain-floor cell (floor at y=4, two air cells above). */
-    private static BlockPos randomFloor(FloodScenes.BlockFn fn, Random r) {
+    static BlockPos randomFloor(FloodScenes.BlockFn fn, Random r) {
         for (int tries = 0; tries < 50; tries++) {
             int x = R_LO + r.nextInt(R_HI - R_LO + 1), z = R_LO + r.nextInt(R_HI - R_LO + 1);
             BlockState floor = fn.at(x, 4, z), feet = fn.at(x, 5, z);

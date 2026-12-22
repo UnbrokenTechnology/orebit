@@ -254,6 +254,12 @@ public record BotCaps(
     public static final float DEFAULT_SHELL_CHEAP_TICKS_PER_BLOCK = 8.0f;
 
     /**
+     * Default share of shell-scan steps from which a found route is string-pulled (config
+     * {@code pathing.stringPullShellShare}; see {@code BlockPathfinder.STRING_PULL_SHELL_SHARE}).
+     */
+    public static final float DEFAULT_STRING_PULL_SHELL_SHARE = 0.1f;
+
+    /**
      * Walk + jump 1, no break/place, conservative 3-block safe fall — the Tier 1 default. Carries the
      * default search params (10k nodes, weight 2.0) and an unbreakable cap (moot with {@code canBreak}
      * false). {@code takesDamage} is {@code true} for consistency with the mortal fall window this preset

@@ -187,6 +187,14 @@ public final class ConfigKeys {
     public static final String PATHING_SHELL_CHEAP_TICKS_PER_BLOCK = "pathing.shellCheapTicksPerBlock";
 
     /**
+     * When a found route is STRING-PULLED (straightened by shortcuts re-checked with real moves): when at
+     * least this share of its steps came from the shell scan (default {@code 0.1}; {@code 0} = always, any
+     * value above {@code 1} = never). See {@code BlockPathfinder.STRING_PULL_SHELL_SHARE}. Read per search —
+     * {@code /bot config reload} applies it.
+     */
+    public static final String PATHING_STRING_PULL_SHELL_SHARE = "pathing.stringPullShellShare";
+
+    /**
      * {@code int >= 1} — per-level per-tick <b>COUNT BACKSTOP</b> on NavGrid chunk builds (drained at
      * tick-end from the chunk-load queue). <b>No longer the primary gate</b> — that is now the wall-clock
      * {@link #PATHING_CHUNK_BUILD_BUDGET_MS}. This is the safety ceiling that keeps a burst of cheap all-air

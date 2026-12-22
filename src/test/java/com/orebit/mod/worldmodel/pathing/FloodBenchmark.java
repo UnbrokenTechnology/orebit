@@ -19,6 +19,7 @@ import org.openjdk.jmh.infra.Blackhole;
 import com.orebit.mod.Debug;
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan;
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder;
+import com.orebit.mod.pathfinding.blockpathfinder.BotCaps;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -44,6 +45,10 @@ public class FloodBenchmark {
             "WALLHUG", "FOREST"})
     private String scenario;
 
+    /** String-pulling: the default condition, or off. */
+    @Param({"auto", "never"})
+    private String pull;
+
     private static boolean bootstrapped;
     private FloodScenes.Scene scene;
     private NavGridView grid;
@@ -60,6 +65,7 @@ public class FloodBenchmark {
         scene = FloodScenes.all().get(scenario);
         if (scene == null) throw new IllegalArgumentException("unknown scenario: " + scenario);
         grid = scene.build();
+        BlockPathfinder.STRING_PULL_SHELL_SHARE = pull.equals("never") ? 2f : BotCaps.DEFAULT_STRING_PULL_SHELL_SHARE;
         BlockPathPlan plan = BlockPathfinder.findPath(grid, scene.start(), scene.goal(), scene.caps(), null);
         System.out.println("[FloodBenchmark] " + scenario + " sanity: found=" + (plan != null)
                 + " partial=" + BlockPathfinder.lastWasPartial()

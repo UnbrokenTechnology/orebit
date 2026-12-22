@@ -103,6 +103,8 @@ public final class ConfigLoader {
         // like the bakes below; read once at the start of each search, so the drain above makes it atomic.
         com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder.SHELL_CHEAP_TICKS_PER_BLOCK =
                 c.shellCheapTicksPerBlock();
+        com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder.STRING_PULL_SHELL_SHARE =
+                c.stringPullShellShare();
         // Planner-side protected-block awareness: fold mining.protectedBlocks into the NavBlock
         // classification fingerprint (the PROTECTED descriptor bit), splitting matching states into
         // protected navtypes. This is the FIRST active use of NavBlock on a live server, so it triggers
@@ -306,6 +308,10 @@ public final class ConfigLoader {
             line(w, "# edge of the cheap area (walls, banks, ledges), so open water or open ground is scanned");
             line(w, "# along its perimeter instead of flooded. 0 turns the shell search off.");
             kv(w, ConfigKeys.PATHING_SHELL_CHEAP_TICKS_PER_BLOCK, d.shellCheapTicksPerBlock());
+            line(w, "# String-pulling: routes found by the shell search hug walls and banks. When at least this");
+            line(w, "# share of a route's steps came from that scan, the route is straightened by shortcuts, each");
+            line(w, "# one re-checked with real moves and taken only when cheaper. 0 = always, 2 = never.");
+            kv(w, ConfigKeys.PATHING_STRING_PULL_SHELL_SHARE, d.stringPullShellShare());
             line(w, "# Per-tick COUNT BACKSTOP on NavGrid chunk builds per level (>= 1). No longer the primary");
             line(w, "# gate -- the wall-clock budget below is. This ceiling just keeps a burst of cheap all-air");
             line(w, "# columns from draining unbounded within the time budget. Raise on a strong/multi-core host");

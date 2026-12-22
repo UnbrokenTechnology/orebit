@@ -193,7 +193,7 @@ public final class BlockPathfinder {
      */
     static final int TIME_MODE_NODE_BACKSTOP = 262_144;
 
-    private static void trace(String line) {
+    static void trace(String line) {
         java.io.Writer w = TRACE_OUT;
         if (w == null) return;
         try { w.write(line); w.write('\n'); } catch (java.io.IOException ignored) { }
@@ -311,8 +311,9 @@ public final class BlockPathfinder {
      *
      * <h3>What it costs (measured, FloodSceneTableTest / ShellSearchTest, 2026-12-21)</h3>
      * Routes hug the shell: LAKE 233k → 21k expansions at +51% route cost, YARD 14.0k → 1.7k at +83%;
-     * 240 random walled/ponded worlds −11% expansions at +0.9% total cost (worst pair +38%). No
-     * string-pulling pass exists yet. An exit no shell touches (ISLAND_BEHIND) costs the plain search plus
+     * 240 random walled/ponded worlds −11% expansions at +0.9% total cost (worst pair +38%). Those
+     * are the raw routes; {@link StringPull} then straightens the ones that relied on the scan (LAKE back to
+     * the plain search's cost, YARD just under it — see {@link #STRING_PULL_SHELL_SHARE}). An exit no shell touches (ISLAND_BEHIND) costs the plain search plus
      * the wasted scan (+9%). PLATEAU (Pillar available everywhere) 7,953 → 5,619 at the same
      * cost. With the switch off the search is the pre-shell search
      * exactly; with it on and nothing gated the routes are the same and only provably redundant second
@@ -426,6 +427,48 @@ public final class BlockPathfinder {
         return LAST_SHELL_TL.get()[1] != 0;
     }
 
+    /**
+     * String-pulling ({@link StringPull}) runs on a found route when at least this share of its steps came
+     * from the shell scan ({@link #shellShare}); {@code 0} = always, above {@code 1} = never. Config
+     * {@code pathing.stringPullShellShare}, pushed in by {@code ConfigLoader.install}, read once per search.
+     *
+     * <p>Why a share, and why 0.1 (StringPullTableTest, 2026-12-21): it is 0 on the ordinary scenes, 0.19 on
+     * WALLHUG, 0.64 to 0.76 on LAKE / LAKE_BIG / YARD. Of 479 routes in walled and ponded worlds not used to
+     * choose it, 391 are at exactly 0, where pulling gains 0.5%; the 62 at or above 0.1 gain 7.5%.
+     */
+    public static volatile float STRING_PULL_SHELL_SHARE = BotCaps.DEFAULT_STRING_PULL_SHELL_SHARE;
+
+    /** What this thread's last search did about string-pulling (all zero when no route was found). */
+    public static final class PullStats {
+        /** Share of the found route's steps that came from the shell scan, 0..1. */
+        public float shellShare;
+        /** Did the post-pass run? */
+        public boolean ran;
+        /** Nodes the post-pass expanded (not part of {@link #lastExpansions()}). */
+        public int expansions;
+        /** Shortcuts spliced in, and the route ticks they saved. */
+        public int cuts;
+        public float saved;
+        /** Wall time of the post-pass. */
+        public long nanos;
+
+        private void reset() {
+            shellShare = 0f;
+            ran = false;
+            expansions = 0;
+            cuts = 0;
+            saved = 0f;
+            nanos = 0L;
+        }
+    }
+
+    private static final ThreadLocal<PullStats> LAST_PULL_TL = ThreadLocal.withInitial(PullStats::new);
+
+    /** String-pulling telemetry of this thread's most recent search (live object: read before the next one). */
+    public static PullStats lastPull() {
+        return LAST_PULL_TL.get();
+    }
+
     // NOTE (E1/E2, 2026-07): a per-pop edit-bbox relevance gate was implemented, measured, and DELETED
     // per protocol (design doc deleted post-refutation; rationale in docs/Optimizations/08_measure_everything.md):
     // a counter probe put the envelope-disjoint pop
@@ -480,7 +523,7 @@ public final class BlockPathfinder {
     // UNITS: the tie term is H_TIE × (perpendicular distance in BLOCKS, ~0..D) — block units, not ticks. At
     // 0.001 × blocks it stays a sub-tick nudge, far below the ~4.6-tick cost of any real move difference, so
     // the tick rescale of the octile (above) leaves it correctly negligible — it still only orders ties.
-    private static final float H_TIE      = 0.001f;
+    static final float H_TIE      = 0.001f;
 
     /**
      * One reusable {@link Nodes} search-state per thread, {@link Nodes#reset() reset} at the top of each
@@ -550,7 +593,7 @@ public final class BlockPathfinder {
      *       fixed per cell). All per-call sizing; reused across nodes, not reallocated per node.
      * </ul>
      */
-    private static final class Nodes {
+    static final class Nodes {
         // ---- Node table (append-only; row index is stable, parent[] points at it) ----
         long[] key;
         int[] x, y, z;
@@ -656,7 +699,7 @@ public final class BlockPathfinder {
             }
         }
 
-        private int newRow(long k, int cx, int cy, int cz, int cmode) {
+        int newRow(long k, int cx, int cy, int cz, int cmode) {
             int n = count;
             if (n == key.length) growNodes();
             key[n] = k;
@@ -989,6 +1032,8 @@ public final class BlockPathfinder {
         LAST_PARTIAL_TL.get()[0] = false;
         LAST_BUDGET_HIT_TL.get()[0] = false;
         LAST_REALIZED_TL.get().reset();
+        final PullStats pull = LAST_PULL_TL.get();
+        pull.reset();
         final int sx = startFloor.getX(), sy = startFloor.getY(), sz = startFloor.getZ();
         final int gx = goalFloor.getX(), gy = goalFloor.getY(), gz = goalFloor.getZ();
 
@@ -1369,9 +1414,25 @@ public final class BlockPathfinder {
             return null;
         }
 
+        // String-pulling: a FOUND route only (a partial is walked for a moment and replanned). Nothing
+        // parked = the shell search was the plain search, whatever the route looks like.
+        pull.shellShare = shellPruned == 0 ? 0f : shellShare(nodes, startRow, reachedRow);
+        if (pull.shellShare >= STRING_PULL_SHELL_SHARE) {
+            final long p0 = System.nanoTime();
+            final StringPull puller = StringPull.ofThread();
+            reachedRow = puller.pull(nodes, startRow, reachedRow, ctx, baseline, confineBound, regionField, hWeight,
+                    Math.min(StringPull.NODE_CAP, maxNodes - expansions), budgetNanos != 0L ? t0 + budgetNanos : 0L);
+            pull.ran = true;
+            pull.expansions = puller.expansions;
+            pull.cuts = puller.cuts;
+            pull.saved = puller.saved;
+            pull.nanos = System.nanoTime() - p0;
+        }
+
         BlockPathPlan plan = reconstruct(grid, nodes, startRow, reachedRow);
         if (LOG_TIMING) logTiming(t0, expansions, relaxer.anyEdits,
-                "FOUND-" + plan.size() + "wp", sx, sy, sz, gx, gy, gz);
+                "FOUND-" + plan.size() + "wp" + (pull.ran ? String.format(" pulled(share=%.2f cuts=%d saved=%.0f nodes=%d us=%d)",
+                        pull.shellShare, pull.cuts, pull.saved, pull.expansions, pull.nanos / 1000) : ""), sx, sy, sz, gx, gy, gz);
         return plan;
     }
 
@@ -1816,7 +1877,7 @@ public final class BlockPathfinder {
      * same cell in two modes maps to two distinct keys (hence two rows), which is the whole point of the
      * {@code (x,y,z,mode)} node.
      */
-    private static long key(int x, int y, int z, int mode) {
+    static long key(int x, int y, int z, int mode) {
         return ((long) (x & 0x3FFFFFF) << 38)
              | ((long) (z & 0x3FFFFFF) << 12)
              | ((long) ((y + Y_BIAS) & 0x3FF) << 2)
@@ -1848,7 +1909,7 @@ public final class BlockPathfinder {
      * {@link BotCaps#greedyWeight}, read once per search). All axes are weighted equally — see the constants
      * above for why verticality carries no extra penalty.
      */
-    private static float octile(int x, int y, int z, int gx, int gy, int gz, float hWeight) {
+    static float octile(int x, int y, int z, int gx, int gy, int gz, float hWeight) {
         int a = Math.abs(x - gx), b = Math.abs(y - gy), c = Math.abs(z - gz);
         // sort a <= b <= c (three compares)
         if (a > b) { int t = a; a = b; b = t; }
@@ -2099,7 +2160,21 @@ public final class BlockPathfinder {
         }
     }
 
-    private static BlockPathPlan reconstruct(NavGridView grid, Nodes nodes, int startRow, int reachedRow) {
+    /**
+     * How much a found route relied on the shell scan: the share of its steps that are cheap moves NOT
+     * towards the goal ({@code K_NONDESC}) — the only steps the shell gate governs. The plain search orders
+     * them freely, the shell search admits them only along a boundary, so they are the wall-hugging ones.
+     */
+    private static float shellShare(Nodes nodes, int startRow, int reachedRow) {
+        int steps = 0, scan = 0;
+        for (int r = reachedRow; r != startRow; r = nodes.parent[r]) {
+            steps++;
+            if ((nodes.sflag[r] & SF_KIND) == K_NONDESC) scan++;
+        }
+        return steps == 0 ? 0f : (float) scan / steps;
+    }
+
+    static BlockPathPlan reconstruct(NavGridView grid, Nodes nodes, int startRow, int reachedRow) {
         List<Movement> tier1 = MovementRegistry.TIER1;
 
         // Collect the node rows from start to reached, in FORWARD order (the start cell itself is not a

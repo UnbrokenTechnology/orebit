@@ -14,7 +14,7 @@ Small amethyst bud and first growth stage cocoa are small enough to transit besi
 
 Other ideas:
 ============
-String-pulling algorithm to straighten wiggly paths?
+String-pulling algorithm to straighten wiggly paths? (DONE for shell-search routes: StringPull, pathing.stringPullShellShare)
 Prefer momentum-preserving paths? (strings of Traverse over Ascend+Descend)
 
 
