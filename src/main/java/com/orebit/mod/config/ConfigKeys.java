@@ -179,6 +179,14 @@ public final class ConfigKeys {
     public static final String PATHING_ASYNC_SEARCH_BUDGET_MS = "pathing.asyncSearchBudgetMs";
 
     /**
+     * The block-tier SHELL SEARCH's cheap-move cutoff, in ticks per block travelled (default {@code 8.0};
+     * {@code 0} = shell search off). A move at or under the cutoff that folds no edit is CHEAP; a cheap
+     * move that does not reduce the heuristic is admitted only within 2 blocks of the cheap area's shell
+     * (see {@code BlockPathfinder.SHELL_SEARCH}). Read per search — {@code /bot config reload} applies it.
+     */
+    public static final String PATHING_SHELL_CHEAP_TICKS_PER_BLOCK = "pathing.shellCheapTicksPerBlock";
+
+    /**
      * {@code int >= 1} — per-level per-tick <b>COUNT BACKSTOP</b> on NavGrid chunk builds (drained at
      * tick-end from the chunk-load queue). <b>No longer the primary gate</b> — that is now the wall-clock
      * {@link #PATHING_CHUNK_BUILD_BUDGET_MS}. This is the safety ceiling that keeps a burst of cheap all-air

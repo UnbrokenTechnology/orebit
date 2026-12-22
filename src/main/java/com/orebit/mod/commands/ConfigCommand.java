@@ -32,6 +32,7 @@ public final class ConfigCommand implements BotCommand {
                     CommandFeedback.send(source, "Orebit config reloaded "
                             + "(maxNodes=" + c.maxNodes() + ", greedyWeight=" + c.greedyWeight()
                             + ", costPerHitpoint=" + c.costPerHitpoint()
+                            + ", shellCheapTicksPerBlock=" + c.shellCheapTicksPerBlock()
                             + ", canMine=" + c.canMine() + ", canPlace=" + c.canPlace() + ").");
                     return 1;
                 })));

@@ -217,9 +217,14 @@ final class FloodScenes {
 
     /** Classifies a {@link BlockFn} world into a synthetic nav grid (fresh sections per chunk). */
     static NavGridView build(BlockFn fn) {
+        return build(fn, MIN_C, MAX_C);
+    }
+
+    /** As {@link #build(BlockFn)} over chunks {@code minC..maxC} on both axes. */
+    static NavGridView build(BlockFn fn, int minC, int maxC) {
         ConcurrentHashMap<Long, NavSection[]> chunks = new ConcurrentHashMap<>();
-        for (int cx = MIN_C; cx <= MAX_C; cx++) {
-            for (int cz = MIN_C; cz <= MAX_C; cz++) {
+        for (int cx = minC; cx <= maxC; cx++) {
+            for (int cz = minC; cz <= maxC; cz++) {
                 NavSection[] column = new NavSection[4];
                 for (int s = 0; s < 4; s++) {
                     PalettedContainer<BlockState> states = new PalettedContainer<>(
