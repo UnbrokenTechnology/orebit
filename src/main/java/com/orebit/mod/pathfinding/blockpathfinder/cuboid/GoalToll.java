@@ -5,6 +5,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.EditSnapshot;
 import com.orebit.mod.pathfinding.blockpathfinder.MovementContext;
 import com.orebit.mod.pathfinding.blockpathfinder.RegionBound;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Pillar;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.SprintSwim;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Traverse;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
@@ -36,6 +37,13 @@ public final class GoalToll {
     private static final float WALK = Traverse.FLAT_COST;
     private static final float DIAGONAL_EXTRA = WALK * (1.41421356f - 1f);
     private static final float CLOSED = 1e9f;
+    /** Beyond the box there may be water, and sprint swimming is the fastest travel there is. */
+    private static final float SWIM = SprintSwim.COST / WALK;
+
+    /** What travel at trust {@code side} is charged: at weight 1, the proof, it may all be swum. */
+    private static float pace(float side, float weight) {
+        return side == 1f && weight == 1f ? SWIM : side * weight;
+    }
 
     private int kind;
     private int gx, gy, gz, tolXZ, tolY;
@@ -173,7 +181,6 @@ public final class GoalToll {
             final int out = Math.max(Math.max(roofMinX - x, x - roofMaxX), Math.max(roofMinZ - z, z - roofMaxZ));
             h += place * (out > 0 ? out - 1 : 1 - out);
         }
-        if (kind == ROCK && y >= maxY) h += 0.5f * flat(past(x - gx, tolXZ), past(z - gz, tolXZ));
         return h;
     }
 
@@ -218,35 +225,37 @@ public final class GoalToll {
         final boolean inside = x > minX - (west == CLOSED ? 1 : 0) && x < maxX + (east == CLOSED ? 1 : 0)
                 && z > minZ - (north == CLOSED ? 1 : 0) && z < maxZ + (south == CLOSED ? 1 : 0);
         final float travel = travelAir(x, y, z, weight);
-        if (!inside || y >= topLevel) return travel;
-        return Math.min(insideAir(x, y, z, weight), Math.max(travel,
-                weight * round(x, z, minX + 1, maxX - 1, minZ + 1, maxZ - 1, east, west, south, north)));
+        if (!inside || y >= topLevel) return weight == 1f ? SWIM * travel : travel;
+        return Math.min(insideAir(x, y, z, weight), Math.max(weight == 1f ? SWIM * travel : travel,
+                round(x, z, minX + 1, maxX - 1, minZ + 1, maxZ - 1,
+                        pace(east, weight), pace(west, weight), pace(south, weight), pace(north, weight))));
     }
 
     /** Digging the whole way; {@link #CLOSED} for a cell outside the rock. */
     private float insideRock(int x, int y, int z, float weight) {
         if (x < minX || x > maxX || z < minZ || z > maxZ || y < minY - 1 || y > maxY) return CLOSED;
         final int l = past(x - gx, tolXZ) + past(z - gz, tolXZ), v = past(y - gy, tolY);
-        // From on top of the rock a walk along it is free of digging, so only the levels count.
-        if (y == maxY) return topToll;
+        if (y == maxY) return CLOSED; // on top of the rock: priced as the way in over the top
         final float in = weight * WALK * Math.max(l, v) + dig * (2 * l + v);
         return y < gy ? in + upExtra * Math.max(0, v - l) : in;
     }
 
     private float fromRock(int x, int y, int z, float weight) {
-        final float out = weight * WALK;
+        final float out = WALK * pace(1f, weight);
         final int dx = past(x - gx, tolXZ), dz = past(z - gz, tolXZ);
         // Over each face: the way to it, then the digging behind it.
-        float best = topToll + out * (y < maxY ? maxY - y : 0.5f * (y - maxY));
+        // From the top, only the first step down goes sideways for nothing; later ones break a block more.
+        float best = topToll + Math.max(out * (y < maxY ? maxY - y : 0.5f * (y - maxY)),
+                pace(1f, weight) * Math.min(1f, dig / WALK) * Math.max(0f, flat(dx, dz) - WALK));
         best = Math.min(best, bottomToll + out * 0.5f * Math.abs(y - minY));
         int in = maxX - gx - tolXZ + 1;
-        best = Math.min(best, 2f * dig * in + east * weight * flat(Math.abs(x - maxX - 1) + in, dz));
+        best = Math.min(best, 2f * dig * in + pace(east, weight) * flat(Math.abs(x - maxX - 1) + in, dz));
         in = gx - tolXZ - minX + 1;
-        best = Math.min(best, 2f * dig * in + west * weight * flat(Math.abs(x - minX + 1) + in, dz));
+        best = Math.min(best, 2f * dig * in + pace(west, weight) * flat(Math.abs(x - minX + 1) + in, dz));
         in = maxZ - gz - tolXZ + 1;
-        best = Math.min(best, 2f * dig * in + south * weight * flat(dx, Math.abs(z - maxZ - 1) + in));
+        best = Math.min(best, 2f * dig * in + pace(south, weight) * flat(dx, Math.abs(z - maxZ - 1) + in));
         in = gz - tolXZ - minZ + 1;
-        best = Math.min(best, 2f * dig * in + north * weight * flat(dx, Math.abs(z - minZ + 1) + in));
+        best = Math.min(best, 2f * dig * in + pace(north, weight) * flat(dx, Math.abs(z - minZ + 1) + in));
         return Math.min(best, insideRock(x, y, z, weight));
     }
 }

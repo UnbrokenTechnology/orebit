@@ -266,6 +266,9 @@ public final class BlockPathfinder {
      */
     public static boolean SURFACE_RULE = true;
 
+    /** Pops after which {@link #SURFACE_RULE} starts: short searches never pay for it. */
+    public static int RULE_AFTER = 64;
+
     // NOTE (E1/E2, 2026-07): a per-pop edit-bbox relevance gate was implemented, measured, and DELETED
     // per protocol (design doc deleted post-refutation; rationale in docs/Optimizations/08_measure_everything.md):
     // a counter probe put the envelope-disjoint pop
@@ -775,6 +778,7 @@ public final class BlockPathfinder {
     /** Weight on travel in the quick route's estimate: enough to settle ties between equal ways out. */
     private static final float DIVE_WEIGHT = 1.1f;
 
+    /** {@code guide} non-null = the quick route: a short search steered by the look instead of the octile estimate. */
     private static BlockPathPlan search(NavGridView grid, BlockPos startFloor, BlockPos goalFloor,
                                          BotCaps caps, RegionBound confineBound, RegionBound cuboidBound,
                                          MovementContext.InventoryView inventory, int startModeOverride,
@@ -797,7 +801,7 @@ public final class BlockPathfinder {
 
         // Long-lived trace sinks (the headless autotest) rotate TRACE_OUT here, once per search — see
         // TRACE_SEARCH_START. Null for /bot trace and in normal play; the whole block is TRACE-gated.
-        if (TRACE) {
+        if (TRACE && guide == null) {
             java.util.function.BiConsumer<BlockPos, BlockPos> roll = TRACE_SEARCH_START;
             if (roll != null) roll.accept(startFloor, goalFloor);
         }
@@ -859,11 +863,8 @@ public final class BlockPathfinder {
                 regionField, guide);
 
         // The rule reads the committed grid, so it stays off when a spliced plan's edits lie on top of it.
-        if (SURFACE_RULE && baseline == null) {
-            relaxer.ctx = ctx;
-            relaxer.surface = new SurfaceRule(grid, ctx, confineBound, gx, gy, gz, goalTolXZ, goalTolY);
-            relaxer.climbCost = Pillar.COST + ctx.pillarPlaceCost();
-        }
+        // The rule reads a dozen columns per built landing, so it starts only once a search has run long.
+        final int ruleAt = SURFACE_RULE && baseline == null ? Math.max(1, RULE_AFTER) : Integer.MAX_VALUE;
 
         int startRow = nodes.intern(startKey, sx, sy, sz, startMode);
         nodes.g[startRow] = 0f;
@@ -923,6 +924,11 @@ public final class BlockPathfinder {
                 break;
             }
             if (++expansions > maxNodes) { budgetHit = true; break; }
+            if (expansions == ruleAt) {
+                relaxer.ctx = ctx;
+                relaxer.climbCost = Pillar.COST + ctx.pillarPlaceCost();
+                relaxer.surface = new SurfaceRule(grid, ctx, confineBound, gx, gy, gz, goalTolXZ, goalTolY);
+            }
             if (expansions == lookAt) {
                 final GoalToll look = new GoalToll();
                 look.probe(grid, cuboids == null ? null : new NavGridCuboidsView(grid, new PathEdits(), cuboidBound),
@@ -1165,7 +1171,7 @@ public final class BlockPathfinder {
             float cy = pz * dx - px * dz;
             float cz = px * dy - py * dx;
             float cross = (float) Math.sqrt(cx * cx + cy * cy + cz * cz);
-            if (guide != null) return 1.002f * guide.guide(x, y, z, DIVE_WEIGHT) + H_TIE * (cross * invLineLen);
+            if (guide != null) return guide.guide(x, y, z, DIVE_WEIGHT) + H_TIE * (cross * invLineLen);
             float base = octile(x, y, z, gx, gy, gz, hWeight);
             if (regionField != null) {
                 float rc = regionField.costAt(x, y, z);

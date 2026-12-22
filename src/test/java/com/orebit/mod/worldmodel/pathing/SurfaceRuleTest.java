@@ -46,6 +46,7 @@ class SurfaceRuleTest {
     private static BlockState ladder;
     private final boolean savedRule = BlockPathfinder.SURFACE_RULE;
     private final int savedLook = BlockPathfinder.LOOK_AFTER;
+    private final int savedStart = BlockPathfinder.RULE_AFTER;
 
     @BeforeAll
     static void boot() {
@@ -63,6 +64,7 @@ class SurfaceRuleTest {
     void restore() {
         BlockPathfinder.SURFACE_RULE = savedRule;
         BlockPathfinder.LOOK_AFTER = savedLook;
+        BlockPathfinder.RULE_AFTER = savedStart;
     }
 
     /** The case the rule exists for: one price, a fraction of the towers. */
@@ -146,6 +148,7 @@ class SurfaceRuleTest {
     void aJumpedTowerIsHandedOutBlockByBlock() {
         NavGridView grid = world((x, y, z) -> y == 0 || platform(x, y, z, 20) ? stone : air);
         BlockPathfinder.SURFACE_RULE = true;
+        BlockPathfinder.RULE_AFTER = 1;
         BlockPathfinder.LOOK_AFTER = 0;
         BlockPathPlan plan = find(grid, new BlockPos(8, 0, 8), new BlockPos(8, 20, 8), false);
         Set<Long> placed = new HashSet<>();
@@ -168,6 +171,7 @@ class SurfaceRuleTest {
         float price = 0f;
         for (int way = 0; way < 3; way++) {
             BlockPathfinder.SURFACE_RULE = way > 0;
+            BlockPathfinder.RULE_AFTER = way > 1 ? 64 : 1; // alone, the rule is tried from the first pop
             BlockPathfinder.LOOK_AFTER = way > 1 ? 64 : 0;
             BlockPathPlan plan = find(grid, start, goal, dig);
             assertNotNull(plan, name + ": no route, way " + way);
