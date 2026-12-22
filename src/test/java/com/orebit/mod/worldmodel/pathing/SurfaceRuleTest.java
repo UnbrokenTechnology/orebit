@@ -136,6 +136,15 @@ class SurfaceRuleTest {
         }
     }
 
+    /** No tower starts on a slab, so a tower beside it must stay queued for the bot to climb back above the slab. */
+    @Test
+    void towerBesideASlabFloorIsKept() {
+        BlockState slab = Blocks.STONE_SLAB.defaultBlockState();
+        samePrice("slab start", world((x, y, z) -> x == 10 && y == 4 && (z == 19 || z == 20) ? slab
+                : y < 3 || x == 9 && y == 3 && z == 19 || y == 6 && x >= 3 && x <= 9 && z >= 14 && z <= 20 ? stone : air),
+                new BlockPos(10, 4, 19), new BlockPos(8, 6, 20), true);
+    }
+
     /** A ladder beside the box is a way the look at the goal cannot price, so it must leave that to the search. */
     @Test
     void theLookDoesNotSettleForATowerBesideALadder() {

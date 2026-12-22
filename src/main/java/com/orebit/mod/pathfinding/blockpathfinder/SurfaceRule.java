@@ -1,5 +1,6 @@
 package com.orebit.mod.pathfinding.blockpathfinder;
 
+import com.orebit.mod.pathfinding.blockpathfinder.movements.Pillar;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
 import com.orebit.mod.worldmodel.pathing.TraversalGrid;
@@ -17,7 +18,7 @@ import com.orebit.mod.worldmodel.pathing.TraversalGrid;
  * there costs no more: a walked step is {@link Traverse#FLAT_COST}, a mid-air step is that plus a placed block.
  * Repeating the swap moves every sideways step down to the floor, so only the columns next to something remain.
  * Digging is the same picture upside down. The swap needs three facts, all checked here or by the caller: a level
- * floor in the 3x3 ring, clear columns, and a floor cell the search has already reached cheaply enough. When one
+ * floor in the 3x3 ring that a tower can start from, clear columns, and a floor cell the search has already reached cheaply enough. When one
  * is missing the answer is {@link #KEEP} and the search behaves as before.
  *
  * <p>Reads the committed grid only, never the path's own edits. Not thread-safe; one per search.
@@ -116,6 +117,11 @@ final class SurfaceRule {
         return ctx.standable(d) && !ctx.isSlow(d) && ctx.floorHazardCost(d) == 0f;
     }
 
+    /** Whether a {@link Pillar} can leave this floor: not from a slab, honey or a vine. */
+    private boolean towerStarts(int x, int y, int z) {
+        return ctx.floorSurface(x, y, z) >= 16 && !ctx.reducesJump(x, y, z) && ctx.canJumpFrom(x, y, z);
+    }
+
     /**
      * The open floor that the line through landing {@code (x,y,z)} starts from: under it when climbing through
      * air, above it when digging through one kind of block. {@link #NO_SURFACE} when there is none in this column.
@@ -132,7 +138,7 @@ final class SurfaceRule {
                 if (!grid.built(x, f, z)) return NO_SURFACE;
             }
             int top = runTop(x, f + 1, z);
-            return top != NO_SURFACE && top >= y + 2 && openFloor(x, f, z) ? f : NO_SURFACE;
+            return top != NO_SURFACE && top >= y + 2 && openFloor(x, f, z) && towerStarts(x, f, z) ? f : NO_SURFACE;
         }
         int top = runTop(x, y, z);
         return top != NO_SURFACE && openFloor(x, top, z) ? top : NO_SURFACE;
