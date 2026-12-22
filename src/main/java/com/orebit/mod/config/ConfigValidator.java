@@ -90,6 +90,10 @@ public final class ConfigValidator {
                 // start (the host's core count isn't known here), and a >10s search budget is a config typo.
                 intClamped(props, ConfigKeys.PATHING_MAX_THREADS, d.maxThreads(), 1, 64),
                 intClamped(props, ConfigKeys.PATHING_ASYNC_SEARCH_BUDGET_MS, d.asyncSearchBudgetMs(), 1, 10_000),
+                // 0 = shell search off (every move counts as expensive, nothing is ever gated).
+                weightNonNeg(props, ConfigKeys.PATHING_SHELL_CHEAP_TICKS_PER_BLOCK, d.shellCheapTicksPerBlock()),
+                // 0 = always string-pull, above 1 = never.
+                weightNonNeg(props, ConfigKeys.PATHING_STRING_PULL_SHELL_SHARE, d.stringPullShellShare()),
                 // chunkBuildsPerTick >= 1 (the COUNT BACKSTOP; 0 would stall the nav pipeline);
                 // chunkBuildBudgetMs / hpaFlushBudgetMs are the PRIMARY per-tick drain gates, in (0, 1000] ms.
                 // The ceiling is generous (1 s) rather than half-a-tick because the autotest deliberately pins

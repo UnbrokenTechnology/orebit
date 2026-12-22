@@ -46,6 +46,7 @@ class SurfaceRuleTest {
     private static BlockState stone;
     private static BlockState ladder;
     private final boolean savedRule = BlockPathfinder.SURFACE_RULE;
+    private final boolean savedShell = BlockPathfinder.SHELL_SEARCH;
     private final int savedLook = BlockPathfinder.LOOK_AFTER;
     private final int savedStart = BlockPathfinder.RULE_AFTER;
 
@@ -65,6 +66,7 @@ class SurfaceRuleTest {
     void restore() {
         BlockPathfinder.SURFACE_RULE = savedRule;
         BlockPathfinder.LOOK_AFTER = savedLook;
+        BlockPathfinder.SHELL_SEARCH = savedShell;
         BlockPathfinder.RULE_AFTER = savedStart;
     }
 
@@ -158,6 +160,31 @@ class SurfaceRuleTest {
         }
     }
 
+    /**
+     * The shell search may leave a floor parked and never walk on from it. A tower dropped because "walking there and
+     * building up costs no more" was then the only way up, and this platform came out 2% dearer than without the rule.
+     */
+    @Test
+    void towerOverAFloorTheShellSearchParkedIsKept() {
+        String[] rows = {".###..", "######", "######", "..###.", "...##."}; // z 4..8, x 5..10
+        NavGridView grid = world((x, y, z) -> y == 0 || y == 15 && x >= 5 && x <= 10 && z >= 4 && z <= 8
+                && rows[z - 4].charAt(x - 5) == '#' ? stone : air);
+        BotCaps caps = new BotCaps(1, BotCaps.DEFAULT_SAFE_FALL, BotCaps.DEFAULT_MAX_FALL, true,
+                BotCaps.DEFAULT_COST_PER_HITPOINT, false, true, BotCaps.UNBREAKABLE, false, 400_000, 2f);
+        BlockPathfinder.SHELL_SEARCH = true;
+        BlockPathfinder.LOOK_AFTER = 0;
+        BlockPathfinder.RULE_AFTER = 1;
+        float[] cost = new float[2];
+        for (int rule = 0; rule < 2; rule++) {
+            BlockPathfinder.SURFACE_RULE = rule == 1;
+            BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(17, 0, 9), new BlockPos(6, 15, 5), caps,
+                    null, new RegionBound(-12, 28, 0, 40, -12, 28), null, -1, null, 0L, null, 1, 2);
+            assertNotNull(plan);
+            cost[rule] = plan.cost();
+        }
+        assertEquals(cost[0], cost[1], 0.02f);
+    }
+
     /** No tower starts on a slab, so a tower beside it must stay queued for the bot to climb back above the slab. */
     @Test
     void towerBesideASlabFloorIsKept() {
@@ -196,8 +223,20 @@ class SurfaceRuleTest {
         assertTrue(tower >= 15, "tower steps: " + tower);
     }
 
-    /** Searches all three ways, demands one price, returns the nodes {plain, rule, rule and look}. */
+    /**
+     * Searches all three ways, demands one price, returns the nodes {plain, rule, rule and look}. The rule must be
+     * just as free of charge on top of the shell search, which parks floors the rule measures its towers from; only
+     * the look may then find a cheaper route than the shell search alone.
+     */
     private static int[] samePrice(String name, NavGridView grid, BlockPos start, BlockPos goal, boolean dig) {
+        BlockPathfinder.SHELL_SEARCH = true;
+        samePrice(name + ", shell", grid, start, goal, dig, true);
+        BlockPathfinder.SHELL_SEARCH = false;
+        return samePrice(name, grid, start, goal, dig, false);
+    }
+
+    private static int[] samePrice(String name, NavGridView grid, BlockPos start, BlockPos goal, boolean dig,
+                                   boolean lookMayGain) {
         int[] nodes = new int[3];
         float price = 0f;
         for (int way = 0; way < 3; way++) {
@@ -207,6 +246,7 @@ class SurfaceRuleTest {
             BlockPathPlan plan = find(grid, start, goal, dig);
             assertNotNull(plan, name + ": no route, way " + way);
             if (way == 0) price = plan.cost();
+            if (way == 2 && lookMayGain && plan.cost() < price) continue;
             assertEquals(price, plan.cost(), way < 2 ? 0.02f : price * 0.0005f + 0.02f, name + ", way " + way);
             nodes[way] = BlockPathfinder.lastExpansions();
         }

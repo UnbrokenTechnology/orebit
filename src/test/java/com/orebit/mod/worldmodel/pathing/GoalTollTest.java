@@ -48,6 +48,7 @@ class GoalTollTest {
     private static final RegionBound LOOK = new RegionBound(-24, 40, 0, 63, -24, 40);
     private static final RegionBound ROCK_EDGE = new RegionBound(-5, 19, 0, 20, -5, 19);
     private static final int LOOK_AFTER = BlockPathfinder.LOOK_AFTER;
+    private static final boolean SHELL_SEARCH = BlockPathfinder.SHELL_SEARCH;
 
     private static BlockState air, stone, dirt, water, ladder;
 
@@ -68,6 +69,7 @@ class GoalTollTest {
     @AfterEach
     void restore() {
         BlockPathfinder.LOOK_AFTER = LOOK_AFTER;
+        BlockPathfinder.SHELL_SEARCH = SHELL_SEARCH;
     }
 
     /** Thousands of nodes before the look existed; the route costs the same. */
@@ -193,6 +195,7 @@ class GoalTollTest {
 
     private static BlockPathPlan search(NavGridView grid, BlockPos start, BlockPos goal, boolean dig, float weight,
                                         int tolXZ, int tolY, RegionBound edge, RegionBound look) {
+        BlockPathfinder.SHELL_SEARCH = SHELL_SEARCH && weight > 1f; // weight 1 asks for the cheapest route, which the shell search may miss
         return BlockPathfinder.findPath(grid, start, goal, caps(dig, weight), edge, look, null,
                 BlockPathfinder.MODE_AUTO, null, 0L, null, tolXZ, tolY);
     }

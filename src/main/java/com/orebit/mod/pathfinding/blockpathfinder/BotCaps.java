@@ -253,6 +253,20 @@ public record BotCaps(
     public static final float DEFAULT_COST_PER_HITPOINT = 100.0f;
 
     /**
+     * Default cheap-move cutoff of the block-tier shell search, in ticks per block travelled (config
+     * {@code pathing.shellCheapTicksPerBlock}; see {@code BlockPathfinder.SHELL_SEARCH}). {@code 8.0} sits
+     * between the dearest move the owner listed as cheap — a 1-gap Parkour jump, 15.6 ticks over 2 blocks
+     * = 7.8 — and the cheapest he did not: Climb up 8.5, upright Swim 9.1, Pillar 4.6 + the place cost.
+     */
+    public static final float DEFAULT_SHELL_CHEAP_TICKS_PER_BLOCK = 8.0f;
+
+    /**
+     * Default share of shell-scan steps from which a found route is string-pulled (config
+     * {@code pathing.stringPullShellShare}; see {@code BlockPathfinder.STRING_PULL_SHELL_SHARE}).
+     */
+    public static final float DEFAULT_STRING_PULL_SHELL_SHARE = 0.1f;
+
+    /**
      * Walk + jump 1, no break/place, conservative 3-block safe fall — the Tier 1 default. Carries the
      * default search params (10k nodes, weight 2.0) and an unbreakable cap (moot with {@code canBreak}
      * false). {@code takesDamage} is {@code true} for consistency with the mortal fall window this preset

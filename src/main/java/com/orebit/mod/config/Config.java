@@ -77,6 +77,8 @@ public record Config(
         boolean asyncPathing,
         int maxThreads,
         int asyncSearchBudgetMs,
+        float shellCheapTicksPerBlock,
+        float stringPullShellShare,
         int chunkBuildsPerTick,
         float chunkBuildBudgetMs,
         int navReadyRadiusChunks,
@@ -126,6 +128,10 @@ public record Config(
                               * 2 planner threads; 250 ms/async-search budget. Sync (async=false) keeps the
                               * node cap = pathing.syncSearchBudgetNodes (DEFAULT_MAX_NODES). */
                              true, 2, 250,
+                             /* shellCheapTicksPerBlock: the block-tier shell search's cheap-move cutoff */
+                             BotCaps.DEFAULT_SHELL_CHEAP_TICKS_PER_BLOCK,
+                             /* stringPullShellShare: straighten a route this much of which is shell scan */
+                             BotCaps.DEFAULT_STRING_PULL_SHELL_SHARE,
                              /* chunkBuildsPerTick 64 = the per-tick COUNT BACKSTOP (no longer the primary gate:
                               * the time budget below is — so cheap all-air columns can't drain unbounded while
                               * cave columns still stop on time); chunkBuildBudgetMs 2.0 = the primary per-tick
