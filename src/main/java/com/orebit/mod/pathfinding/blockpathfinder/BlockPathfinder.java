@@ -8,7 +8,6 @@ import java.util.List;
 import com.orebit.mod.Debug;
 import com.orebit.mod.OrebitCommon;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Pillar;
-import com.orebit.mod.pathfinding.blockpathfinder.movements.MineDown;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalForcedCost;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalToll;
@@ -260,9 +259,8 @@ public final class BlockPathfinder {
     public static boolean MACRO_MOVES = true;
 
     /**
-     * Skip the inside of uniform boxes ({@link SurfaceRule}): a tower in open air or a shaft in plain stone is
-     * queued only where its line meets something, and then in one edge at the exact price. {@code false} is the
-     * search without it, for comparison.
+     * Skip the inside of open air ({@link SurfaceRule}): a tower is queued only where its line meets something,
+     * and then in one edge at the exact price. {@code false} is the search without it, for comparison.
      */
     public static boolean SURFACE_RULE = true;
 
@@ -773,6 +771,8 @@ public final class BlockPathfinder {
 
     /** Pops after which a search stops to look at the goal ({@link GoalToll}); 0 = never. */
     public static int LOOK_AFTER = 64;
+    /** How much further than {@code cuboidBound} the look at the goal reaches to each side. */
+    public static int SIGHT = 16;
     /** The quick route is taken at once when it is proven within this share of the least possible cost. */
     private static final float SURE = 0.0005f;
     /** Weight on travel in the quick route's estimate: enough to settle ties between equal ways out. */
@@ -931,8 +931,12 @@ public final class BlockPathfinder {
             }
             if (expansions == lookAt) {
                 final GoalToll look = new GoalToll();
-                look.probe(grid, cuboids == null ? null : new NavGridCuboidsView(grid, new PathEdits(), cuboidBound),
-                        cuboidBound, confineBound, sy, gx, gy, gz, goalTolXZ, goalTolY, caps, ctx, hWeight, baseline);
+                // The caller's box ends close by, and a ladder just outside it could be the better way: look further.
+                final RegionBound sight = cuboidBound == null ? null : new RegionBound(
+                        cuboidBound.minX() - SIGHT, cuboidBound.maxX() + SIGHT, cuboidBound.minY(), cuboidBound.maxY(),
+                        cuboidBound.minZ() - SIGHT, cuboidBound.maxZ() + SIGHT);
+                look.probe(grid, cuboids == null ? null : new NavGridCuboidsView(grid, new PathEdits(), sight),
+                        sight, confineBound, sy, gx, gy, gz, goalTolXZ, goalTolY, caps, ctx, hWeight, baseline);
                 if (look.isActive() && look.decides(sx, sy, sz)) {
                     quick = search(grid, startFloor, goalFloor, caps.withMaxNodes(look.patience(sx, sy, sz)), confineBound,
                             cuboidBound, inventory, startMode, null, 0L, regionField, goalTolXZ, goalTolY, look);
@@ -1222,7 +1226,7 @@ public final class BlockPathfinder {
                 return;
             }
             if (surface != null && scratch != null && destMode == MovementContext.MODE_STANDING
-                    && currentMode == destMode && scratch.onlyBreaksOrOnlyPlaces()) {
+                    && currentMode == destMode && scratch.onlyPlaces()) {
                 int to = skipInside(nx, ny, nz, cost, scratch);
                 if (to == SurfaceRule.NO_SURFACE) {
                     if (TRACE) traceCand(nx, ny, nz, cost, "inside");
@@ -1265,45 +1269,37 @@ public final class BlockPathfinder {
         }
 
         /**
-         * {@link SurfaceRule} for one landing that places or breaks blocks: the floor y to queue (the landing's
-         * own, or further along a straight line, with {@link #reach} its price), or {@code NO_SURFACE} to drop it.
+         * {@link SurfaceRule} for one landing that places blocks: the floor y to queue (the landing's own, or
+         * further up the same tower, with {@link #reach} its price), or {@code NO_SURFACE} to drop it.
          */
         private int skipInside(int nx, int ny, int nz, float cost, EditScratch scratch) {
-            final boolean climb = scratch.places();
-            final int floor = surface.surface(nx, ny, nz, climb);
-            final int depth = climb ? ny - floor : floor - ny;
-            if (floor == SurfaceRule.NO_SURFACE || depth < 1) return ny;
+            final int floor = surface.surface(nx, ny, nz);
+            if (floor == SurfaceRule.NO_SURFACE || ny - floor < 1) return ny;
             final int row = nodes.find(key(nx, floor, nz, MovementContext.MODE_STANDING));
             if (row < 0) return ny;
-            // What the straight line from the floor of this column costs down (or up) to here.
-            final float step = climb ? climbCost : MineDown.COST + ctx.breakCost(ctx.descriptorAt(nx, ny, nz), 1f);
-            final float line = nodes.g[row] + depth * step, here = currentG + cost;
+            // What the straight tower from the floor of this column costs up to here.
+            final float line = nodes.g[row] + (ny - floor) * climbCost, here = currentG + cost;
             final boolean straight = nx == nodes.x[current] && nz == nodes.z[current];
-            if (!straight && line <= here + 1e-3f) return SurfaceRule.NO_SURFACE; // the line gets here for no more
+            if (!straight && line <= here + 1e-3f) return SurfaceRule.NO_SURFACE; // the tower gets here for no more
             if (line > here + Traverse.FLAT_COST + 1e-3f) return ny;              // came from somewhere better
-            final int extra = surface.look(nx, ny, nz, floor, climb);
+            final int extra = surface.look(nx, ny, nz, floor);
             if (extra == SurfaceRule.DROP) return SurfaceRule.NO_SURFACE;
             if (extra == SurfaceRule.KEEP || !straight) return ny;
-            final int from = nodes.y[current], to = climb ? ny + extra : ny - extra;
+            final int from = nodes.y[current], to = ny + extra;
             if (fold(nx, from, to, nz, scratch)) {
-                reach = Math.abs(to - from) * Pillar.COST + scratch.extraCost();
+                reach = (to - from) * Pillar.COST + scratch.extraCost();
                 return to;
             }
             fold(nx, from, ny, nz, scratch);
             return ny;
         }
 
-        /** Refill {@code e} with the edits of a straight tower or shaft between two floor levels. */
+        /** Refill {@code e} with the edits of a straight tower between two floor levels. */
         private static boolean fold(int x, int from, int to, int z, EditScratch e) {
             e.reset();
-            for (int y = from + 1; y <= to; y++) {
-                if (y == from + 1) e.requireFloor(x, y, z);
-                else e.stackFloor(x, y, z);
-            }
-            for (int y = Math.max(from, to) + 1; to > from && y <= to + 2; y++) {
-                if (y > from + 2) e.requireAirVertical(x, y, z);
-            }
-            for (int y = from; y > to; y--) e.requireAirVertical(x, y, z, y == from ? 0f : 1f);
+            e.requireFloor(x, from + 1, z);
+            for (int y = from + 2; y <= to; y++) e.stackFloor(x, y, z);
+            for (int y = from + 3; y <= to + 2; y++) e.requireAirVertical(x, y, z);
             return e.valid();
         }
 

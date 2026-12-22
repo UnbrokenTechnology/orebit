@@ -76,6 +76,19 @@ class SurfaceRuleTest {
         assertTrue(nodes[2] < 200, "nodes with the look at the goal: " + nodes[2]);
     }
 
+    /** In the game nothing confines the search and its box ends 16 blocks past start and goal: still a quick look. */
+    @Test
+    void theLookSeesPastTheBoxTheGameHandsIn() {
+        NavGridView grid = world((x, y, z) -> y == 0 || platform(x, y, z, 30) ? stone : air);
+        BotCaps caps = new BotCaps(1, BotCaps.DEFAULT_SAFE_FALL, BotCaps.DEFAULT_MAX_FALL, true,
+                BotCaps.DEFAULT_COST_PER_HITPOINT, false, true, BotCaps.UNBREAKABLE, false, 400_000, 2f);
+        RegionBound cap = new RegionBound(-8, 24, -16, 46, -8, 24);
+        BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(8, 0, 8), new BlockPos(8, 30, 8), caps, null, cap,
+                null, -1, null, 0L, null, 0, 0);
+        assertNotNull(plan);
+        assertTrue(BlockPathfinder.lastExpansions() < 200, "nodes: " + BlockPathfinder.lastExpansions());
+    }
+
     /** A step up against a face needs one block, not two, so the best tower stands two away from the wall. */
     @Test
     void towerTwoAwayFromAWallIsKept() {
@@ -91,15 +104,6 @@ class SurfaceRuleTest {
     void towersBesideARavineAreKept() {
         samePrice("ravine", world((x, y, z) -> platform(x, y, z, 22) || y <= (x >= 6 && x <= 9 ? 1 : 10) ? stone : air),
                 new BlockPos(2, 10, 8), new BlockPos(8, 22, 8), false);
-    }
-
-    /** The mirror: a shaft in plain stone, with and without a cave in the way. */
-    @Test
-    void shaftsCostTheSame() {
-        samePrice("stone", world((x, y, z) -> y <= 18 ? stone : air),
-                new BlockPos(8, 18, 8), new BlockPos(9, 11, 8), true);
-        samePrice("cave", world((x, y, z) -> y > 18 || (y >= 11 && y <= 14 && x >= 10 && x <= 12 && z >= 7 && z <= 9)
-                ? air : stone), new BlockPos(6, 18, 8), new BlockPos(11, 8, 8), true);
     }
 
     /** Ledges, pillars, ladders and dips at random: whatever a tower can meet. */

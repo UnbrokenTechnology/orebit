@@ -919,19 +919,14 @@ public final class EditScratch {
         return breakCount != 0 || placeCount != 0 || doorCount != 0;
     }
 
-    /** Exactly one kind of world edit, breaks or placements, and nothing else ({@link SurfaceRule}'s gate). */
-    boolean onlyBreaksOrOnlyPlaces() {
-        return (breakCount == 0) != (placeCount == 0) && doorCount == 0 && clutchKind == ClutchModel.NONE;
+    /** Placed blocks and no other world edit ({@link SurfaceRule}'s gate). */
+    boolean onlyPlaces() {
+        return placeCount != 0 && breakCount == 0 && doorCount == 0 && clutchKind == ClutchModel.NONE;
     }
 
     /** Place at {@code (x,y,z)} on top of the block this same step placed one below: that block is its support. */
     void stackFloor(int x, int y, int z) {
         if (valid && !(ctx.openForPlace(ctx.descriptorAt(x, y, z)) && addPlace(x, y, z))) valid = false;
-    }
-
-    /** Whether this step places blocks. */
-    boolean places() {
-        return placeCount != 0;
     }
 
     /**
