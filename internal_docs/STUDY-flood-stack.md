@@ -147,3 +147,6 @@ the game.
 
 `FloodCensus`: `-Dorebit.floodcensus=true` counts, `-Dorebit.floodtimers=true` times phases, `-Dorebit.x.columns=true`
 and `-Dorebit.x.handover=300` switch the prototypes on, also under JMH. Pictures: `studies/flood-stack/draw.py`.
+
+`studies/flood-stack/harness/` keeps the measuring programs as they were run (not part of the build; they lean on a
+scratch kit that is not in the repo) and the raw Kevin timings.
