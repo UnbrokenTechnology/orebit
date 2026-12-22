@@ -8,6 +8,7 @@ import java.util.List;
 import com.orebit.mod.Debug;
 import com.orebit.mod.OrebitCommon;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
+import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Cuboid;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalForcedCost;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Traverse;
@@ -161,7 +162,8 @@ public final class BlockPathfinder {
      *   E &lt;seq&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; g=&lt;g&gt; f=&lt;f&gt; via=&lt;Movement|start&gt;
      *     C &lt;Movement&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; cost=&lt;c&gt; &lt;OK|worse|corridor&gt;
      * </pre>
-     * An {@code E} line is one pop (in expansion order); the indented {@code C} lines under it are that node's
+     * An {@code E} line is one pop. Its {@code f} is the heap key including any cuboid ordering
+     * adjustment. The indented {@code C} lines under it are that node's
      * emitted candidates — {@code OK} = relaxed onto the open set, {@code worse} = not an improvement, {@code
      * corridor} = rejected by the {@link RegionBound}. Writing per node is slow (file I/O on the tick thread),
      * so this is a deliberate one-shot debug path driven by a command, never on in normal play.
@@ -588,9 +590,8 @@ public final class BlockPathfinder {
      *       marked by {@code idx == -1}, so no key sentinel is needed; the {@code long} key is never boxed.
      *   <li><b>Open set</b> — a binary min-heap of row indices keyed by the {@code f} snapshot at push time
      *       ({@code heapF}). Lazy decrease-key: a relaxed-lower node is pushed again, and a pop whose
-     *       snapshot exceeds the row's current {@code f} is stale and skipped (the array-form of the old
-     *       {@code current.g > gScore.get(key)} check; equivalent because {@code f = g + h} with {@code h}
-     *       fixed per cell). All per-call sizing; reused across nodes, not reallocated per node.
+     *       snapshot differs from the row's current priority is stale and skipped. All per-call sizing;
+     *       reused across nodes, not reallocated per node.
      * </ul>
      */
     static final class Nodes {
@@ -1104,7 +1105,7 @@ public final class BlockPathfinder {
         editPool.reset();
         final float hWeight = caps.greedyWeight() >= 1.0f ? caps.greedyWeight() : BotCaps.DEFAULT_GREEDY_WEIGHT;
         Relaxer relaxer = new Relaxer(nodes, editPool, sx, sy, sz, gx, gy, gz, confineBound, forced, hWeight,
-                regionField);
+                regionField, cuboids, macroAxis);
 
         int startRow = nodes.intern(startKey, sx, sy, sz, startMode);
         nodes.g[startRow] = 0f;
@@ -1112,11 +1113,8 @@ public final class BlockPathfinder {
         nodes.hmin[startRow] = nodes.f[startRow];
         nodes.push(startRow);
 
-        // Root-node diagnostic (LOG_TIMING-gated, so it fires only for the driver's window searches, not the
-        // region tier's leaf-cost mini-searches): enumerate the start cell's candidates with each move's g, the
-        // heuristic decomposed into octile + forced-build premium, and f = g + h — so WHY a first move is chosen
-        // (e.g. a MineDown out-scoring a Pillar, or a 0 premium far below the goal) is legible. Passive sink, so
-        // the open set is untouched.
+        // Passive breakdown of candidate prices and the base heuristic. Only the actual relaxation
+        // should probe for line priority, since a probe can change which cuboid is cached.
         if (LOG_TIMING) logRoot(ctx, relaxer, forced, sx, sy, sz, startMode, hWeight, gx, gy, gz);
 
         int expansions = 0;
@@ -1147,8 +1145,9 @@ public final class BlockPathfinder {
             }
             int current = nodes.pop();
 
-            // Stale queue entry (a better f was found and re-pushed after this entry).
-            if (nodes.poppedF > nodes.f[current]) continue;
+            // A cheaper path can have a HIGHER priority key when its incoming edits differ.
+            // Discard obsolete keys in either direction. Equal keys still expand the best known g.
+            if (nodes.poppedF != nodes.f[current]) continue;
             int sfl = 0;
             if (shell) {
                 // A parked row has no live entry, and a row already expanded at its current g must not be
@@ -1457,6 +1456,9 @@ public final class BlockPathfinder {
      * carry the chosen move per step.
      */
     private static final class Relaxer implements CandidateSink {
+        private final NavGridCuboidsView cuboids;
+        private final int axis, sign, dx, dy, dz; // unit vector along the primary approach
+        private final Cuboid line; // separate from the movement emitting the candidate
         private final Nodes nodes;
         private final EditPool editPool; // per-search arena for accepted edges' StepEdits (no per-edge alloc)
         private final int sx, sy, sz;   // start (for the straight-line tie-break)
@@ -1492,7 +1494,17 @@ public final class BlockPathfinder {
 
         Relaxer(Nodes nodes, EditPool editPool, int sx, int sy, int sz, int gx, int gy, int gz,
                 RegionBound bound, GoalForcedCost.Forced forced, float hWeight,
-                com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField) {
+                com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField,
+                NavGridCuboidsView cuboids, int axis) {
+            // Only greedy searches trade route quality for order. At unit weight don't even probe
+            // the cuboid cache, whose extraction order can affect the shape of subsequent jumps.
+            this.cuboids = hWeight > 1f ? cuboids : null;
+            this.axis = axis;
+            this.line = this.cuboids == null ? null : new Cuboid();
+            this.dx = Axes.stepX(axis, Integer.compare(gx, sx));
+            this.dy = Axes.stepY(axis, Integer.compare(gy, sy));
+            this.dz = Axes.stepZ(axis, Integer.compare(gz, sz));
+            this.sign = dx + dy + dz;
             this.nodes = nodes;
             this.editPool = editPool;
             this.sx = sx;
@@ -1683,6 +1695,7 @@ public final class BlockPathfinder {
                 StepEdits e = editPool.take();
                 scratch.copyInto(e);
                 nodes.edits[row] = e;
+                if (cuboids != null) nodes.f[row] = linePriority(nx, ny, nz, cost, e, nodes.f[row]);
                 // anyEdits gates the per-pop PathEdits diff rebuild, so it tracks WORLD-GEOMETRY edits only.
                 // A clutch-only edge (a sink-through water/powder-snow clutch folds no break or place, by
                 // design — ClutchModel §Landing) contributes nothing to that diff, and switching the rebuild
@@ -1852,6 +1865,61 @@ public final class BlockPathfinder {
             scratch.copyInto(e);
             if (scratch.hasGeometryEdits()) anyEdits = true;
             return e;
+        }
+
+        /**
+         * Compare competing lines by the cost to get through the uniform part, or to leave it.
+         * This is a greedy queue key only. A uniform navtype doesn't guarantee repeatable moves
+         * (support, clearance and edits can all change), so never synthesize a path or reject a
+         * candidate here. In particular each macro landing still offers all its sideways exits.
+         */
+        private float linePriority(int x, int y, int z, float cost, StepEdits edits, float ordinary) {
+            int places = edits.placeCount(), breaks = edits.breakCount();
+            // Only pure placements or pure breaks give us one operation to extrapolate.
+            if ((places > 0) == (breaks > 0) || edits.doorSetCount() != 0
+                    || edits.clutchKind() != ClutchModel.NONE) return ordinary;
+
+            int mx = x - nodes.x[current], my = y - nodes.y[current], mz = z - nodes.z[current];
+            int advance = mx * dx + my * dy + mz * dz;
+            int remaining = (gx - x) * dx + (gy - y) * dy + (gz - z) * dz;
+            if (advance <= 0 || remaining < 0) return ordinary;
+            float step = cost / advance; // per block of progress, including diagonal entries and macros
+            float drift = step - hWeight * H_STRAIGHT;
+            if (drift <= 0f) return ordinary;
+
+            // Probe the material being edited, which can be offset from the destination floor.
+            long cell = places > 0 ? edits.placeAt(places - 1) : edits.breakAt(breaks - 1);
+            int ex = BlockPos.getX(cell), ey = BlockPos.getY(cell), ez = BlockPos.getZ(cell);
+            cuboids.cuboidAt(ex, ey, ez, axis, sign, line);
+            if (!line.isValid()) return ordinary;
+            int clearance = line.nearestOrthogonalFace(ex, ey, ez, axis);
+            if (clearance == 0) return ordinary;
+            int extent = line.extentToward(ex, ey, ez, axis, sign);
+
+            // A direct line to an embedded target. Even from the nearest side or opposite
+            // face the projected last edit is at least as deep as the entire remaining trip.
+            // Treat the work as common to the alternatives and let the heap's larger-g tie
+            // break finish the line. Check alignment at BOTH ends of this incoming edge.
+            int distance = remaining + advance;
+            if (clearance >= distance && extent - remaining >= distance
+                    && mx == advance * dx && my == advance * dy && mz == advance * dz
+                    && gx - x == remaining * dx && gy - y == remaining * dy && gz - z == remaining * dz) {
+                return Math.min(ordinary, nodes.f[current]);
+            }
+
+            int run = Math.min(remaining, extent);
+            if (run * drift < step) return ordinary; // less than one extra step of queue drift
+
+            // Limit deferral by a walk out to the nearest side and back, using only the greedy
+            // margin. At a uniform change across the whole local front, prefer finding an edge
+            // of that patch before trying more parallel lines into its interior.
+            float sideways = ordinary + 2 * clearance * H_STRAIGHT * (hWeight - 1f);
+            if (run < remaining && cuboids.uniformChange(line, axis,
+                    ex + (run + 1) * dx, ey + (run + 1) * dy, ez + (run + 1) * dz)) {
+                return sideways;
+            }
+            float through = currentG + cost + run * step + h(x + run * dx, y + run * dy, z + run * dz);
+            return Math.min(sideways, Math.max(ordinary, through));
         }
 
         /** Trace one emitted candidate + its outcome (only when {@link #TRACE}). */
@@ -2079,8 +2147,7 @@ public final class BlockPathfinder {
     /**
      * Root-node candidate breakdown (LOG_TIMING) — see the call site. Enumerates the start cell's emitted moves,
      * each with its per-step {@code g}, the heuristic decomposed into weighted-octile + forced-build premium, and
-     * {@code f = g + h}, so a chosen first move is explained (does a MineDown really out-score a Pillar; is the
-     * premium 0 far below the goal). Passive: it never relaxes, so the search is unaffected.
+     * {@code baseF = g + h} before greedy line ordering. See {@link #TRACE_OUT} for actual heap keys.
      */
     private static void logRoot(MovementContext ctx, Relaxer relaxer, GoalForcedCost.Forced forced,
                                 int sx, int sy, int sz, int startMode, float hWeight, int gx, int gy, int gz) {
@@ -2153,7 +2220,7 @@ public final class BlockPathfinder {
                     .append(") g=").append(String.format("%.1f", cost))
                     .append(" h=").append(String.format("%.1f", h))
                     .append(" [oct=").append(String.format("%.1f", oct))
-                    .append(" prem=").append(String.format("%.1f", prem)).append("] f=")
+                    .append(" prem=").append(String.format("%.1f", prem)).append("] baseF=")
                     .append(String.format("%.1f", cost + h));
             if (edits != null) sb.append(" +edits");
             if (mode >= 0) sb.append(" mode=").append(mode);

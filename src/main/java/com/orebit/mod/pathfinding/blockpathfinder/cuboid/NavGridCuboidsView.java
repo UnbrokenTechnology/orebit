@@ -5,6 +5,7 @@ import java.util.Arrays;
 import com.orebit.mod.pathfinding.blockpathfinder.PathEdits;
 import com.orebit.mod.pathfinding.blockpathfinder.RegionBound;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
+import com.orebit.mod.worldmodel.pathing.TraversalGrid;
 
 import net.minecraft.core.BlockPos;
 
@@ -165,6 +166,32 @@ public final class NavGridCuboidsView {
             return;
         }
         applyEditShrink(x, y, z, travelAxis, sign, out);
+    }
+
+    /**
+     * Is the first cell beyond a run inside a patch of different material? A seam in any
+     * perpendicular direction could be a useful exit. Probe the immediate neighbours only,
+     * without extracting another box or disturbing which cached box a macro will use.
+     * Unknown or edited cells cannot establish uniformity.
+     */
+    public boolean uniformChange(Cuboid from, int axis, int x, int y, int z) {
+        int next = uneditedType(x, y, z);
+        if (next < 0 || next == from.navtype) return false;
+        return uniformAcross(x, y, z, Axes.orthA(axis), next)
+                && uniformAcross(x, y, z, Axes.orthB(axis), next);
+    }
+
+    private boolean uniformAcross(int x, int y, int z, int axis, int type) {
+        int dx = Axes.stepX(axis, 1), dy = Axes.stepY(axis, 1), dz = Axes.stepZ(axis, 1);
+        return uneditedType(x - dx, y - dy, z - dz) == type
+                && uneditedType(x + dx, y + dy, z + dz) == type;
+    }
+
+    private int uneditedType(int x, int y, int z) {
+        if (bound == null || !bound.allows(x, y, z)) return -1;
+        if (pathEdits != null && pathEdits.kindAt(x, y, z) != PathEdits.NONE) return -1;
+        int packed = grid.packedAt(x, y, z);
+        return packed == NavGridView.UNBUILT ? -1 : TraversalGrid.navtypeOf(packed);
     }
 
     /**

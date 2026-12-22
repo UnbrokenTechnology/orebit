@@ -84,7 +84,7 @@ public final class Cuboid {
      * @param axis one of {@link Axes#AXIS_X}, {@link Axes#AXIS_Y}, {@link Axes#AXIS_Z}
      * @param sign {@code +1} or {@code -1}
      */
-    int extentToward(int x, int y, int z, int axis, int sign) {
+    public int extentToward(int x, int y, int z, int axis, int sign) {
         switch (axis) {
             case Axes.AXIS_X:
                 return sign > 0 ? (maxX - x) : (x - minX);
@@ -109,7 +109,7 @@ public final class Cuboid {
      *
      * @param axis the travel axis the cross-section is measured orthogonal to
      */
-    int nearestOrthogonalFace(int x, int y, int z, int axis) {
+    public int nearestOrthogonalFace(int x, int y, int z, int axis) {
         int a = Axes.orthA(axis);
         int b = Axes.orthB(axis);
         int clearA = Math.min(faceLow(a, x, y, z), faceHigh(a, x, y, z));
