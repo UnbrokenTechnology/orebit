@@ -7,8 +7,10 @@ import java.util.List;
 
 import com.orebit.mod.Debug;
 import com.orebit.mod.OrebitCommon;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.Pillar;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalForcedCost;
+import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalToll;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Traverse;
 import com.orebit.mod.worldmodel.hpa.RegionAddress;
@@ -256,6 +258,15 @@ public final class BlockPathfinder {
      * to isolate a regression.
      */
     public static boolean MACRO_MOVES = true;
+
+    /**
+     * Skip the inside of open air ({@link SurfaceRule}): a tower is queued only where its line meets something,
+     * and then in one edge at the exact price. {@code false} is the search without it, for comparison.
+     */
+    public static boolean SURFACE_RULE = true;
+
+    /** Pops after which {@link #SURFACE_RULE} starts: short searches never pay for it. */
+    public static int RULE_AFTER = 256;
 
     /**
      * Master switch for the block-tier SHELL SEARCH (future-work Idea 6; owner ruling 2026-12-21) —
@@ -573,6 +584,9 @@ public final class BlockPathfinder {
     }
 
     private static final ThreadLocal<EditPool> EDIT_POOL = ThreadLocal.withInitial(EditPool::new);
+    /** The quick route's own scratch: it runs while the main search is paused. */
+    private static final ThreadLocal<Nodes> DIVE_SEARCH = ThreadLocal.withInitial(() -> new Nodes(512, 1024));
+    private static final ThreadLocal<EditPool> DIVE_EDITS = ThreadLocal.withInitial(EditPool::new);
 
     /**
      * The entire mutable search state as primitive arrays — the allocation-free replacement for the old
@@ -696,6 +710,14 @@ public final class BlockPathfinder {
                 }
                 if (mapKey[slot] == k) return row;
                 slot = (slot + 1) & mapMask;
+            }
+        }
+
+        /** Row for {@code key}, or -1 when the search has not reached it. */
+        int find(long k) {
+            for (int slot = slotFor(k, mapMask);; slot = (slot + 1) & mapMask) {
+                int row = mapRow[slot];
+                if (row == -1 || mapKey[slot] == k) return row;
             }
         }
 
@@ -1027,6 +1049,26 @@ public final class BlockPathfinder {
                                          EditSnapshot baseline, long budgetNanos,
                                          com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField,
                                          int goalTolXZ, int goalTolY) {
+        return search(grid, startFloor, goalFloor, caps, confineBound, cuboidBound, inventory, startModeOverride,
+                baseline, budgetNanos, regionField, goalTolXZ, goalTolY, null);
+    }
+
+    /** Pops after which a search stops to look at the goal ({@link GoalToll}); 0 = never. */
+    public static int LOOK_AFTER = 64;
+    /** How much further than {@code cuboidBound} the look at the goal reaches on every side. */
+    public static int SIGHT = 16;
+    /** The quick route is taken at once when it is proven within this share of the least possible cost. */
+    private static final float SURE = 0.0005f;
+    /** Weight on travel in the quick route's estimate: enough to settle ties between equal ways out. */
+    private static final float DIVE_WEIGHT = 1.1f;
+
+    /** {@code guide} non-null = the quick route: a short search steered by the look instead of the octile estimate. */
+    private static BlockPathPlan search(NavGridView grid, BlockPos startFloor, BlockPos goalFloor,
+                                         BotCaps caps, RegionBound confineBound, RegionBound cuboidBound,
+                                         MovementContext.InventoryView inventory, int startModeOverride,
+                                         EditSnapshot baseline, long budgetNanos,
+                                         com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField,
+                                         int goalTolXZ, int goalTolY, GoalToll guide) {
         final long t0 = System.nanoTime();
         LAST_EXPANSIONS_TL.get()[0] = 0; // reset the instrumentation seam (covers the early no-start-ground return)
         LAST_PARTIAL_TL.get()[0] = false;
@@ -1045,7 +1087,7 @@ public final class BlockPathfinder {
 
         // Long-lived trace sinks (the headless autotest) rotate TRACE_OUT here, once per search — see
         // TRACE_SEARCH_START. Null for /bot trace and in normal play; the whole block is TRACE-gated.
-        if (TRACE) {
+        if (TRACE && guide == null) {
             java.util.function.BiConsumer<BlockPos, BlockPos> roll = TRACE_SEARCH_START;
             if (roll != null) roll.accept(startFloor, goalFloor);
         }
@@ -1098,13 +1140,17 @@ public final class BlockPathfinder {
 
         // Reuse this thread's search state (sized to its high-water mark), wiped to empty — so a steady
         // stream of replans allocates nothing here. First call on a thread pays the initial 512/1024 sizing.
-        final Nodes nodes = SEARCH.get();
+        final Nodes nodes = (guide == null ? SEARCH : DIVE_SEARCH).get();
         nodes.reset();
-        final EditPool editPool = EDIT_POOL.get();
+        final EditPool editPool = (guide == null ? EDIT_POOL : DIVE_EDITS).get();
         editPool.reset();
         final float hWeight = caps.greedyWeight() >= 1.0f ? caps.greedyWeight() : BotCaps.DEFAULT_GREEDY_WEIGHT;
         Relaxer relaxer = new Relaxer(nodes, editPool, sx, sy, sz, gx, gy, gz, confineBound, forced, hWeight,
-                regionField);
+                regionField, guide);
+
+        // The rule reads the committed grid, so it stays off when a spliced plan's edits lie on top of it.
+        // The rule reads a dozen columns per built landing, so it starts only once a search has run long.
+        final int ruleAt = SURFACE_RULE && baseline == null ? Math.max(1, RULE_AFTER) : Integer.MAX_VALUE;
 
         int startRow = nodes.intern(startKey, sx, sy, sz, startMode);
         nodes.g[startRow] = 0f;
@@ -1117,7 +1163,7 @@ public final class BlockPathfinder {
         // heuristic decomposed into octile + forced-build premium, and f = g + h — so WHY a first move is chosen
         // (e.g. a MineDown out-scoring a Pillar, or a 0 premium far below the goal) is legible. Passive sink, so
         // the open set is untouched.
-        if (LOG_TIMING) logRoot(ctx, relaxer, forced, sx, sy, sz, startMode, hWeight, gx, gy, gz);
+        if (LOG_TIMING && guide == null) logRoot(ctx, relaxer, forced, sx, sy, sz, startMode, hWeight, gx, gy, gz);
 
         int expansions = 0;
         int reachedRow = -1;
@@ -1127,6 +1173,11 @@ public final class BlockPathfinder {
         int bestX = sx, bestY = sy, bestZ = sz;
         int bestRow = startRow;     // row of the closest-approach node — the partial-path target on budget exhaustion
         boolean budgetHit = false;
+        int lookAt = guide == null && LOOK_AFTER > 0 ? LOOK_AFTER : Integer.MAX_VALUE;
+        GoalToll toll = null;          // non-null once a quick route is in hand
+        BlockPathPlan quick = null;
+        float quickCost = 0f;
+        int divePops = 0;
         boolean shell = relaxer.shellOn;   // SHELL_SEARCH; goes false for good once the parked nodes are released
         int shellPruned = 0;
         boolean shellReleased = false;
@@ -1164,6 +1215,8 @@ public final class BlockPathfinder {
                 break;
             }
 
+            // No route through here can beat the quick one.
+            if (toll != null && nodes.g[current] + toll.from(cx, cy, cz, 1f) >= quickCost) continue;
             // ---- SHELL_SEARCH gate, part 1 (no candidate generation needed) ----
             int depthIn = 0;
             boolean shellGated = false;
@@ -1226,6 +1279,36 @@ public final class BlockPathfinder {
                 break;
             }
             if (++expansions > maxNodes) { budgetHit = true; break; }
+            if (expansions == ruleAt) {
+                relaxer.ctx = ctx;
+                relaxer.climbCost = Pillar.COST + ctx.pillarPlaceCost();
+                relaxer.surface = new SurfaceRule(grid, ctx, confineBound, gx, gy, gz, goalTolXZ, goalTolY);
+            }
+            if (expansions == lookAt) {
+                final GoalToll look = new GoalToll();
+                // The caller's box ends close by, and a ladder just outside it could be the better way: look further.
+                final RegionBound sight = cuboidBound == null ? null : new RegionBound(
+                        cuboidBound.minX() - SIGHT, cuboidBound.maxX() + SIGHT,
+                        cuboidBound.minY() - SIGHT, cuboidBound.maxY() + SIGHT,
+                        cuboidBound.minZ() - SIGHT, cuboidBound.maxZ() + SIGHT);
+                look.probe(grid, cuboids == null ? null : new NavGridCuboidsView(grid, new PathEdits(), sight),
+                        sight, confineBound, sy, gx, gy, gz, goalTolXZ, goalTolY, caps, ctx, hWeight, baseline);
+                if (look.isActive() && look.decides(sx, sy, sz)) {
+                    quick = search(grid, startFloor, goalFloor, caps.withMaxNodes(look.patience(sx, sy, sz)), confineBound,
+                            cuboidBound, inventory, startMode, null, 0L, regionField, goalTolXZ, goalTolY, look);
+                    divePops = LAST_EXPANSIONS_TL.get()[0];
+                    if (LAST_PARTIAL_TL.get()[0]) quick = null;
+                    LAST_PARTIAL_TL.get()[0] = false;
+                    LAST_BUDGET_HIT_TL.get()[0] = false;
+                    LAST_REALIZED_TL.get().reset();
+                    final float least = look.from(sx, sy, sz, 1f);
+                    if (quick != null) {
+                        quickCost = quick.cost();
+                        toll = look;
+                        if (quickCost <= least * (1f + SURE)) break;
+                    }
+                }
+            }
 
             // Rebuild the planned-edit diff for the path to THIS node, so the movements below read the
             // world as it will be when the bot stands here (the blocks the preceding moves place/break),
@@ -1339,11 +1422,18 @@ public final class BlockPathfinder {
         // stranded one anyway, so double-counting is impossible either way.
         if (ReadCensus.ENABLED) { ReadCensus.endPop(); ReadCensus.endSearch(); }
 
+        expansions += divePops;
         LAST_EXPANSIONS_TL.get()[0] = expansions; // instrumentation seam — the just-finished search's node count
         LAST_BUDGET_HIT_TL.get()[0] = budgetHit;  // telemetry: was the search bound by its node/time cap
         final int[] shellStats = LAST_SHELL_TL.get();
         shellStats[0] = shellPruned;
         shellStats[1] = shellReleased ? 1 : 0;
+
+        if (quick != null && (reachedRow == -1 || nodes.g[reachedRow] >= quickCost)) {
+            LAST_BUDGET_HIT_TL.get()[0] = false;
+            if (LOG_TIMING) logTiming(t0, expansions, true, "QUICK-" + quick.size() + "wp", sx, sy, sz, gx, gy, gz);
+            return quick;
+        }
 
         if (reachedRow == -1) {
             if (Debug.ENABLED) explainFailure(ctx, sx, sy, sz, gx, gy, gz, expansions, budgetHit, bestX, bestY, bestZ, confineBound);
@@ -1469,10 +1559,17 @@ public final class BlockPathfinder {
         // lower bound so the sky (far-from-goal regions) is deprioritised instead of flooded.
         private final com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField;
 
+        private final GoalToll guide; // non-null only in the quick route
+
         int current;        // row being expanded
         float currentG;     // its g (read once per expansion, not per candidate)
         int currentMode;    // its mode (read once per expansion) — the default dest mode for a plain accept
         int move;           // MovementRegistry.TIER1 index currently emitting candidates
+        MovementContext ctx;   // set together with surface
+        SurfaceRule surface;   // null = off
+        float climbCost;       // one tower step
+        float reach;           // price of the widened edge (out-parameter of skipInside)
+
         boolean anyEdits;   // has any edge carried break/place edits? (gates the per-pop diff rebuild)
 
         // ---- SHELL_SEARCH state (see BlockPathfinder.SHELL_SEARCH) ----
@@ -1492,7 +1589,7 @@ public final class BlockPathfinder {
 
         Relaxer(Nodes nodes, EditPool editPool, int sx, int sy, int sz, int gx, int gy, int gz,
                 RegionBound bound, GoalForcedCost.Forced forced, float hWeight,
-                com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField) {
+                com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField, GoalToll guide) {
             this.nodes = nodes;
             this.editPool = editPool;
             this.sx = sx;
@@ -1505,8 +1602,10 @@ public final class BlockPathfinder {
             this.forced = forced;
             this.hWeight = hWeight;
             this.regionField = regionField;
+            this.guide = guide;
             final float cutoff = SHELL_CHEAP_TICKS_PER_BLOCK;
-            this.shellOn = SHELL_SEARCH && cutoff > 0f;
+            // The quick route is steered by the look, whose estimate the "towards the goal" test is not made for.
+            this.shellOn = SHELL_SEARCH && cutoff > 0f && guide == null;
             this.cheapSq = cutoff * cutoff;
             final float toward = SHELL_TOWARD * hWeight * H_STRAIGHT;
             this.towardSq = toward * toward;
@@ -1536,6 +1635,7 @@ public final class BlockPathfinder {
             float cy = pz * dx - px * dz;
             float cz = px * dy - py * dx;
             float cross = (float) Math.sqrt(cx * cx + cy * cy + cz * cz);
+            if (guide != null) return guide.guide(x, y, z, DIVE_WEIGHT) + H_TIE * (cross * invLineLen);
             float base = octile(x, y, z, gx, gy, gz, hWeight);
             if (regionField != null) {
                 float rc = regionField.costAt(x, y, z);
@@ -1600,6 +1700,15 @@ public final class BlockPathfinder {
             if (regionField != null && regionField.isBlocked(nx, ny, nz)) {
                 if (TRACE) traceCand(nx, ny, nz, cost, "infinite");
                 return;
+            }
+            if (surface != null && scratch != null && destMode == MovementContext.MODE_STANDING
+                    && currentMode == destMode && scratch.onlyPlaces()) {
+                int to = skipInside(nx, ny, nz, cost, scratch);
+                if (to == SurfaceRule.NO_SURFACE) {
+                    if (TRACE) traceCand(nx, ny, nz, cost, "inside");
+                    return;
+                }
+                if (to != ny) { ny = to; cost = reach; }
             }
             float tentative = currentG + cost;
             long nKey = key(nx, ny, nz, destMode);     // mode is part of the identity → distinct row per mode
@@ -1694,6 +1803,44 @@ public final class BlockPathfinder {
                 nodes.edits[row] = null;
             }
             nodes.push(row);
+        }
+
+        /**
+         * {@link SurfaceRule} for one landing that places blocks: the floor y to queue (the landing's own, or
+         * further up the same tower, with {@link #reach} its price), or {@code NO_SURFACE} to drop it.
+         */
+        private int skipInside(int nx, int ny, int nz, float cost, EditScratch scratch) {
+            final int floor = surface.surface(nx, ny, nz);
+            if (floor == SurfaceRule.NO_SURFACE || ny - floor < 1) return ny;
+            final int row = nodes.find(key(nx, floor, nz, MovementContext.MODE_STANDING));
+            if (row < 0) return ny;
+            // The shell search may never walk on from a floor it has parked: the tower is then the only way up here.
+            if (shellOn && ((nodes.sflag[row] & SF_PRUNED) != 0
+                    || (nodes.sflag[row] & (SF_KIND | SF_EXPANDED | SF_WAS)) == K_NONDESC && mainMayBeGated(row))) return ny;
+            // What the straight tower from the floor of this column costs up to here.
+            final float line = nodes.g[row] + (ny - floor) * climbCost, here = currentG + cost;
+            final boolean straight = nx == nodes.x[current] && nz == nodes.z[current];
+            if (!straight && line <= here + 1e-3f) return SurfaceRule.NO_SURFACE; // the tower gets here for no more
+            if (line > here + Traverse.FLAT_COST + 1e-3f) return ny;              // came from somewhere better
+            final int extra = surface.look(nx, ny, nz, floor);
+            if (extra == SurfaceRule.DROP) return SurfaceRule.NO_SURFACE;
+            if (extra == SurfaceRule.KEEP || !straight) return ny;
+            final int from = nodes.y[current], to = ny + extra;
+            if (fold(nx, from, to, nz, scratch)) {
+                reach = (to - from) * Pillar.COST + scratch.extraCost();
+                return to;
+            }
+            fold(nx, from, ny, nz, scratch);
+            return ny;
+        }
+
+        /** Refill {@code e} with the edits of a straight tower between two floor levels. */
+        private static boolean fold(int x, int from, int to, int z, EditScratch e) {
+            e.reset();
+            e.requireFloor(x, from + 1, z);
+            for (int y = from + 2; y <= to; y++) e.stackFloor(x, y, z);
+            for (int y = from + 3; y <= to + 2; y++) e.requireAirVertical(x, y, z);
+            return e.valid();
         }
 
         /** Kind of the edge now being offered ({@code K_*}); computes {@code h} only for a cheap edge. */

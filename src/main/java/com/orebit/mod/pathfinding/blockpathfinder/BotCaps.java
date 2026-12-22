@@ -178,6 +178,13 @@ public record BotCaps(
              DEFAULT_BOXED_IN_SCAN_RADIUS);
     }
 
+    /** This capability set with another {@link #maxNodes}: the pop allowance of a search inside a search. */
+    public BotCaps withMaxNodes(int nodes) {
+        return new BotCaps(jumpHeight, safeFallDistance, maxFallDistance, takesDamage, costPerHitpoint,
+                canBreak, canPlace, maxBreakHardness, allowUnbreakable, nodes, greedyWeight,
+                mayToggleDoors, boxedInScanRadius, mayFall);
+    }
+
     /**
      * This capability set with {@link #mayFall} set to {@code allowed} — the one derived-caps seam, used by
      * {@code AllyBotEntity.caps()} to hand the planner a Fall-free gate while the bot is in {@code
