@@ -771,7 +771,7 @@ public final class BlockPathfinder {
 
     /** Pops after which a search stops to look at the goal ({@link GoalToll}); 0 = never. */
     public static int LOOK_AFTER = 64;
-    /** How much further than {@code cuboidBound} the look at the goal reaches to each side. */
+    /** How much further than {@code cuboidBound} the look at the goal reaches on every side. */
     public static int SIGHT = 16;
     /** The quick route is taken at once when it is proven within this share of the least possible cost. */
     private static final float SURE = 0.0005f;
@@ -933,7 +933,8 @@ public final class BlockPathfinder {
                 final GoalToll look = new GoalToll();
                 // The caller's box ends close by, and a ladder just outside it could be the better way: look further.
                 final RegionBound sight = cuboidBound == null ? null : new RegionBound(
-                        cuboidBound.minX() - SIGHT, cuboidBound.maxX() + SIGHT, cuboidBound.minY(), cuboidBound.maxY(),
+                        cuboidBound.minX() - SIGHT, cuboidBound.maxX() + SIGHT,
+                        cuboidBound.minY() - SIGHT, cuboidBound.maxY() + SIGHT,
                         cuboidBound.minZ() - SIGHT, cuboidBound.maxZ() + SIGHT);
                 look.probe(grid, cuboids == null ? null : new NavGridCuboidsView(grid, new PathEdits(), sight),
                         sight, confineBound, sy, gx, gy, gz, goalTolXZ, goalTolY, caps, ctx, hWeight, baseline);

@@ -1,6 +1,7 @@
 package com.orebit.mod.worldmodel.pathing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +93,18 @@ class SurfaceRuleTest {
             assertNotNull(plan);
             assertTrue(BlockPathfinder.lastExpansions() < 200, margin + " around: " + BlockPathfinder.lastExpansions());
         }
+    }
+
+    /** The game's box ends 16 blocks above the goal too, and open sky just outside it must not count as a way in. */
+    @Test
+    void theLookSeesOverTheTopOfTheGamesBox() {
+        NavGridView grid = world((x, y, z) -> y == 0 || x >= 16 ? stone : air);
+        BotCaps caps = new BotCaps(1, BotCaps.DEFAULT_SAFE_FALL, BotCaps.DEFAULT_MAX_FALL, true,
+                BotCaps.DEFAULT_COST_PER_HITPOINT, true, true, BotCaps.UNBREAKABLE, false, 20_000, 2f);
+        BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(8, 0, 8), new BlockPos(24, 4, 8), caps,
+                null, new RegionBound(-8, 40, -16, 20, -8, 24), null, -1, null, 0L, null, 1, 2);
+        assertNotNull(plan);
+        assertFalse(BlockPathfinder.lastWasPartial(), "gave up after " + BlockPathfinder.lastExpansions());
     }
 
     /** A step up against a face needs one block, not two, so the best tower stands two away from the wall. */
