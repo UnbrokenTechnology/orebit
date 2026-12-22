@@ -267,7 +267,7 @@ public final class BlockPathfinder {
     public static boolean SURFACE_RULE = true;
 
     /** Pops after which {@link #SURFACE_RULE} starts: short searches never pay for it. */
-    public static int RULE_AFTER = 64;
+    public static int RULE_AFTER = 256;
 
     // NOTE (E1/E2, 2026-07): a per-pop edit-bbox relevance gate was implemented, measured, and DELETED
     // per protocol (design doc deleted post-refutation; rationale in docs/Optimizations/08_measure_everything.md):
@@ -774,7 +774,7 @@ public final class BlockPathfinder {
     /** Pops after which a search stops to look at the goal ({@link GoalToll}); 0 = never. */
     public static int LOOK_AFTER = 64;
     /** The quick route is taken at once when it is proven within this share of the least possible cost. */
-    private static final float SURE = 0.01f;
+    private static final float SURE = 0.0005f;
     /** Weight on travel in the quick route's estimate: enough to settle ties between equal ways out. */
     private static final float DIVE_WEIGHT = 1.1f;
 

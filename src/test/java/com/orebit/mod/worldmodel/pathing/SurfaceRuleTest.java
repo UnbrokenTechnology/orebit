@@ -171,12 +171,12 @@ class SurfaceRuleTest {
         float price = 0f;
         for (int way = 0; way < 3; way++) {
             BlockPathfinder.SURFACE_RULE = way > 0;
-            BlockPathfinder.RULE_AFTER = way > 1 ? 64 : 1; // alone, the rule is tried from the first pop
+            BlockPathfinder.RULE_AFTER = way > 1 ? savedStart : 1; // alone, the rule is tried from the first pop
             BlockPathfinder.LOOK_AFTER = way > 1 ? 64 : 0;
             BlockPathPlan plan = find(grid, start, goal, dig);
             assertNotNull(plan, name + ": no route, way " + way);
             if (way == 0) price = plan.cost();
-            assertEquals(price, plan.cost(), way < 2 ? 0.02f : price * 0.01f + 0.02f, name + ", way " + way);
+            assertEquals(price, plan.cost(), way < 2 ? 0.02f : price * 0.0005f + 0.02f, name + ", way " + way);
             nodes[way] = BlockPathfinder.lastExpansions();
         }
         return nodes;

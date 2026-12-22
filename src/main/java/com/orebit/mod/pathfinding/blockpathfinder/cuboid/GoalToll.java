@@ -209,7 +209,8 @@ public final class GoalToll {
 
     private float travelAir(int x, int y, int z, float weight) {
         final float travel = weight * flat(past(x - gx, tolXZ), past(z - gz, tolXZ));
-        if (!roof || y >= roofY || x < roofMinX || x > roofMaxX || z < roofMinZ || z > roofMaxZ) return travel;
+        // Two levels below the platform the head is already in it: that hole is dug.
+        if (!roof || y >= roofY - 2 || x < roofMinX || x > roofMaxX || z < roofMinZ || z > roofMaxZ) return travel;
         return Math.min(travel + roofDig,
                 weight * round(x, z, roofMinX, roofMaxX, roofMinZ, roofMaxZ, 1f, 1f, 1f, 1f));
     }
