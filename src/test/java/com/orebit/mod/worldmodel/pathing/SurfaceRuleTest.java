@@ -34,16 +34,18 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.Strategy;
 
 /**
- * {@link BlockPathfinder#SURFACE_RULE} may skip work but never a cheaper route. Every scene is searched with the
- * rule off and on at greedy weight 1 with exact arrival, where the search without the rule is the reference
- * price. The hand-made scenes are the ones that broke earlier versions of the rule.
+ * {@link BlockPathfinder#SURFACE_RULE} and {@link BlockPathfinder#LOOK_AFTER} may skip work but never a cheaper
+ * route. Every scene is searched plain, with the rule, and with the rule and the look at the goal, at greedy
+ * weight 1 with exact arrival, where the plain search is the reference price. The hand-made scenes are the ones
+ * that broke earlier versions.
  */
 class SurfaceRuleTest {
 
     private static BlockState air;
     private static BlockState stone;
     private static BlockState ladder;
-    private final boolean saved = BlockPathfinder.SURFACE_RULE;
+    private final boolean savedRule = BlockPathfinder.SURFACE_RULE;
+    private final int savedLook = BlockPathfinder.LOOK_AFTER;
 
     @BeforeAll
     static void boot() {
@@ -59,7 +61,8 @@ class SurfaceRuleTest {
 
     @AfterEach
     void restore() {
-        BlockPathfinder.SURFACE_RULE = saved;
+        BlockPathfinder.SURFACE_RULE = savedRule;
+        BlockPathfinder.LOOK_AFTER = savedLook;
     }
 
     /** The case the rule exists for: one price, a fraction of the towers. */
@@ -68,6 +71,7 @@ class SurfaceRuleTest {
         NavGridView grid = world((x, y, z) -> y == 0 || platform(x, y, z, 20) ? stone : air);
         int[] nodes = samePrice("platform", grid, new BlockPos(8, 0, 8), new BlockPos(8, 20, 8), false);
         assertTrue(nodes[1] * 4 < nodes[0], "nodes without the rule " + nodes[0] + ", with it " + nodes[1]);
+        assertTrue(nodes[2] < 200, "nodes with the look at the goal: " + nodes[2]);
     }
 
     /** A step up against a face needs one block, not two, so the best tower stands two away from the wall. */
@@ -130,11 +134,19 @@ class SurfaceRuleTest {
         }
     }
 
+    /** A ladder beside the box is a way the look at the goal cannot price, so it must leave that to the search. */
+    @Test
+    void theLookDoesNotSettleForATowerBesideALadder() {
+        samePrice("ladder from the ground", world((x, y, z) -> y == 0 || platform(x, y, z, 20) ? stone
+                : x == 12 && z == 8 && y <= 20 ? ladder : air), new BlockPos(8, 0, 8), new BlockPos(8, 20, 8), false);
+    }
+
     /** A tower queued as one long edge must reach the bot as single steps, each placing its own block. */
     @Test
     void aJumpedTowerIsHandedOutBlockByBlock() {
         NavGridView grid = world((x, y, z) -> y == 0 || platform(x, y, z, 20) ? stone : air);
         BlockPathfinder.SURFACE_RULE = true;
+        BlockPathfinder.LOOK_AFTER = 0;
         BlockPathPlan plan = find(grid, new BlockPos(8, 0, 8), new BlockPos(8, 20, 8), false);
         Set<Long> placed = new HashSet<>();
         int tower = 0;
@@ -150,17 +162,20 @@ class SurfaceRuleTest {
         assertTrue(tower >= 15, "tower steps: " + tower);
     }
 
-    /** Searches both ways, demands one price, returns the nodes {off, on}. */
+    /** Searches all three ways, demands one price, returns the nodes {plain, rule, rule and look}. */
     private static int[] samePrice(String name, NavGridView grid, BlockPos start, BlockPos goal, boolean dig) {
-        BlockPathfinder.SURFACE_RULE = false;
-        BlockPathPlan off = find(grid, start, goal, dig);
-        int without = BlockPathfinder.lastExpansions();
-        assertNotNull(off, name + ": the scene has no route at all");
-        BlockPathfinder.SURFACE_RULE = true;
-        BlockPathPlan on = find(grid, start, goal, dig);
-        assertNotNull(on, name + ": the rule lost the route");
-        assertEquals(off.cost(), on.cost(), 0.02f, name);
-        return new int[] {without, BlockPathfinder.lastExpansions()};
+        int[] nodes = new int[3];
+        float price = 0f;
+        for (int way = 0; way < 3; way++) {
+            BlockPathfinder.SURFACE_RULE = way > 0;
+            BlockPathfinder.LOOK_AFTER = way > 1 ? 64 : 0;
+            BlockPathPlan plan = find(grid, start, goal, dig);
+            assertNotNull(plan, name + ": no route, way " + way);
+            if (way == 0) price = plan.cost();
+            assertEquals(price, plan.cost(), way < 2 ? 0.02f : price * 0.01f + 0.02f, name + ", way " + way);
+            nodes[way] = BlockPathfinder.lastExpansions();
+        }
+        return nodes;
     }
 
     private static BlockPathPlan find(NavGridView grid, BlockPos start, BlockPos goal, boolean dig) {

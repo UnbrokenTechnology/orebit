@@ -78,10 +78,31 @@ final class SurfaceRule {
         return (bound == null || bound.allows(x, y, z)) && grid.built(x, y, z);
     }
 
+    /** {@link NavGridView#runUpAt}, counted cell by cell where a built section carries no depth yet. */
+    private int runUp(int x, int y, int z) {
+        int r = grid.runUpAt(x, y, z);
+        if (r != TraversalGrid.DEPTH_UNKNOWN) return r;
+        int kind = nav(x, y, z);
+        if (kind < 0) return r;
+        for (r = 0; r < TraversalGrid.DEPTH_SAT && nav(x, y + r + 1, z) == kind; r++) { }
+        return r;
+    }
+
+    /** {@link NavGridView#floorGapAt}, counted cell by cell where a built section carries no depth yet. */
+    private int floorGap(int x, int y, int z) {
+        int g = grid.floorGapAt(x, y, z);
+        if (g != TraversalGrid.DEPTH_UNKNOWN || !grid.built(x, y, z)) return g;
+        for (g = 0; g < TraversalGrid.DEPTH_SAT; g++) {
+            int n = nav(x, y - g - 1, z);
+            if (n >= 0 && NavBlock.isStandable(NavBlock.descriptor((short) n))) return g;
+        }
+        return g;
+    }
+
     /** Last y of the same-navtype run going up from this cell, or {@link #NO_SURFACE} when the grid cannot say. */
     private int runTop(int x, int y, int z) {
         for (;;) {
-            int r = grid.runUpAt(x, y, z);
+            int r = runUp(x, y, z);
             if (r == TraversalGrid.DEPTH_UNKNOWN) return NO_SURFACE;
             y += r;
             if (r < TraversalGrid.DEPTH_SAT) return y;
@@ -104,7 +125,7 @@ final class SurfaceRule {
             if (nav(x, y, z) != NavBlock.AIR) return NO_SURFACE;
             int f = y;
             for (;;) {
-                int g = grid.floorGapAt(x, f, z);
+                int g = floorGap(x, f, z);
                 if (g == TraversalGrid.DEPTH_UNKNOWN) return NO_SURFACE;
                 if (g < TraversalGrid.DEPTH_SAT) { f -= g + 1; break; }
                 f -= g;
@@ -186,7 +207,7 @@ final class SurfaceRule {
     private int runEnd(int x, int y, int z, int kind, int above) {
         while (y > above) {
             int lo = y - TraversalGrid.DEPTH_SAT;
-            if (nav(x, lo, z) == kind && grid.runUpAt(x, lo, z) == TraversalGrid.DEPTH_SAT) { y = lo; continue; }
+            if (nav(x, lo, z) == kind && runUp(x, lo, z) == TraversalGrid.DEPTH_SAT) { y = lo; continue; }
             for (int k = y - 1; k >= lo; k--) {
                 int n = nav(x, k, z);
                 if (n < 0) return Integer.MIN_VALUE;
