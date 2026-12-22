@@ -919,6 +919,21 @@ public final class EditScratch {
         return breakCount != 0 || placeCount != 0 || doorCount != 0;
     }
 
+    /** Exactly one kind of world edit, breaks or placements, and nothing else ({@link SurfaceRule}'s gate). */
+    boolean onlyBreaksOrOnlyPlaces() {
+        return (breakCount == 0) != (placeCount == 0) && doorCount == 0 && clutchKind == ClutchModel.NONE;
+    }
+
+    /** Place at {@code (x,y,z)} on top of the block this same step placed one below: that block is its support. */
+    void stackFloor(int x, int y, int z) {
+        if (valid && !(ctx.openForPlace(ctx.descriptorAt(x, y, z)) && addPlace(x, y, z))) valid = false;
+    }
+
+    /** Whether this step places blocks. */
+    boolean places() {
+        return placeCount != 0;
+    }
+
     /**
      * Load this candidate's accumulated edits into a <b>pooled</b> {@link StepEdits} drawn from the
      * search's per-search arena — the allocation-free replacement for the old {@code snapshot()} once the

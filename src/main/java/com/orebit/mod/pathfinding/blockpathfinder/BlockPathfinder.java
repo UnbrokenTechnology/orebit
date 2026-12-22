@@ -7,6 +7,8 @@ import java.util.List;
 
 import com.orebit.mod.Debug;
 import com.orebit.mod.OrebitCommon;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.Pillar;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.MineDown;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.GoalForcedCost;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
@@ -256,6 +258,13 @@ public final class BlockPathfinder {
      */
     public static boolean MACRO_MOVES = true;
 
+    /**
+     * Skip the inside of uniform boxes ({@link SurfaceRule}): a tower in open air or a shaft in plain stone is
+     * queued only where its line meets something, and then in one edge at the exact price. {@code false} is the
+     * search without it, for comparison.
+     */
+    public static boolean SURFACE_RULE = true;
+
     // NOTE (E1/E2, 2026-07): a per-pop edit-bbox relevance gate was implemented, measured, and DELETED
     // per protocol (design doc deleted post-refutation; rationale in docs/Optimizations/08_measure_everything.md):
     // a counter probe put the envelope-disjoint pop
@@ -457,6 +466,14 @@ public final class BlockPathfinder {
                 }
                 if (mapKey[slot] == k) return row;
                 slot = (slot + 1) & mapMask;
+            }
+        }
+
+        /** Row for {@code key}, or -1 when the search has not reached it. */
+        int find(long k) {
+            for (int slot = slotFor(k, mapMask);; slot = (slot + 1) & mapMask) {
+                int row = mapRow[slot];
+                if (row == -1 || mapKey[slot] == k) return row;
             }
         }
 
@@ -820,6 +837,13 @@ public final class BlockPathfinder {
         Relaxer relaxer = new Relaxer(nodes, editPool, sx, sy, sz, gx, gy, gz, confineBound, forced, hWeight,
                 regionField);
 
+        // The rule reads the committed grid, so it stays off when a spliced plan's edits lie on top of it.
+        if (SURFACE_RULE && baseline == null) {
+            relaxer.ctx = ctx;
+            relaxer.surface = new SurfaceRule(grid, ctx, confineBound, gx, gy, gz, goalTolXZ, goalTolY);
+            relaxer.climbCost = Pillar.COST + ctx.pillarPlaceCost();
+        }
+
         int startRow = nodes.intern(startKey, sx, sy, sz, startMode);
         nodes.g[startRow] = 0f;
         nodes.f[startRow] = relaxer.h(sx, sy, sz);
@@ -1034,6 +1058,11 @@ public final class BlockPathfinder {
         float currentG;     // its g (read once per expansion, not per candidate)
         int currentMode;    // its mode (read once per expansion) — the default dest mode for a plain accept
         int move;           // MovementRegistry.TIER1 index currently emitting candidates
+        MovementContext ctx;   // set together with surface
+        SurfaceRule surface;   // null = off
+        float climbCost;       // one tower step
+        float reach;           // price of the widened edge (out-parameter of skipInside)
+
         boolean anyEdits;   // has any edge carried break/place edits? (gates the per-pop diff rebuild)
 
         Relaxer(Nodes nodes, EditPool editPool, int sx, int sy, int sz, int gx, int gy, int gz,
@@ -1126,6 +1155,15 @@ public final class BlockPathfinder {
                 if (TRACE) traceCand(nx, ny, nz, cost, "infinite");
                 return;
             }
+            if (surface != null && scratch != null && destMode == MovementContext.MODE_STANDING
+                    && currentMode == destMode && scratch.onlyBreaksOrOnlyPlaces()) {
+                int to = skipInside(nx, ny, nz, cost, scratch);
+                if (to == SurfaceRule.NO_SURFACE) {
+                    if (TRACE) traceCand(nx, ny, nz, cost, "inside");
+                    return;
+                }
+                if (to != ny) { ny = to; cost = reach; }
+            }
             float tentative = currentG + cost;
             long nKey = key(nx, ny, nz, destMode);     // mode is part of the identity → distinct row per mode
             int row = nodes.intern(nKey, nx, ny, nz, destMode);
@@ -1158,6 +1196,49 @@ public final class BlockPathfinder {
                 nodes.edits[row] = null;
             }
             nodes.push(row);
+        }
+
+        /**
+         * {@link SurfaceRule} for one landing that places or breaks blocks: the floor y to queue (the landing's
+         * own, or further along a straight line, with {@link #reach} its price), or {@code NO_SURFACE} to drop it.
+         */
+        private int skipInside(int nx, int ny, int nz, float cost, EditScratch scratch) {
+            final boolean climb = scratch.places();
+            final int floor = surface.surface(nx, ny, nz, climb);
+            final int depth = climb ? ny - floor : floor - ny;
+            if (floor == SurfaceRule.NO_SURFACE || depth < 1) return ny;
+            final int row = nodes.find(key(nx, floor, nz, MovementContext.MODE_STANDING));
+            if (row < 0) return ny;
+            // What the straight line from the floor of this column costs down (or up) to here.
+            final float step = climb ? climbCost : MineDown.COST + ctx.breakCost(ctx.descriptorAt(nx, ny, nz), 1f);
+            final float line = nodes.g[row] + depth * step, here = currentG + cost;
+            final boolean straight = nx == nodes.x[current] && nz == nodes.z[current];
+            if (!straight && line <= here + 1e-3f) return SurfaceRule.NO_SURFACE; // the line gets here for no more
+            if (line > here + Traverse.FLAT_COST + 1e-3f) return ny;              // came from somewhere better
+            final int extra = surface.look(nx, ny, nz, floor, climb);
+            if (extra == SurfaceRule.DROP) return SurfaceRule.NO_SURFACE;
+            if (extra == SurfaceRule.KEEP || !straight) return ny;
+            final int from = nodes.y[current], to = climb ? ny + extra : ny - extra;
+            if (fold(nx, from, to, nz, scratch)) {
+                reach = Math.abs(to - from) * Pillar.COST + scratch.extraCost();
+                return to;
+            }
+            fold(nx, from, ny, nz, scratch);
+            return ny;
+        }
+
+        /** Refill {@code e} with the edits of a straight tower or shaft between two floor levels. */
+        private static boolean fold(int x, int from, int to, int z, EditScratch e) {
+            e.reset();
+            for (int y = from + 1; y <= to; y++) {
+                if (y == from + 1) e.requireFloor(x, y, z);
+                else e.stackFloor(x, y, z);
+            }
+            for (int y = Math.max(from, to) + 1; to > from && y <= to + 2; y++) {
+                if (y > from + 2) e.requireAirVertical(x, y, z);
+            }
+            for (int y = from; y > to; y--) e.requireAirVertical(x, y, z, y == from ? 0f : 1f);
+            return e.valid();
         }
 
         /** Trace one emitted candidate + its outcome (only when {@link #TRACE}). */
