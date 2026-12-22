@@ -25,9 +25,9 @@ import net.minecraft.core.BlockPos;
  * </ul>
  *
  * A route may also leave the box. Where the box ends at something (a ladder, water, a cave) that way is priced at
- * its bare travel. Where it ends only because the look ended ({@code cuboidBound}), nothing is known beyond, and it
- * carries the greedy weight, exactly the trust the plain search puts in such cells. Where it ends at the edge of
- * the search ({@code confineBound}) there is no way out.
+ * its bare travel. Where it ends only because the look ended ({@code cuboidBound}) or no chunk is loaded behind
+ * it, nothing is known beyond, and it carries the greedy weight, exactly the trust the plain search puts in such
+ * cells. Where it ends at the edge of the search ({@code confineBound}) there is no way out.
  *
  * <p>Filled once by {@link #probe}, only for a search that has already run long.
  */
@@ -85,14 +85,30 @@ public final class GoalToll {
             air(grid, cuboids, box, ctx);
         }
         if (kind == NONE) return;
-        east = beyond(maxX, look.maxX(), confine == null ? Integer.MAX_VALUE : confine.maxX(), hWeight);
-        west = beyond(-minX, -look.minX(), confine == null ? Integer.MAX_VALUE : -confine.minX(), hWeight);
-        south = beyond(maxZ, look.maxZ(), confine == null ? Integer.MAX_VALUE : confine.maxZ(), hWeight);
-        north = beyond(-minZ, -look.minZ(), confine == null ? Integer.MAX_VALUE : -confine.minZ(), hWeight);
+        final boolean e = unbuilt(grid, maxX + 1, maxX + 1, minZ, maxZ), w = unbuilt(grid, minX - 1, minX - 1, minZ, maxZ);
+        final boolean s = unbuilt(grid, minX, maxX, maxZ + 1, maxZ + 1), n = unbuilt(grid, minX, maxX, minZ - 1, minZ - 1);
+        east = beyond(e, maxX, look.maxX(), confine == null ? Integer.MAX_VALUE : confine.maxX(), hWeight);
+        west = beyond(w, -minX, -look.minX(), confine == null ? Integer.MAX_VALUE : -confine.minX(), hWeight);
+        south = beyond(s, maxZ, look.maxZ(), confine == null ? Integer.MAX_VALUE : confine.maxZ(), hWeight);
+        north = beyond(n, -minZ, -look.minZ(), confine == null ? Integer.MAX_VALUE : -confine.minZ(), hWeight);
     }
 
-    private static float beyond(int face, int look, int confine, float hWeight) {
-        return face >= confine ? CLOSED : face >= look ? hWeight : 1f;
+    private static float beyond(boolean unbuilt, int face, int look, int confine, float hWeight) {
+        return face >= confine ? CLOSED : unbuilt || face >= look ? hWeight : 1f;
+    }
+
+    /** Whether the box ends here only because nothing of the world is loaded behind this whole side. */
+    private boolean unbuilt(NavGridView grid, int x0, int x1, int z0, int z1) {
+        for (int y = minY; ; y = Math.min(maxY, y + 16)) {
+            for (int x = x0; ; x = Math.min(x1, x + 16)) {
+                for (int z = z0; ; z = Math.min(z1, z + 16)) {
+                    if (grid.built(x, y, z)) return false;
+                    if (z == z1) break;
+                }
+                if (x == x1) break;
+            }
+            if (y == maxY) return true;
+        }
     }
 
     private void take(Cuboid b) {

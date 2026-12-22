@@ -76,17 +76,22 @@ class SurfaceRuleTest {
         assertTrue(nodes[2] < 200, "nodes with the look at the goal: " + nodes[2]);
     }
 
-    /** In the game nothing confines the search and its box ends 16 blocks past start and goal: still a quick look. */
+    /**
+     * In the game nothing confines the search, and its box ends 16 blocks past start and goal: still a quick look.
+     * The wider box makes the look run off the loaded chunks, which must not count as a way round.
+     */
     @Test
     void theLookSeesPastTheBoxTheGameHandsIn() {
         NavGridView grid = world((x, y, z) -> y == 0 || platform(x, y, z, 30) ? stone : air);
         BotCaps caps = new BotCaps(1, BotCaps.DEFAULT_SAFE_FALL, BotCaps.DEFAULT_MAX_FALL, true,
                 BotCaps.DEFAULT_COST_PER_HITPOINT, false, true, BotCaps.UNBREAKABLE, false, 400_000, 2f);
-        RegionBound cap = new RegionBound(-8, 24, -16, 46, -8, 24);
-        BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(8, 0, 8), new BlockPos(8, 30, 8), caps, null, cap,
-                null, -1, null, 0L, null, 0, 0);
-        assertNotNull(plan);
-        assertTrue(BlockPathfinder.lastExpansions() < 200, "nodes: " + BlockPathfinder.lastExpansions());
+        for (int margin : new int[] {16, 32}) {
+            RegionBound cap = new RegionBound(8 - margin, 8 + margin, -margin, 30 + margin, 8 - margin, 8 + margin);
+            BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(8, 0, 8), new BlockPos(8, 30, 8), caps,
+                    null, cap, null, -1, null, 0L, null, 0, 0);
+            assertNotNull(plan);
+            assertTrue(BlockPathfinder.lastExpansions() < 200, margin + " around: " + BlockPathfinder.lastExpansions());
+        }
     }
 
     /** A step up against a face needs one block, not two, so the best tower stands two away from the wall. */
