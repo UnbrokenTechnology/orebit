@@ -1,7 +1,8 @@
 # STUDY: why FLOOD doubles when PR 1, 2 and 4 are stacked
 
 Branch `karen/flood-study`, on `a0a6e9f` (PR 4 with 1 and 2 merged in). Study only: `FloodCensus` holds counters
-and switches, all off by default; with the defaults the search is the branch, spot for spot. Not for merging.
+and switches, all off by default; with the defaults the search is the branch: same routes, costs
+and spot counts in 668 of 668 searches (167 random worlds, all four versions). Not for merging.
 
 **Answer.** Every version stops at the same limit, 10,001 spots. The stack does the same number of spots at twice the
 price each. Shell search (PR 1) parks open ground after two steps, so the ground under a tower's neighbours is never
@@ -18,6 +19,19 @@ threads with a 250 ms limit. Only `pathing.async=false` puts one on the tick, an
 
 ![the world](studies/flood-stack/world.png)
 ![visited spots](studies/flood-stack/visited.png)
+
+## How long it takes, on Kevin
+
+Real builds of the four branches, one JVM at a time, order rotated, each run 5 s warm-up and 6 s measured, 10 runs each.
+
+| ms | main | 1+2 | 4 alone | all three |
+|---|---:|---:|---:|---:|
+| median | 21.4 | 27.5 | 19.9 | 49.1 |
+| range | 20.2 - 24.2 | 26.0 - 32.1 | 19.5 - 20.8 | 47.0 - 56.5 |
+
+57 ms is the top of the range; 3 of 10 runs passed the 50 ms of a tick. In a second session, 5 runs each: all three 47.2
+(47.0 - 48.0), this study build with everything off 48.3 (47.4 - 48.9), prototype A 31.4 (31.0 - 31.9), prototype B 26.9
+(26.7 - 27.5), A and B 23.0 (22.6 - 23.0).
 
 ## Counters, one search
 
