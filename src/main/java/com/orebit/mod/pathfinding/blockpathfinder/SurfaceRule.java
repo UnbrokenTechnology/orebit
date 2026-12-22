@@ -55,6 +55,17 @@ final class SurfaceRule {
     private final long[] memoKey = new long[MEMO];
     private final int[] memoVal = new int[MEMO];
 
+    // STUDY PROTOTYPE A (FloodCensus.X_COLUMNS): per column, the floor f and the last air cell t of the clear run above it.
+    // Every y in (f, t] gives the same two answers, so one scan serves the whole tower. Direct mapped.
+    private static final int COLS = 1 << 10;
+    private final long[] colKey = FloodCensus.X_COLUMNS ? new long[COLS] : null; // ~packed(x,z); 0 = empty
+    private final int[] colFloor = FloodCensus.X_COLUMNS ? new int[COLS] : null;
+    private final int[] colTop = FloodCensus.X_COLUMNS ? new int[COLS] : null;
+    private final boolean[] colOpen = FloodCensus.X_COLUMNS ? new boolean[COLS] : null;
+
+    private static long col(int x, int z) { return ~(((long) x << 32) | (z & 0xFFFFFFFFL)); }
+    private static int colSlot(long k) { return (int) ((k * 0x9E3779B97F4A7C15L) >>> 54); }
+
     private final NavGridView grid;
     private final MovementContext ctx;
     private final RegionBound bound;
@@ -75,6 +86,7 @@ final class SurfaceRule {
     }
 
     private int nav(int x, int y, int z) {
+        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.NAVREAD]++;
         int p = grid.packedAt(x, y, z);
         return p == NavGridView.UNBUILT ? -1 : p & TraversalGrid.NAVTYPE_MASK;
     }
@@ -85,6 +97,7 @@ final class SurfaceRule {
 
     /** {@link NavGridView#runUpAt}, counted cell by cell where a built section carries no depth yet. */
     private int runUp(int x, int y, int z) {
+        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.NIBBLE]++;
         int r = grid.runUpAt(x, y, z);
         if (r != TraversalGrid.DEPTH_UNKNOWN) return r;
         int kind = nav(x, y, z);
@@ -95,6 +108,7 @@ final class SurfaceRule {
 
     /** {@link NavGridView#floorGapAt}, counted cell by cell where a built section carries no depth yet. */
     private int floorGap(int x, int y, int z) {
+        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.NIBBLE]++;
         int g = grid.floorGapAt(x, y, z);
         if (g != TraversalGrid.DEPTH_UNKNOWN || !grid.built(x, y, z)) return g;
         for (g = 0; g < TraversalGrid.DEPTH_SAT; g++) {
@@ -105,7 +119,14 @@ final class SurfaceRule {
     }
 
     /** Last y of the same-navtype run going up from this cell, or {@link #NO_SURFACE} when the grid cannot say. */
-    private int runTop(int x, int y, int z) {
+    private int runTop(int x, int y, int z) { return runTop(x, y, z, false); }
+
+    private int runTop(int x, int y, int z, boolean scan) {
+        if (colKey != null && !scan) {
+            final long k = col(x, z);
+            final int s = colSlot(k);
+            if (colKey[s] == k && y > colFloor[s] && y <= colTop[s]) return colTop[s];
+        }
         for (;;) {
             int r = runUp(x, y, z);
             if (r == TraversalGrid.DEPTH_UNKNOWN) return NO_SURFACE;
@@ -128,6 +149,12 @@ final class SurfaceRule {
 
     /** The open floor under landing {@code (x,y,z)} in air, or {@link #NO_SURFACE} when there is none. */
     int surface(int x, int y, int z) {
+        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.SURFACE]++;
+        if (colKey != null) {
+            final long k = col(x, z);
+            final int s = colSlot(k);
+            if (colKey[s] == k && y > colFloor[s] && y <= colTop[s]) return colOpen[s] && colTop[s] >= y + 2 ? colFloor[s] : NO_SURFACE;
+        }
         if (nav(x, y, z) != NavBlock.AIR) return NO_SURFACE;
         int f = y;
         for (;;) {
@@ -137,7 +164,13 @@ final class SurfaceRule {
             f -= g;
             if (!grid.built(x, f, z)) return NO_SURFACE;
         }
-        int top = runTop(x, f + 1, z);
+        int top = runTop(x, f + 1, z, true);
+        if (colKey != null && top != NO_SURFACE && nav(x, f + 1, z) == NavBlock.AIR) {
+            final long k = col(x, z);
+            final int s = colSlot(k);
+            colKey[s] = k; colFloor[s] = f; colTop[s] = top;
+            colOpen[s] = openFloor(x, f, z) && towerStarts(x, f, z);
+        }
         return top != NO_SURFACE && top >= y + 2 && openFloor(x, f, z) && towerStarts(x, f, z) ? f : NO_SURFACE;
     }
 
@@ -145,7 +178,7 @@ final class SurfaceRule {
     int look(int x, int y, int z, int floor) {
         long key = (((long) x & 0x3FFFFFF) << 38) | (((long) z & 0x3FFFFFF) << 12) | (y + 1024L & 0xFFF);
         int slot = (int) ((key * 0x9E3779B97F4A7C15L) >>> 55);
-        if (memoKey[slot] == ~key) return memoVal[slot];
+        if (memoKey[slot] == ~key) { if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.MEMO_HIT]++; return memoVal[slot]; }
         int v = lookUp(x, y, z, floor);
         memoKey[slot] = ~key;
         memoVal[slot] = v;
@@ -159,6 +192,7 @@ final class SurfaceRule {
     }
 
     private int lookUp(int x, int y, int z, int floor) {
+        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.LOOKUP]++;
         int own = runTop(x, y, z) + 1;                       // first cell of the own column that is not air
         int stop = Integer.MAX_VALUE;
         if (grid.built(x, own, z)) {

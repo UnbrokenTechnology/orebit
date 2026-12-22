@@ -734,11 +734,13 @@ public final class BlockPathfinder {
             edits[n] = null;
             sflag[n] = 0;
             count = n + 1;
+            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.NEWROW]++;
             return n;
         }
 
         /** Push row {@code n} onto the open set with its current {@code f}/{@code g} snapshots. */
         void push(int n) {
+            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.PUSH]++;
             if (heapSize == heap.length) {
                 heap = Arrays.copyOf(heap, heapSize << 1);
                 heapF = Arrays.copyOf(heapF, heapSize << 1);
@@ -751,6 +753,7 @@ public final class BlockPathfinder {
                 // Stop once the parent should stay above the new node: smaller f, or equal f and
                 // g no smaller (so equal-f ties bubble the larger-g node up).
                 if (heapF[p] < fv || (heapF[p] == fv && heapG[p] >= gv)) break;
+                if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.SIFT]++;
                 heap[i] = heap[p]; heapF[i] = heapF[p]; heapG[i] = heapG[p];
                 i = p;
             }
@@ -775,6 +778,7 @@ public final class BlockPathfinder {
                             || (heapF[r] == heapF[l] && heapG[r] > heapG[l]))) ? r : l;
                     // Stop once the sifted node is at least as good as that child.
                     if (fv < heapF[c] || (fv == heapF[c] && gv >= heapG[c])) break;
+                    if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.SIFT]++;
                     heap[i] = heap[c]; heapF[i] = heapF[c]; heapG[i] = heapG[c];
                     i = c;
                 }
@@ -1181,6 +1185,7 @@ public final class BlockPathfinder {
         boolean shell = relaxer.shellOn;   // SHELL_SEARCH; goes false for good once the parked nodes are released
         int shellPruned = 0;
         boolean shellReleased = false;
+        int onBlocks = 0;               // study only (X_HANDOVER)
 
         while (true) {
             if (nodes.heapSize == 0) {
@@ -1196,17 +1201,20 @@ public final class BlockPathfinder {
                 }
                 break;
             }
+            final long tq0 = FloodCensus.TIMERS ? System.nanoTime() : 0L;
             int current = nodes.pop();
+            if (FloodCensus.TIMERS) FloodCensus.tPop += System.nanoTime() - tq0;
+            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.HEAP_POP]++;
 
             // Stale queue entry (a better f was found and re-pushed after this entry).
-            if (nodes.poppedF > nodes.f[current]) continue;
+            if (nodes.poppedF > nodes.f[current]) { if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.STALE]++; continue; }
             int sfl = 0;
             if (shell) {
                 // A parked row has no live entry, and a row already expanded at its current g must not be
                 // expanded twice (reviving a parked row or swapping in its alternate RAISES f, which can
                 // leave an older, lower entry of the same row in the heap).
                 sfl = nodes.sflag[current];
-                if ((sfl & (SF_PRUNED | SF_EXPANDED)) != 0) continue;
+                if ((sfl & (SF_PRUNED | SF_EXPANDED)) != 0) { if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.DONE_ROW]++; continue; }
             }
 
             int cx = nodes.x[current], cy = nodes.y[current], cz = nodes.z[current];
@@ -1216,7 +1224,7 @@ public final class BlockPathfinder {
             }
 
             // No route through here can beat the quick one.
-            if (toll != null && nodes.g[current] + toll.from(cx, cy, cz, 1f) >= quickCost) continue;
+            if (toll != null && nodes.g[current] + toll.from(cx, cy, cz, 1f) >= quickCost) { if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.NOT_BETTER_THAN_QUICK]++; continue; }
             // ---- SHELL_SEARCH gate, part 1 (no candidate generation needed) ----
             int depthIn = 0;
             boolean shellGated = false;
@@ -1231,7 +1239,7 @@ public final class BlockPathfinder {
                 int par = nodes.parent[current];
                 depthIn = (par < 0 || kind == K_FREE) ? 0
                         : kind == K_NEUTRAL ? nodes.depth[par] : Math.min(nodes.depth[par] + 1, 100);
-                if (kind == K_NONDESC && depthIn > SHELL_DEPTH && (sfl & SF_WAS) == 0) {
+                if (kind == K_NONDESC && depthIn > SHELL_DEPTH && (sfl & SF_WAS) == 0 && !FloodCensus.X_NO_PARKING) {
                     if ((sfl & SF_ALT) != 0) {
                         // The cheapest edge in is gated; a dearer one was kept. If that one is admissible,
                         // the row continues on it (re-queued at its higher f, not expanded now).
@@ -1248,6 +1256,7 @@ public final class BlockPathfinder {
                             nodes.edits[current] = nodes.altEdits[current];
                             nodes.sflag[current] = (byte) ((sfl & ~SF_KIND) | ak);
                             nodes.push(current);
+                            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.ALT_SWAP]++;
                             continue;
                         }
                         nodes.sflag[current] = (byte) sfl;
@@ -1256,6 +1265,7 @@ public final class BlockPathfinder {
                         nodes.sflag[current] = (byte) (sfl | SF_PRUNED);
                         relaxer.prunedLive++;
                         shellPruned++;
+                        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.PARK_KNOWN]++;
                         continue;
                     }
                     shellGated = true;   // shell or interior? only its own candidates can say — probed below
@@ -1279,6 +1289,16 @@ public final class BlockPathfinder {
                 break;
             }
             if (++expansions > maxNodes) { budgetHit = true; break; }
+            if (FloodCensus.X_HANDOVER != 0) {
+                if (nodes.y[current] > sy && relaxer.anyEdits && nodes.edits[current] != null) onBlocks++;
+                if (expansions == FloodCensus.X_HANDOVER && shell && onBlocks * 2 > expansions) {
+                    nodes.releasePruned();
+                    shell = false;
+                    relaxer.shellOn = false;
+                    sfl = 0;
+                    shellGated = false;
+                }
+            }
             if (expansions == ruleAt) {
                 relaxer.ctx = ctx;
                 relaxer.climbCost = Pillar.COST + ctx.pillarPlaceCost();
@@ -1314,13 +1334,19 @@ public final class BlockPathfinder {
             // world as it will be when the bot stands here (the blocks the preceding moves place/break),
             // not just the live grid. Per-path, not global (see PathEdits); skipped wholesale until the
             // search has produced any edit, so plain follows pay nothing.
+            final long te0 = FloodCensus.TIMERS ? System.nanoTime() : 0L;
             PathEdits pathEdits = ctx.pathEdits();
             pathEdits.reset();
             if (relaxer.anyEdits) {
                 for (int n = current; n != -1; n = nodes.parent[n]) {
                     pathEdits.add(nodes.edits[n]);
+                    if (FloodCensus.ENABLED) {
+                        FloodCensus.C[FloodCensus.CHAIN]++;
+                        if (nodes.edits[n] != null) FloodCensus.C[FloodCensus.CHAIN_EDITS]++;
+                    }
                 }
             }
+            if (FloodCensus.TIMERS) FloodCensus.tEdits += System.nanoTime() - te0;
             // Splice baseline seed (DESIGN-background-pathfinding.md §7): appended AFTER the chain walk so
             // the path's own edits shadow it, and OUTSIDE the anyEdits gate — a seeded search must see the
             // baseline before it has produced any edit of its own. Null (every non-spliced search) = one
@@ -1357,14 +1383,18 @@ public final class BlockPathfinder {
                 if (shellGated) {
                     // Probe: generate the candidates into the direction mask only.
                     relaxer.probeOnly = true;
+                    if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.PROBE]++;
+                    final long tp0 = FloodCensus.TIMERS ? System.nanoTime() : 0L;
                     for (int mi = 0, mn = tier1.size(); mi < mn; mi++) {
                         tier1.get(mi).candidates(ctx, cx, cy, cz, relaxer);
                     }
                     relaxer.probeOnly = false;
+                    if (FloodCensus.TIMERS) FloodCensus.tProbe += System.nanoTime() - tp0;
                     boolean isShell = shellVerdict(relaxer.mask, relaxer.sawInPlace);
                     relaxer.mask = 0;
                     relaxer.sawInPlace = false;
                     if (!isShell) {
+                        if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.PROBE_PARK]++;
                         nodes.sflag[current] = (byte) (sfl | SF_INTERIOR | SF_PRUNED);
                         relaxer.prunedLive++;
                         shellPruned++;
@@ -1378,11 +1408,18 @@ public final class BlockPathfinder {
                 // on its own mask, which is only complete after the loop below (-1 = pending).
                 relaxer.curDepth = (depthIn <= 1 || !ownMask) ? depthIn : -1;
             }
+            if (FloodCensus.ENABLED) {
+                FloodCensus.expanded(cx, cy, cz, pathEdits.editCount(), nodes.g[current], nodes.move[current]);
+                FloodCensus.C[FloodCensus.EDIT_CELLS] += pathEdits.editCount();
+                if (!pathEdits.isEmpty()) FloodCensus.C[FloodCensus.AIR_POP]++;
+            }
+            final long tm0 = FloodCensus.TIMERS ? System.nanoTime() : 0L;
             for (int mi = 0, mn = tier1.size(); mi < mn; mi++) {
                 relaxer.move = mi;
                 if (ReadCensus.ENABLED) ReadCensus.move(mi);
                 tier1.get(mi).candidates(ctx, cx, cy, cz, relaxer);
             }
+            if (FloodCensus.TIMERS) FloodCensus.tMoves += System.nanoTime() - tm0;
             if (shell) {
                 boolean maskShell = shellVerdict(relaxer.mask, relaxer.sawInPlace);
                 int d = (depthIn > 1 && ownMask && maskShell) ? 1 : depthIn;
@@ -1681,8 +1718,10 @@ public final class BlockPathfinder {
                             + 9 * (Integer.signum(dz) + 1));
                 }
                 else if (d2 == 0) sawInPlace = true;
-                if (probeOnly) return;
+                if (probeOnly) { if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.PROBE_EMITTED]++; return; }
             }
+            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.EMITTED]++;
+            final int oy = ny;
             // Corridor confinement (HPA-IMPLEMENTATION.md §9): never relax a candidate outside the window's
             // box. This is the single choke point through which every discovered cell passes, so one check
             // here confines the whole search without touching any movement. The start cell is interned
@@ -1703,8 +1742,9 @@ public final class BlockPathfinder {
             }
             if (surface != null && scratch != null && destMode == MovementContext.MODE_STANDING
                     && currentMode == destMode && scratch.onlyPlaces()) {
-                int to = skipInside(nx, ny, nz, cost, scratch);
+                int to = ruled(nx, ny, nz, cost, scratch);
                 if (to == SurfaceRule.NO_SURFACE) {
+                    if (FloodCensus.ENABLED) census(nx, oy, nz, scratch, 2);
                     if (TRACE) traceCand(nx, ny, nz, cost, "inside");
                     return;
                 }
@@ -1734,6 +1774,7 @@ public final class BlockPathfinder {
                 }
                 fl = nodes.sflag[row];
                 if ((fl & SF_PRUNED) != 0) {
+                    if (FloodCensus.ENABLED) census(nx, oy, nz, scratch, 3);
                     offerToParked(row, fl, nx, ny, nz, tentative, cost, cheap, d2, scratch);
                     return;
                 }
@@ -1744,6 +1785,7 @@ public final class BlockPathfinder {
                         && mainMayBeGated(row)) {
                     offerAlternate(row, fl, nx, ny, nz, tentative, cheap, d2, scratch);
                 }
+                if (FloodCensus.ENABLED) census(nx, oy, nz, scratch, 1);
                 if (TRACE) traceCand(nx, ny, nz, cost, "worse");
                 return;
             }
@@ -1756,7 +1798,8 @@ public final class BlockPathfinder {
                 // A node already known to be interior takes no gated edge, however cheap the g it offers:
                 // it keeps the g of its admissible path. (Measured: accepting these re-expanded the lake
                 // interior through the back door.)
-                if (kind == K_NONDESC && (fl & SF_INTERIOR) != 0) {
+                if (kind == K_NONDESC && (fl & SF_INTERIOR) != 0 && !FloodCensus.X_NO_REFUSAL) {
+                    if (FloodCensus.ENABLED && (curDepth < 0 || curDepth + 1 > SHELL_DEPTH)) census(nx, oy, nz, scratch, 3);
                     if (curDepth < 0) { nodes.defer(row, cost, move); return; }
                     if (curDepth + 1 > SHELL_DEPTH) return;
                 }
@@ -1780,6 +1823,7 @@ public final class BlockPathfinder {
                 nodes.hmin[row] = Math.min(curHmin, hTo);
             }
 
+            if (FloodCensus.ENABLED) census(nx, oy, nz, scratch, 0);
             nodes.g[row] = tentative;
             nodes.f[row] = tentative + hTo;
             nodes.parent[row] = current;
@@ -1805,33 +1849,89 @@ public final class BlockPathfinder {
             nodes.push(row);
         }
 
+        private void census(int nx, int ny, int nz, EditScratch s, int outcome) {
+            FloodCensus.candidate(move, nx - nodes.x[current], ny - nodes.y[current], nz - nodes.z[current], s, outcome);
+        }
+
+        /** Study wrapper round {@link #skipInside}: timers, the ablation switches, and record / replay of its answers. */
+        private int ruled(int nx, int ny, int nz, float cost, EditScratch scratch) {
+            final boolean straight = nx == nodes.x[current] && nz == nodes.z[current];
+            if (straight ? FloodCensus.X_NOT_STRAIGHT : FloodCensus.X_NOT_SIDEWAYS) return ny;
+            if (FloodCensus.X_REPLAY == 2) {
+                final int to = FloodCensus.tape[FloodCensus.tapeAt++];
+                if (to == ny || to == SurfaceRule.NO_SURFACE) return to;
+                final int from = nodes.y[current];
+                fold(nx, from, to, nz, scratch);
+                reach = (to - from) * Pillar.COST + scratch.extraCost();
+                return to;
+            }
+            final long t = FloodCensus.TIMERS ? System.nanoTime() : 0L;
+            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.R_ASKED]++;
+            int to = skipInside(nx, ny, nz, cost, scratch);
+            if (FloodCensus.TIMERS) { FloodCensus.tRule += System.nanoTime() - t; FloodCensus.nRule++; }
+            if (FloodCensus.X_REPLAY == 1) {
+                if (FloodCensus.tapeAt == FloodCensus.tape.length) FloodCensus.tape = Arrays.copyOf(FloodCensus.tape, FloodCensus.tapeAt * 2);
+                FloodCensus.tape[FloodCensus.tapeAt++] = to;
+            }
+            if (FloodCensus.X_IGNORE_ANSWER && to != ny) {
+                if (to != SurfaceRule.NO_SURFACE) fold(nx, nodes.y[current], ny, nz, scratch);
+                to = ny;
+            }
+            return to;
+        }
+
+        private static int why(int counter, int answer) {
+            if (FloodCensus.ENABLED) FloodCensus.C[counter]++;
+            return answer;
+        }
+
         /**
          * {@link SurfaceRule} for one landing that places blocks: the floor y to queue (the landing's own, or
          * further up the same tower, with {@link #reach} its price), or {@code NO_SURFACE} to drop it.
          */
         private int skipInside(int nx, int ny, int nz, float cost, EditScratch scratch) {
             final int floor = surface.surface(nx, ny, nz);
-            if (floor == SurfaceRule.NO_SURFACE || ny - floor < 1) return ny;
+            if (floor == SurfaceRule.NO_SURFACE || ny - floor < 1) return why(FloodCensus.R_NOFLOOR, ny);
             final int row = nodes.find(key(nx, floor, nz, MovementContext.MODE_STANDING));
-            if (row < 0) return ny;
+            if (row < 0) return why(FloodCensus.R_UNSEEN, ny);
             // The shell search may never walk on from a floor it has parked: the tower is then the only way up here.
-            if (shellOn && ((nodes.sflag[row] & SF_PRUNED) != 0
-                    || (nodes.sflag[row] & (SF_KIND | SF_EXPANDED | SF_WAS)) == K_NONDESC && mainMayBeGated(row))) return ny;
+            if (shellOn && !FloodCensus.X_NO_PARKED_GUARD) {
+                if ((nodes.sflag[row] & SF_PRUNED) != 0) return why(FloodCensus.R_PARKED, ny);
+                if ((nodes.sflag[row] & (SF_KIND | SF_EXPANDED | SF_WAS)) == K_NONDESC && mainMayBeGated(row)) return why(FloodCensus.R_MAYBE_GATED, ny);
+            }
             // What the straight tower from the floor of this column costs up to here.
-            final float line = nodes.g[row] + (ny - floor) * climbCost, here = currentG + cost;
+            final float floorG = FloodCensus.X_WALK_PRICE ? Math.min(nodes.g[row], octile(nx, floor, nz, sx, floor, sz, 1f)) : nodes.g[row];
+            final float line = floorG + (ny - floor) * climbCost, here = currentG + cost;
             final boolean straight = nx == nodes.x[current] && nz == nodes.z[current];
-            if (!straight && line <= here + 1e-3f) return SurfaceRule.NO_SURFACE; // the tower gets here for no more
-            if (line > here + Traverse.FLAT_COST + 1e-3f) return ny;              // came from somewhere better
+            if (!straight && line <= here + 1e-3f) return why(FloodCensus.R_TOWER_CHEAPER, SurfaceRule.NO_SURFACE); // the tower gets here for no more
+            if (line > here + Traverse.FLAT_COST + 1e-3f && !FloodCensus.X_NO_BETTER_TEST) { // came from somewhere better
+                if (FloodCensus.ENABLED && FloodCensus.X_SHOW > 0 && !straight) {
+                    FloodCensus.X_SHOW--;
+                    System.out.println("\n@W spot " + nx + "," + ny + "," + nz + " from " + nodes.x[current] + "," + nodes.y[current] + "," + nodes.z[current]
+                            + " here " + here + " floor " + floor + " priced " + nodes.g[row] + " so tower " + line + " walk " + octile(nx, floor, nz, sx, floor, sz, 1f)
+                            + " flags " + nodes.sflag[row] + " floor's parent " + (nodes.parent[row] < 0 ? "-" : nodes.x[nodes.parent[row]] + "," + nodes.y[nodes.parent[row]] + "," + nodes.z[nodes.parent[row]]));
+                }
+                if (FloodCensus.ENABLED) {
+                    final int m = nodes.move[row], p = nodes.parent[row];
+                    FloodCensus.floor((m < 0 ? "start" : MovementRegistry.TIER1.get(m).getClass().getSimpleName())
+                            + (p >= 0 && nodes.y[p] > floor ? " from the air" : " along the ground")
+                            + ((nodes.sflag[row] & SF_INTERIOR) != 0 ? ", interior" : "")
+                            + ((nodes.sflag[row] & SF_EXPANDED) != 0 ? ", expanded" : ", open"),
+                            nodes.g[row], octile(nx, floor, nz, sx, floor, sz, 1f));
+                }
+                return why(FloodCensus.R_BETTER, ny);
+            }
+            if (FloodCensus.ENABLED) FloodCensus.C[FloodCensus.R_LOOK]++;
             final int extra = surface.look(nx, ny, nz, floor);
-            if (extra == SurfaceRule.DROP) return SurfaceRule.NO_SURFACE;
-            if (extra == SurfaceRule.KEEP || !straight) return ny;
+            if (extra == SurfaceRule.DROP) return why(FloodCensus.R_DROP, SurfaceRule.NO_SURFACE);
+            if (extra == SurfaceRule.KEEP || !straight) return why(FloodCensus.R_KEEP, ny);
             final int from = nodes.y[current], to = ny + extra;
             if (fold(nx, from, to, nz, scratch)) {
                 reach = (to - from) * Pillar.COST + scratch.extraCost();
-                return to;
+                return why(FloodCensus.R_WIDE, to);
             }
             fold(nx, from, ny, nz, scratch);
-            return ny;
+            return why(FloodCensus.R_KEEP, ny);
         }
 
         /** Refill {@code e} with the edits of a straight tower between two floor levels. */
