@@ -95,6 +95,27 @@ class ShellScanTest {
         assertTrue(refused > 1000, "the scan must have been at work: " + refused);
     }
 
+    /**
+     * STUDY CASE, kept to be improved (picture and explanation: internal_docs/STUDY-shell-scan-detour.html). The worst
+     * of 600 random deep-water routes: 86% dearer with the scan, string pulling included. The way out is a 3x3 hole 9
+     * blocks straight west of the start while the goal is mostly north, so the swim to it is refused; feeling along the
+     * wall instead makes the hole look dearer than climbing over the wall. String pulling cannot get from the one way
+     * round to the other. The upper limit only keeps it from getting worse: lower it when the scan gets better.
+     */
+    @Test
+    void studyCaseTheHoleOffToTheSide() {
+        Random r = new Random(42 * 7919L);
+        FloodScenes.BlockFn world = deepWater(r);
+        BlockPos from = randomWater(world, r), to = randomWater(world, r);
+        assertEquals(new BlockPos(13, 3, 8), from);
+        assertEquals(new BlockPos(1, 8, -16), to);
+        NavGridView g = FloodScenes.build(world);
+        assertEquals(138.0f, search(g, from, to, FloodScenes.MOVE_CAPS, false).cost(), 1f);
+        BlockPathPlan scan = search(g, from, to, FloodScenes.MOVE_CAPS, true);
+        assertNotNull(scan);
+        assertTrue(scan.cost() < 260f, "cost " + scan.cost());
+    }
+
     private static void compare(NavGridView g, BlockPos from, BlockPos to, BotCaps caps, String what) {
         if (search(g, from, to, caps, false) != null) assertNotNull(search(g, from, to, caps, true), what);
     }

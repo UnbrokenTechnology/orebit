@@ -193,7 +193,7 @@ public final class BlockPathfinder {
      */
     static final int TIME_MODE_NODE_BACKSTOP = 262_144;
 
-    private static void trace(String line) {
+    static void trace(String line) {
         java.io.Writer w = TRACE_OUT;
         if (w == null) return;
         try { w.write(line); w.write('\n'); } catch (java.io.IOException ignored) { }
@@ -431,7 +431,7 @@ public final class BlockPathfinder {
      *
      * <p>Whether a cell is interior is only worked out when it matters, by a look at its moves ({@link ShellLook}).
      *
-     * <p>Routes follow the surface as a result. {@code false} = the search without it, exactly.
+     * <p>Routes follow the surface as a result; {@link #STRING_PULL} straightens them. {@code false} = the search without it, exactly.
      */
     public static boolean SHELL_SCAN = true;
 
@@ -461,6 +461,34 @@ public final class BlockPathfinder {
 
     public static int lastShellRefused() {
         return LAST_SHELL_REFUSED_TL.get()[0];
+    }
+
+    /**
+     * Straighten a found route with {@link StringPull} when the scan refused anything, as such a route may follow the
+     * surface further than it needs to.
+     */
+    public static boolean STRING_PULL = true;
+
+    /** What this thread's last search did about string-pulling (all zero when it did not run). */
+    public static final class PullStats {
+        /** Nodes it expanded (not part of {@link #lastExpansions()}), shortcuts taken, and ticks they saved. */
+        public int expansions, cuts;
+        public float saved;
+        public long nanos;
+
+        private void set(int expansions, int cuts, float saved, long nanos) {
+            this.expansions = expansions;
+            this.cuts = cuts;
+            this.saved = saved;
+            this.nanos = nanos;
+        }
+    }
+
+    private static final ThreadLocal<PullStats> LAST_PULL_TL = ThreadLocal.withInitial(PullStats::new);
+
+    /** Live object: read it before the next search. */
+    public static PullStats lastPull() {
+        return LAST_PULL_TL.get();
     }
 
     /** The bit of a step's direction in {@link Relaxer#ways}: one of 27, by the sign along each axis. */
@@ -507,7 +535,7 @@ public final class BlockPathfinder {
     // UNITS: the tie term is H_TIE × (perpendicular distance in BLOCKS, ~0..D) — block units, not ticks. At
     // 0.001 × blocks it stays a sub-tick nudge, far below the ~4.6-tick cost of any real move difference, so
     // the tick rescale of the octile (above) leaves it correctly negligible — it still only orders ties.
-    private static final float H_TIE      = 0.001f;
+    static final float H_TIE      = 0.001f;
 
     /**
      * One reusable {@link Nodes} search-state per thread, {@link Nodes#reset() reset} at the top of each
@@ -577,7 +605,7 @@ public final class BlockPathfinder {
      *       fixed per cell). All per-call sizing; reused across nodes, not reallocated per node.
      * </ul>
      */
-    private static final class Nodes {
+    static final class Nodes {
         // ---- Node table (append-only; row index is stable, parent[] points at it) ----
         long[] key;
         int[] x, y, z;
@@ -725,7 +753,7 @@ public final class BlockPathfinder {
             }
         }
 
-        private int newRow(long k, int cx, int cy, int cz, int cmode) {
+        int newRow(long k, int cx, int cy, int cz, int cmode) {
             int n = count;
             if (n == key.length) growNodes();
             key[n] = k;
@@ -1335,6 +1363,8 @@ public final class BlockPathfinder {
 
         LAST_EXPANSIONS_TL.get()[0] = expansions; // instrumentation seam — the just-finished search's node count
         LAST_SHELL_REFUSED_TL.get()[0] = refused;
+        final PullStats pull = LAST_PULL_TL.get();
+        pull.set(0, 0, 0f, 0L);
         LAST_BUDGET_HIT_TL.get()[0] = budgetHit;  // telemetry: was the search bound by its node/time cap
         if (RELAX_CENSUS && (++censusCalls & 255) == 0) {
             System.out.print(relaxCensusReport());
@@ -1411,9 +1441,18 @@ public final class BlockPathfinder {
             return null;
         }
 
+        // A partial is not pulled: it is walked for a moment and replanned.
+        if (STRING_PULL && refused > 0) {
+            final long p0 = System.nanoTime();
+            final StringPull puller = StringPull.ofThread();
+            reachedRow = puller.pull(nodes, startRow, reachedRow, ctx, baseline, confineBound, regionField, hWeight,
+                    Math.min(StringPull.NODE_CAP, maxNodes - expansions), budgetNanos != 0L ? t0 + budgetNanos : 0L);
+            pull.set(puller.expansions, puller.cuts, puller.saved, System.nanoTime() - p0);
+        }
         BlockPathPlan plan = reconstruct(grid, nodes, startRow, reachedRow);
         if (LOG_TIMING) logTiming(t0, expansions, relaxer.anyEdits,
-                "FOUND-" + plan.size() + "wp", sx, sy, sz, gx, gy, gz);
+                "FOUND-" + plan.size() + "wp" + (pull.cuts > 0 ? " pulled(cuts=" + pull.cuts + " saved=" + pull.saved
+                        + " nodes=" + pull.expansions + " us=" + pull.nanos / 1000 + ")" : ""), sx, sy, sz, gx, gy, gz);
         return plan;
     }
 
@@ -1946,7 +1985,7 @@ public final class BlockPathfinder {
      * same cell in two modes maps to two distinct keys (hence two rows), which is the whole point of the
      * {@code (x,y,z,mode)} node.
      */
-    private static long key(int x, int y, int z, int mode) {
+    static long key(int x, int y, int z, int mode) {
         return ((long) (x & 0x3FFFFFF) << 38)
              | ((long) (z & 0x3FFFFFF) << 12)
              | ((long) ((y + Y_BIAS) & 0x3FF) << 2)
@@ -1978,7 +2017,7 @@ public final class BlockPathfinder {
      * {@link BotCaps#greedyWeight}, read once per search). All axes are weighted equally — see the constants
      * above for why verticality carries no extra penalty.
      */
-    private static float octile(int x, int y, int z, int gx, int gy, int gz, float hWeight) {
+    static float octile(int x, int y, int z, int gx, int gy, int gz, float hWeight) {
         int a = Math.abs(x - gx), b = Math.abs(y - gy), c = Math.abs(z - gz);
         // sort a <= b <= c (three compares)
         if (a > b) { int t = a; a = b; b = t; }
@@ -2232,7 +2271,7 @@ public final class BlockPathfinder {
         }
     }
 
-    private static BlockPathPlan reconstruct(NavGridView grid, Nodes nodes, int startRow, int reachedRow) {
+    static BlockPathPlan reconstruct(NavGridView grid, Nodes nodes, int startRow, int reachedRow) {
         List<Movement> tier1 = MovementRegistry.TIER1;
 
         // Collect the node rows from start to reached, in FORWARD order (the start cell itself is not a

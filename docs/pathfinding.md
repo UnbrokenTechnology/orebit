@@ -222,7 +222,9 @@ is [below](#planning-off-the-tick). The load-bearing pieces:
   them. Every exit touches the surface, so a cell from which cheap moves lead off in
   every diagonal direction is skipped unless the step into it heads for the goal, or
   follows the start or an expensive move. It goes by move cost, not by block type, so
-  it is not a water rule; floors and stairs are never "inside" anything.
+  it is not a water rule; floors and stairs are never "inside" anything. Such a route
+  hugs the surface, so afterwards it is **pulled taut**: stretches of it are replaced by
+  shortcuts built from the same moves at the same prices, and only where that is cheaper.
 - **A heuristic that can read the map.** Octile distance is topology-blind — it
   points straight at a goal behind a wall and floods the open volume hunting a way
   through. So the block heuristic also consults the region tier: a goal-rooted flood
