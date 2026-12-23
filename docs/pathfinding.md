@@ -217,6 +217,12 @@ is [below](#planning-off-the-tick). The load-bearing pieces:
   straight-line tie-break so the search threads obstacle fields instead of drowning
   in equal-cost alternatives. A bot needs a good path *now*, not a certificate of
   optimality.
+- **Big open volumes are searched along their surface.** A lake whose only way out is a
+  ladder is full of cheap swims that lead nowhere, and a plain search visits all of
+  them. Every exit touches the surface, so a cell from which cheap moves lead off in
+  every diagonal direction is skipped unless the step into it heads for the goal, or
+  follows the start or an expensive move. It goes by move cost, not by block type, so
+  it is not a water rule; floors and stairs are never "inside" anything.
 - **A heuristic that can read the map.** Octile distance is topology-blind — it
   points straight at a goal behind a wall and floods the open volume hunting a way
   through. So the block heuristic also consults the region tier: a goal-rooted flood

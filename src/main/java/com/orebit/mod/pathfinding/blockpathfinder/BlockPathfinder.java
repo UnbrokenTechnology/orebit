@@ -405,6 +405,95 @@ public final class BlockPathfinder {
      * {@code 0} switches the rule off (exact old behaviour; tests and A/B runs). Read once per search.
      */
     public static float REEXPAND_MIN_GAIN = 1f;
+
+    /**
+     * The SHELL SCAN: search a big open volume along its surface instead of filling it.
+     *
+     * <p>Flooding happens when the move the route needs is expensive and there are many cheap moves in the wrong
+     * direction: a lake whose way out is a ladder, for instance. Every exit touches the surface of such a volume,
+     * so its inside has nothing to find. The rule goes by move cost, not by block type:
+     * <ul>
+     *   <li><b>Cheap</b> = no edit and at most {@link #SHELL_CHEAP_TICKS_PER_BLOCK} ticks per block travelled.</li>
+     *   <li><b>Interior</b> = cheap moves leave the cell diagonally in every direction ({@link #isInterior}).
+     *       Everything else is <b>shell</b>. Floors and stairs are shell (no cheap move leads both up and down on
+     *       the same side), so walking is not restricted.</li>
+     *   <li><b>Refused</b>: an interior cell, unless the step into it goes towards the goal ({@link
+     *       Relaxer#edge}), comes straight after the start or an expensive move, or the cell is nearer to the goal
+     *       than any the search has expanded: a search that is getting closer is not flooding, and leaving it alone
+     *       keeps ordinary searches cheap.</li>
+     *   <li><b>Refused is final</b>, for the CELL: standing and lying down are two search nodes but one place.
+     *       Nothing reopens it, and there is no fallback when the search runs dry.</li>
+     * </ul>
+     * The region tier's version of this lets the search stray one more step from the surface, to get around corners
+     * (UNBUILT_EXCURSION_BOUND). Here moves are diagonal too, and a cell diagonally beside an edge is already shell.
+     * Measured with that extra step (2026-12-23): no route more was found in 1,560 random ones, for about 70% more nodes
+     * in deep water, where routes got 1-2% cheaper on average.
+     *
+     * <p>Whether a cell is interior is only worked out when it matters, by a look at its moves ({@link ShellLook}).
+     *
+     * <p>Routes follow the surface as a result. {@code false} = the search without it, exactly.
+     */
+    public static boolean SHELL_SCAN = true;
+
+    /** The most a cheap move may cost per block travelled; see {@link #SHELL_SCAN}. */
+    static final float SHELL_CHEAP_TICKS_PER_BLOCK = 8f;
+
+    /**
+     * Share of a straight step's progress a move must make to count as "towards the goal". The octile heuristic
+     * knows three kinds of step: on a shortest line (1.0), 45 degrees off it (0.41) and away (negative), so every
+     * value between 0.41 and 1 gives the same rule.
+     */
+    private static final float SHELL_TOWARD = 0.75f;
+
+    // How an edge enters a cell.
+    private static final int VIA_START = 0;      // the start, or an EXPENSIVE edge
+    private static final int VIA_IN_PLACE = 1;   // a stance change: the same cell as its parent
+    private static final int VIA_CHEAP = 2;
+    // Nodes.shell: what is known about a row.
+    private static final int S_DONE = 1;         // has been expanded; never refused after that
+    private static final int S_CLOSED = 2;       // expanded at its current g
+    private static final int S_SHELL = 4;        // found to be shell
+    private static final int S_INTERIOR = 8;     // found to be interior
+    private static final int S_REFUSED = 16;
+
+    /** Refused cells of this thread's last search. */
+    private static final ThreadLocal<int[]> LAST_SHELL_REFUSED_TL = ThreadLocal.withInitial(() -> new int[1]);
+
+    public static int lastShellRefused() {
+        return LAST_SHELL_REFUSED_TL.get()[0];
+    }
+
+    /** The bit of a step's direction in {@link Relaxer#ways}: one of 27, by the sign along each axis. */
+    static int wayBit(int dx, int dy, int dz) {
+        return 1 << (Integer.signum(dx) + 1 + 3 * (Integer.signum(dy) + 1) + 9 * (Integer.signum(dz) + 1));
+    }
+
+    /** The 20 directions that go along two or three axes at once. */
+    static final int ALL_DIAGONALS = diagonals(2);
+    /** The 8 of them that go along all three. */
+    private static final int ALL_CORNERS = diagonals(3);
+    private static final int LINE_X = wayBit(-1, 0, 0) | wayBit(1, 0, 0), LINE_Y = wayBit(0, -1, 0) | wayBit(0, 1, 0),
+            LINE_Z = wayBit(0, 0, -1) | wayBit(0, 0, 1);
+
+    private static int diagonals(int axes) {
+        int m = 0;
+        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+            if (x * x + y * y + z * z >= axes) m |= wayBit(x, y, z);
+        }
+        return m;
+    }
+
+    /**
+     * Is a cell whose cheap moves go these {@code ways} inside a volume? The straight directions are not asked for:
+     * a lying-down swimmer has no straight way up. A stance that can be changed in place and only moves along one
+     * axis holds just part of its cell's moves (an upright swimmer: up and down; the lateral ones belong to the
+     * lying-down node), so it never counts as shell on its own.
+     */
+    static boolean isInterior(int ways, boolean stanceChange) {
+        return (ways & ALL_DIAGONALS) == ALL_DIAGONALS
+                || (stanceChange && ((ways & ~LINE_X) == 0 || (ways & ~LINE_Y) == 0 || (ways & ~LINE_Z) == 0));
+    }
+
     // The greediness weight is now config (BotCaps.greedyWeight); the Relaxer reads it once into its
     // hWeight field at search start, so octile() multiplies by a per-search field, not a global constant.
     // Straight-line tie-break weight. On open ground an off-axis goal has a huge equal-cost VOLUME of
@@ -499,11 +588,47 @@ public final class BlockPathfinder {
                                // h(cx,cy,cz) re-evaluation is redundant — h is a pure function of the cell and
                                // the per-search constants — so the pop reads the value relax already computed.
                                // NEVER derived as f - g: float rounding makes that a different number.)
+        // Shell scan (SHELL_SCAN):
+        byte[] shell;          // S_* bits
+        float[] step;          // cost of the edge from parent
+        float[] hmin;          // the lowest h on the path up to and including this row, set when it is expanded
+        float[] aim;           // squared progress per squared block a step from here must make to be "towards"; NaN = unknown
         int[] parent;          // predecessor row, -1 at the start
         int[] move;            // MovementRegistry.TIER1 index, -1 at the start
         int[] mode;            // movement mode at this node (MovementContext.MODE_STANDING / MODE_PRONE)
         StepEdits[] edits;     // edit-set on the edge into this row (null when the move breaks/places nothing)
         int count;
+
+        // ---- shell scan: a second edge into a row whose cheapest one is, or may be, gated (Relaxer.keepBoth) ----
+        boolean keepsAlts;     // altG and aim are only kept up from the first interior cell on (Relaxer.noteInterior)
+        float[] altG;          // +inf = none
+        int[] altParent, altMove;
+        float[] altStep;
+        boolean[] altClosed;   // the row was already expanded with it
+        StepEdits[] altEdits;
+
+        void setAlt(int row, float g, int parent, int move, float step, boolean closed, StepEdits edits) {
+            altG[row] = g; altParent[row] = parent; altMove[row] = move;
+            altStep[row] = step; altClosed[row] = closed; altEdits[row] = edits;
+        }
+
+        /** The second edge becomes the row's edge, and is queued unless the row was already expanded with it. */
+        void useAlt(int row) {
+            g[row] = altG[row]; f[row] = altG[row] + h[row]; step[row] = altStep[row];
+            parent[row] = altParent[row]; move[row] = altMove[row]; edits[row] = altEdits[row];
+            altG[row] = Float.POSITIVE_INFINITY;
+            if (altClosed[row]) shell[row] |= S_CLOSED;
+            else { shell[row] &= ~S_CLOSED; push(row); }
+        }
+
+        /** How the row's edge enters its cell: a VIA_*. */
+        int via(int row) {
+            return via(row, parent[row], step[row], edits[row]);
+        }
+
+        int via(int row, int par, float cost, StepEdits e) {
+            return par < 0 ? VIA_START : BlockPathfinder.via(x[row] - x[par], y[row] - y[par], z[row] - z[par], cost, e != null);
+        }
 
         // ---- key→row index (open addressing, linear probe) ----
         long[] mapKey;
@@ -533,6 +658,16 @@ public final class BlockPathfinder {
             f = new float[nodeHint];
             minGain = new float[nodeHint];
             h = new float[nodeHint];
+            shell = new byte[nodeHint];
+            step = new float[nodeHint];
+            hmin = new float[nodeHint];
+            aim = new float[nodeHint];
+            altG = new float[nodeHint];
+            altParent = new int[nodeHint];
+            altMove = new int[nodeHint];
+            altStep = new float[nodeHint];
+            altClosed = new boolean[nodeHint];
+            altEdits = new StepEdits[nodeHint];
             parent = new int[nodeHint];
             move = new int[nodeHint];
             mode = new int[nodeHint];
@@ -553,6 +688,7 @@ public final class BlockPathfinder {
          * stale slots past {@code count}/{@code heapSize}, or where {@code mapRow==-1}, are never read.
          */
         void reset() {
+            keepsAlts = false;
             count = 0;
             heapSize = 0;
             mapSize = 0;
@@ -598,6 +734,8 @@ public final class BlockPathfinder {
             g[n] = Float.POSITIVE_INFINITY;
             f[n] = Float.POSITIVE_INFINITY;
             minGain[n] = 0f;
+            shell[n] = 0;
+            if (keepsAlts) altG[n] = Float.POSITIVE_INFINITY;
             parent[n] = -1;
             move[n] = -1;
             edits[n] = null;
@@ -695,6 +833,16 @@ public final class BlockPathfinder {
             f = Arrays.copyOf(f, cap);
             minGain = Arrays.copyOf(minGain, cap);
             h = Arrays.copyOf(h, cap);
+            shell = Arrays.copyOf(shell, cap);
+            step = Arrays.copyOf(step, cap);
+            hmin = Arrays.copyOf(hmin, cap);
+            aim = Arrays.copyOf(aim, cap);
+            altG = Arrays.copyOf(altG, cap);
+            altParent = Arrays.copyOf(altParent, cap);
+            altMove = Arrays.copyOf(altMove, cap);
+            altStep = Arrays.copyOf(altStep, cap);
+            altClosed = Arrays.copyOf(altClosed, cap);
+            altEdits = Arrays.copyOf(altEdits, cap);
             parent = Arrays.copyOf(parent, cap);
             move = Arrays.copyOf(move, cap);
             mode = Arrays.copyOf(mode, cap);
@@ -1006,6 +1154,9 @@ public final class BlockPathfinder {
         if (LOG_TIMING) logRoot(ctx, relaxer, forced, sx, sy, sz, startMode, hWeight, gx, gy, gz);
 
         final float reexpandMinGain = REEXPAND_MIN_GAIN;
+        final boolean shell = SHELL_SCAN;
+        int refused = 0;
+        final ShellLook look = shell ? SHELL_LOOK.get() : null;
         int expansions = 0;
         int reachedRow = -1;
         // Closest approach (min heuristic among closed nodes) + why the search stopped — the diagnostic
@@ -1021,11 +1172,31 @@ public final class BlockPathfinder {
 
             // Stale queue entry (a better f was found and re-pushed after this entry).
             if (nodes.poppedF > nodes.f[current]) continue;
+            // The shell scan can also go from a row's cheapest edge to its second, dearer one
+            // (Relaxer.keepOut), so old entries can lie on both sides of f, or equal it twice.
+            if (shell && (nodes.poppedF != nodes.f[current] || (nodes.shell[current] & S_CLOSED) != 0)) continue;
 
             int cx = nodes.x[current], cy = nodes.y[current], cz = nodes.z[current];
             if (isGoal(cx, cy, cz, gx, gy, gz, goalTolXZ, goalTolY)) {
                 reachedRow = current;
                 break;
+            }
+
+            // Shell scan: is this cell refused, or in doubt (then a look at its own moves decides, below)?
+            boolean inDoubt = false;
+            if (shell) {
+                int fl = nodes.shell[current];
+                if ((fl & S_REFUSED) != 0) continue;
+                if ((fl & S_DONE) == 0 && refused > 0 && relaxer.otherStanceRefused(current)) {
+                    nodes.shell[current] = (byte) (fl | S_REFUSED);
+                    continue;
+                }
+                // A new closest approach of the whole search is no flood: only the others are checked.
+                inDoubt = nodes.h[current] >= bestH && (fl & S_SHELL) == 0 && relaxer.edge(current) != Relaxer.ALLOWED;
+                if (inDoubt && (fl & S_INTERIOR) != 0 && relaxer.edge(current) == Relaxer.GATED) {
+                    if (relaxer.keepOut(current)) refused++;
+                    continue;
+                }
             }
 
             float h = nodes.h[current]; // the value relax computed for this row (bit-identical, see Nodes.h)
@@ -1087,6 +1258,35 @@ public final class BlockPathfinder {
             // takeoff facts from those residents instead of re-resolving them.
             ctx.setNode(cx, cy, cz);
             ctx.setCurrentDoorEdge();
+            if (shell) {
+                if (inDoubt) {
+                    if ((nodes.shell[current] & S_INTERIOR) != 0 || look.isInterior(ctx, cx, cy, cz, relaxer)) {
+                        nodes.shell[current] |= S_INTERIOR;
+                        relaxer.noteInterior();
+                        final int par = nodes.parent[current];
+                        if (nodes.aim[par] != nodes.aim[par]) {
+                            // Expanded before the search met an interior cell, so what its moves offer was not noted.
+                            // The step from there was cheap and so edit-free: the planned edits are the same.
+                            ctx.setMode(nodes.mode[par]);
+                            ctx.setNode(nodes.x[par], nodes.y[par], nodes.z[par]);
+                            ctx.setCurrentDoorEdge();
+                            nodes.aim[par] = look.aim(ctx, nodes.x[par], nodes.y[par], nodes.z[par], nodes.h[par], relaxer);
+                            ctx.setMode(curMode);
+                            ctx.setNode(cx, cy, cz);
+                            ctx.setCurrentDoorEdge();
+                        }
+                        if (relaxer.edge(current) == Relaxer.GATED) {
+                            if (relaxer.keepOut(current)) refused++;
+                            if (TRACE) trace("  SHELL interior");
+                            if (ReadCensus.ENABLED) ReadCensus.endPop();
+                            continue;
+                        }
+                    } else {
+                        nodes.shell[current] |= S_SHELL;
+                    }
+                }
+                relaxer.expandShell(h);
+            }
             // TIER1 dispatch, UNROLLED: 21 direct calls on the concrete final singletons, in EXACTLY the
             // TIER1 order (tie priority — MovementRegistry's "order matters" rule; pinned by
             // UnrolledDispatchOrderTest against TIER1_UNROLLED, so edit the three together). Same mechanism
@@ -1116,6 +1316,7 @@ public final class BlockPathfinder {
             relaxer.move = 18; if (ReadCensus.ENABLED) ReadCensus.move(18); MovementRegistry.EXIT_WATER.candidates(ctx, cx, cy, cz, relaxer);
             relaxer.move = 19; if (ReadCensus.ENABLED) ReadCensus.move(19); MovementRegistry.DIAGONAL_ASCEND.candidates(ctx, cx, cy, cz, relaxer);
             relaxer.move = 20; if (ReadCensus.ENABLED) ReadCensus.move(20); MovementRegistry.DIAGONAL_DESCEND.candidates(ctx, cx, cy, cz, relaxer);
+            if (relaxer.interiorSeen) relaxer.closeAim();
             if (ReadCensus.ENABLED) ReadCensus.endPop();
         }
         } finally {
@@ -1133,6 +1334,7 @@ public final class BlockPathfinder {
         if (ReadCensus.ENABLED) { ReadCensus.endPop(); ReadCensus.endSearch(); }
 
         LAST_EXPANSIONS_TL.get()[0] = expansions; // instrumentation seam — the just-finished search's node count
+        LAST_SHELL_REFUSED_TL.get()[0] = refused;
         LAST_BUDGET_HIT_TL.get()[0] = budgetHit;  // telemetry: was the search bound by its node/time cap
         if (RELAX_CENSUS && (++censusCalls & 255) == 0) {
             System.out.print(relaxCensusReport());
@@ -1215,6 +1417,73 @@ public final class BlockPathfinder {
         return plan;
     }
 
+    private static final ThreadLocal<ShellLook> SHELL_LOOK = ThreadLocal.withInitial(ShellLook::new);
+
+    /** A look at the moves of the node the context stands at. Relaxes nothing. */
+    private static final class ShellLook implements PassiveListener {
+        private static final List<Movement> TIER1 = MovementRegistry.TIER1;
+        private int x, y, z, ways;
+        private boolean stanceChange;
+        private Relaxer aiming;             // set while looking for progress instead of ways
+        private float fromH, best;
+
+        /** {@link BlockPathfinder#isInterior} for the node, from its real moves. */
+        boolean isInterior(MovementContext ctx, int x, int y, int z, Relaxer relaxer) {
+            this.x = x; this.y = y; this.z = z;
+            ways = 0; stanceChange = false;
+            final float g = relaxer.beginLook(this);
+            try {
+                // On land three quick refusals settle it. Up and down past the same corner is something only this move
+                // offers, and without all eight corners only a stance change can make the cell interior.
+                MovementRegistry.DIAGONAL_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
+                if ((ways & ALL_CORNERS) != ALL_CORNERS) {
+                    MovementRegistry.START_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
+                    MovementRegistry.END_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
+                    if (!stanceChange) return false;
+                }
+                for (int i = 0, n = TIER1.size(); i < n; i++) TIER1.get(i).candidates(ctx, x, y, z, relaxer);
+                return BlockPathfinder.isInterior(ways, stanceChange);
+            } finally {
+                relaxer.endLook(g);
+            }
+        }
+
+        /** {@link Nodes#aim} for the node. */
+        float aim(MovementContext ctx, int x, int y, int z, float h, Relaxer relaxer) {
+            this.x = x; this.y = y; this.z = z;
+            aiming = relaxer; fromH = h; best = 0f;
+            final float g = relaxer.beginLook(this);
+            try {
+                for (int i = 0, n = TIER1.size(); i < n; i++) TIER1.get(i).candidates(ctx, x, y, z, relaxer);
+                return relaxer.aimFor(best);
+            } finally {
+                relaxer.endLook(g);
+                aiming = null;
+            }
+        }
+
+        @Override public void beginMove(Movement m) { }
+        @Override public void candidate(int nx, int ny, int nz, float cost, EditScratch edits, int mode) {
+            final int dx = nx - x, dy = ny - y, dz = nz - z, via = via(dx, dy, dz, cost, edits != null && edits.hasEdits());
+            if (via == VIA_IN_PLACE) stanceChange = true;
+            else if (via == VIA_CHEAP && aiming == null) ways |= wayBit(dx, dy, dz);
+            else if (via == VIA_CHEAP) best = Math.max(best, progress(fromH - aiming.h(nx, ny, nz), dx, dy, dz));
+        }
+        @Override public void endMove(Movement m) { }
+    }
+
+    /** Squared progress per squared block of a step that lowers h by {@code gain}. */
+    private static float progress(float gain, int dx, int dy, int dz) {
+        return gain > 0f ? gain * gain / (dx * dx + dy * dy + dz * dz) : 0f;
+    }
+
+    private static int via(int dx, int dy, int dz, float cost, boolean edits) {
+        final int d2 = dx * dx + dy * dy + dz * dz;
+        return d2 == 0 ? VIA_IN_PLACE
+                : cost * cost <= SHELL_CHEAP_TICKS_PER_BLOCK * SHELL_CHEAP_TICKS_PER_BLOCK * d2 && !edits
+                        ? VIA_CHEAP : VIA_START;
+    }
+
     /**
      * One INFO line of search timing: nodes expanded, wall-clock spent, the derived ns/node, whether the
      * path carried any break/place edits ({@code +edits}, which cost more per node), the result, and the
@@ -1282,6 +1551,11 @@ public final class BlockPathfinder {
         // at every site, minus the guard's deopt cliff.
         PassiveListener listener;
 
+        // ---- shell scan (SHELL_SCAN) ----
+        boolean interiorSeen;       // has this search met an interior cell? Until then nothing can be refused
+        private float bestProgress; // of the current node's cheap moves (once interiorSeen)
+        final float towardSq;       // least progress of a step "towards" the goal, squared, per squared block
+
         Relaxer(Nodes nodes, EditPool editPool, int sx, int sy, int sz, int gx, int gy, int gz,
                 RegionBound bound, GoalForcedCost.Forced forced, float hWeight,
                 com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField) {
@@ -1297,6 +1571,8 @@ public final class BlockPathfinder {
             this.forced = forced;
             this.hWeight = hWeight;
             this.regionField = regionField;
+            final float full = SHELL_TOWARD * hWeight * H_STRAIGHT;
+            this.towardSq = full * full;
             double dlen = Math.sqrt((double) (gx - sx) * (gx - sx)
                     + (double) (gy - sy) * (gy - sy)
                     + (double) (gz - sz) * (gz - sz));
@@ -1421,6 +1697,149 @@ public final class BlockPathfinder {
             return row < 0 || currentG + minCost + nodes.minGain[row] < nodes.g[row];
         }
 
+        /** The current node is about to be expanded: store what is needed to judge the edges out of it. */
+        void expandShell(float h) {
+            final int par = nodes.parent[current];
+            nodes.hmin[current] = par < 0 ? h : Math.min(nodes.hmin[par], h);
+            nodes.shell[current] |= S_DONE | S_CLOSED;
+            if (interiorSeen) {
+                nodes.altG[current] = Float.POSITIVE_INFINITY;
+                nodes.aim[current] = Float.NaN;
+                bestProgress = 0f;
+            }
+        }
+
+        /** The search has met an interior cell. */
+        void noteInterior() {
+            if (interiorSeen) return;
+            interiorSeen = true;
+            nodes.keepsAlts = true;
+            Arrays.fill(nodes.altG, 0, nodes.count, Float.POSITIVE_INFINITY);
+            Arrays.fill(nodes.aim, 0, nodes.count, Float.NaN);
+        }
+
+        /** All moves of the current node are known. */
+        void closeAim() {
+            nodes.aim[current] = aimFor(bestProgress);
+        }
+
+        /**
+         * A step is "towards the goal" if it makes about as much progress as a step can. On a flat floor or at the
+         * water surface, under a goal that is mostly above, no cheap move does; there the best ones available count.
+         */
+        float aimFor(float best) {
+            return best >= towardSq ? towardSq : SHELL_TOWARD * SHELL_TOWARD * best;
+        }
+
+        float beginLook(PassiveListener look) {
+            final float g = currentG;
+            listener = look;
+            currentG = Float.NEGATIVE_INFINITY;     // see drivePassive
+            return g;
+        }
+
+        void endLook(float g) {
+            listener = null;
+            currentG = g;
+        }
+
+        /** Does the scan allow an edge into an interior cell? UNSURE: that depends on moves of its parent not yet noted. */
+        static final int GATED = 0, UNSURE = 1, ALLOWED = 2;
+
+        int edge(int row) {
+            return edge(row, nodes.parent[row], nodes.via(row));
+        }
+
+        private int edge(int row, int par, int via) {
+            if (via != VIA_CHEAP) return ALLOWED;
+            // "Towards the goal": nearer to it than every cell on the path so far, by a step that makes enough progress
+            // (aimFor). Without the first test the way back from a far wall counts and refills the volume; without the
+            // second, every 45-degree step counts and fills a cone.
+            final float hTo = nodes.h[row], gain = nodes.h[par] - hTo;
+            if (!(hTo < nodes.hmin[par] && gain > 0f)) return fresh(par) ? ALLOWED : GATED;
+            final int dx = nodes.x[row] - nodes.x[par], dy = nodes.y[row] - nodes.y[par], dz = nodes.z[row] - nodes.z[par];
+            final int d2 = dx * dx + dy * dy + dz * dz;
+            if (gain * gain >= towardSq * d2) return ALLOWED;
+            final float aim = nodes.aim[par];
+            return gain * gain >= aim * d2 || fresh(par) ? ALLOWED : aim != aim ? UNSURE : GATED;
+        }
+
+        /** Was {@code row} entered by the start or an expensive edge (a stance change aside)? */
+        private boolean fresh(int row) {
+            int via = nodes.via(row);
+            while (via == VIA_IN_PLACE) via = nodes.via(row = nodes.parent[row]);
+            return via == VIA_START;
+        }
+
+        private int altEdge(int row) {
+            return edge(row, nodes.altParent[row],
+                    nodes.via(row, nodes.altParent[row], nodes.altStep[row], nodes.altEdits[row]));
+        }
+
+        /** The interior {@code row} was reached by a gated edge: go back to its second edge, or refuse it (true). */
+        boolean keepOut(int row) {
+            if (nodes.altG[row] != Float.POSITIVE_INFINITY && ((nodes.shell[row] & S_DONE) != 0
+                    || altEdge(row) != GATED)) {
+                nodes.useAlt(row);
+                return false;
+            }
+            nodes.shell[row] |= S_REFUSED;
+            return true;
+        }
+
+        boolean otherStanceRefused(int row) {
+            final int twin = nodes.find(key(nodes.x[row], nodes.y[row], nodes.z[row], 1 - nodes.mode[row]));
+            return twin >= 0 && (nodes.shell[twin] & S_REFUSED) != 0;
+        }
+
+        /**
+         * {@code row}, not known to be shell, has an edge and is offered another. An interior cell may only be entered
+         * by an edge the scan allows, so the row keeps two edges: the cheapest, and the cheapest one allowed.
+         */
+        private void keepBoth(int row, int via, float cost, float tentative, boolean take, EditScratch scratch) {
+            final int edge = edge(row, current, via);
+            if (!take) {
+                if (edge != GATED && (nodes.shell[row] & S_CLOSED) == 0 && nodes.via(row) == VIA_CHEAP
+                        && betterAlt(row, tentative, edge)) {
+                    nodes.setAlt(row, tentative, current, move, cost, false, stored(scratch));
+                }
+            } else if (edge == ALLOWED) {
+                nodes.altG[row] = Float.POSITIVE_INFINITY;
+            } else {
+                final int was = edge(row);
+                if (was != GATED && betterAlt(row, nodes.g[row], was)) {
+                    nodes.setAlt(row, nodes.g[row], nodes.parent[row], nodes.move[row], nodes.step[row],
+                            (nodes.shell[row] & S_CLOSED) != 0, nodes.edits[row]);
+                }
+            }
+        }
+
+        /** Is an edge of cost {@code g} a better second edge for {@code row}? One that is surely allowed comes first. */
+        private boolean betterAlt(int row, float g, int edge) {
+            if (nodes.altG[row] == Float.POSITIVE_INFINITY) return true;
+            final int have = altEdge(row);
+            return edge > have || (edge == have && g < nodes.altG[row]);
+        }
+
+        /** The shell scan's part of {@link #relax}, once the search has met an interior cell. True = {@code row} is refused. */
+        private boolean refuses(int row, int nx, int ny, int nz, float cost, float tentative, boolean take,
+                                EditScratch scratch) {
+            final int dx = nx - nodes.x[current], dy = ny - nodes.y[current], dz = nz - nodes.z[current];
+            final int via = via(dx, dy, dz, cost, scratch != null && scratch.hasEdits()), fl = nodes.shell[row];
+            final boolean isNew = nodes.g[row] == Float.POSITIVE_INFINITY;
+            if (via == VIA_CHEAP && bestProgress < towardSq) {
+                final float hv = isNew ? h(nx, ny, nz) : nodes.h[row];
+                bestProgress = Math.max(bestProgress, progress(nodes.h[current] - hv, dx, dy, dz));
+                if (bestProgress >= towardSq) nodes.aim[current] = towardSq;
+            }
+            if ((fl & S_REFUSED) != 0) {
+                if (TRACE) traceCand(nx, ny, nz, cost, "refused");
+                return true;
+            }
+            if (!isNew && (fl & S_SHELL) == 0) keepBoth(row, via, cost, tentative, take, scratch);
+            return false;
+        }
+
         private void relax(int nx, int ny, int nz, int destMode, float cost, EditScratch scratch) {
             // Corridor confinement (HPA-IMPLEMENTATION.md §9): never relax a candidate outside the window's
             // box. This is the single choke point through which every discovered cell passes, so one check
@@ -1453,18 +1872,38 @@ public final class BlockPathfinder {
                 } else CENSUS_OK[move]++;
             }
             // New rows start at +inf, so this also admits first visits; see REEXPAND_MIN_GAIN for minGain.
-            if (tentative + nodes.minGain[row] >= nodes.g[row]) {
+            final float old = nodes.g[row];
+            final boolean take = tentative + nodes.minGain[row] < old;
+            if (interiorSeen && refuses(row, nx, ny, nz, cost, tentative, take, scratch)) return;
+            if (!take) {
                 if (TRACE) traceCand(nx, ny, nz, cost, "worse");
                 return;
             }
             if (TRACE) traceCand(nx, ny, nz, cost, "OK");
 
+            nodes.step[row] = cost;
+            final float hv;
+            if (old == Float.POSITIVE_INFINITY) {
+                hv = h(nx, ny, nz);
+            } else {
+                hv = nodes.h[row];
+                nodes.shell[row] &= ~S_CLOSED;
+            }
+            link(row, tentative, hv, scratch);
+        }
+
+        /** The expanding node becomes {@code row}'s parent by the current move, and the row is queued. */
+        private void link(int row, float tentative, float hv, EditScratch scratch) {
             nodes.g[row] = tentative;
-            final float hv = h(nx, ny, nz);
             nodes.f[row] = tentative + hv;
             nodes.h[row] = hv;             // stored for the pop's closest-approach test (Nodes.h)
             nodes.parent[row] = current;
             nodes.move[row] = move;
+            nodes.edits[row] = stored(scratch);
+            nodes.push(row);
+        }
+
+        private StepEdits stored(EditScratch scratch) {
             // Record the edits ONLY now that this candidate is an improvement we're keeping — the rejected
             // majority above touched no edit storage at all. Draw a reusable set from the per-search arena
             // and load this candidate's cells into it (no allocation in steady state). Clear any stale set
@@ -1472,7 +1911,6 @@ public final class BlockPathfinder {
             if (scratch != null && scratch.hasEdits()) {
                 StepEdits e = editPool.take();
                 scratch.copyInto(e);
-                nodes.edits[row] = e;
                 // anyEdits gates the per-pop PathEdits diff rebuild, so it tracks WORLD-GEOMETRY edits only.
                 // A clutch-only edge (a sink-through water/powder-snow clutch folds no break or place, by
                 // design — ClutchModel §Landing) contributes nothing to that diff, and switching the rebuild
@@ -1480,10 +1918,9 @@ public final class BlockPathfinder {
                 // With no clutch set hasGeometryEdits() == hasEdits(), so this is the old unconditional
                 // assignment exactly.
                 if (scratch.hasGeometryEdits()) anyEdits = true;
-            } else {
-                nodes.edits[row] = null;
+                return e;
             }
-            nodes.push(row);
+            return null;
         }
 
         /** Trace one emitted candidate + its outcome (only when {@link #TRACE}). */
