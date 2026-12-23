@@ -378,6 +378,33 @@ public final class BlockPathfinder {
     private static final float H_STRAIGHT = Traverse.FLAT_COST;               // one axis  (walk ticks/block)
     private static final float H_FACE     = Traverse.FLAT_COST * 1.41421356f; // two axes at once (√2)
     private static final float H_CORNER   = Traverse.FLAT_COST * 1.7320508f;  // three axes at once (√3)
+
+    /**
+     * A cheaper way into an ALREADY EXPANDED cell must save more than this many ticks before the cell is
+     * expanded again: <b>a single game tick</b>, the smallest amount of time the bot can actually gain.
+     *
+     * <p><b>Why anything is refused at all.</b> With {@code greedyWeight} 2 the search runs at the goal and
+     * expands cells before their best way in is known. When a slightly cheaper way turns up later, the cell and
+     * everything already expanded beyond it is expanded again. On an 8-deep, 49-wide lake that was 233,401 pops
+     * over 18,436 cells, and 99.6% of the repeats were such knock-on updates. The savings come in fixed sizes,
+     * because they are differences between sums of the same few move costs. The common ones in water:
+     * <pre>
+     *   0.00   the same price summed in another order (float rounding): 59% of the repeats       refused
+     *   0.34   two 2-axis swims instead of one 3-axis + one straight                             refused
+     *   0.52   straight swim + a 2-tick stance change instead of a 2-axis swim                   refused
+     *   2.09   one 2-axis swim instead of two straight ones (a cut corner)                       taken
+     *   2.95   two straight swims instead of a zigzag of two 2-axis ones                         taken
+     * </pre>
+     *
+     * <p><b>Why not more, or less.</b> No common saving lies between 0.52 and 2.09, so 1 and 2 behave nearly the
+     * same. Measured against 0 on 480 random deep-water routes: 0.01 = -26% pops, no route dearer; 1 = -48%,
+     * 2 routes more than 1% dearer (the worst +20.8%); 2.71 (a corner cut on foot) = -61%, but 46 routes more
+     * than 1% dearer. From 3.9 up, routes on land suffer as well (worst +21.5% of 2,400).
+     *
+     * <p>A cell that is still open always takes any saving: that costs one heap push and repeats no work.
+     * {@code 0} switches the rule off (exact old behaviour; tests and A/B runs). Read once per search.
+     */
+    public static float REEXPAND_MIN_GAIN = 1f;
     // The greediness weight is now config (BotCaps.greedyWeight); the Relaxer reads it once into its
     // hWeight field at search start, so octile() multiplies by a per-search field, not a global constant.
     // Straight-line tie-break weight. On open ground an off-axis goal has a huge equal-cost VOLUME of
@@ -466,6 +493,8 @@ public final class BlockPathfinder {
         long[] key;
         int[] x, y, z;
         float[] g, f;
+        float[] minGain;       // what a better g must save: 0 while open, REEXPAND_MIN_GAIN once expanded. Stored as
+                               // the amount itself so relax needs one add and no extra branch.
         float[] h;             // the heuristic at this cell, written by relax beside f (unit 3: the per-pop
                                // h(cx,cy,cz) re-evaluation is redundant — h is a pure function of the cell and
                                // the per-search constants — so the pop reads the value relax already computed.
@@ -502,6 +531,7 @@ public final class BlockPathfinder {
             z = new int[nodeHint];
             g = new float[nodeHint];
             f = new float[nodeHint];
+            minGain = new float[nodeHint];
             h = new float[nodeHint];
             parent = new int[nodeHint];
             move = new int[nodeHint];
@@ -567,6 +597,7 @@ public final class BlockPathfinder {
             mode[n] = cmode;
             g[n] = Float.POSITIVE_INFINITY;
             f[n] = Float.POSITIVE_INFINITY;
+            minGain[n] = 0f;
             parent[n] = -1;
             move[n] = -1;
             edits[n] = null;
@@ -662,6 +693,7 @@ public final class BlockPathfinder {
             z = Arrays.copyOf(z, cap);
             g = Arrays.copyOf(g, cap);
             f = Arrays.copyOf(f, cap);
+            minGain = Arrays.copyOf(minGain, cap);
             h = Arrays.copyOf(h, cap);
             parent = Arrays.copyOf(parent, cap);
             move = Arrays.copyOf(move, cap);
@@ -973,6 +1005,7 @@ public final class BlockPathfinder {
         // the open set is untouched.
         if (LOG_TIMING) logRoot(ctx, relaxer, forced, sx, sy, sz, startMode, hWeight, gx, gy, gz);
 
+        final float reexpandMinGain = REEXPAND_MIN_GAIN;
         int expansions = 0;
         int reachedRow = -1;
         // Closest approach (min heuristic among closed nodes) + why the search stopped — the diagnostic
@@ -1037,6 +1070,7 @@ public final class BlockPathfinder {
 
             relaxer.current = current;
             relaxer.currentG = nodes.g[current];
+            nodes.minGain[current] = reexpandMinGain;   // expanded from here on
             int curMode = nodes.mode[current];
             relaxer.currentMode = curMode; // default dest mode for ordinary (mode-preserving) accepts
             ctx.setMode(curMode);          // surfaced to each movement's candidates() for mode-gating
@@ -1374,8 +1408,8 @@ public final class BlockPathfinder {
 
         /**
          * Mode-explicit probe: {@code false} iff a row for {@code (nx,ny,nz,destMode)} exists and
-         * {@code currentG + minCost >= g[row]} — the exact "worse" reject relax would issue for any candidate
-         * costing {@code >= minCost}. Creates no row (so a first visit still interns identically), and answers
+         * {@code currentG + minCost + minGain[row] >= g[row]} — the exact "worse" reject relax would issue for
+         * any candidate costing {@code >= minCost}. Creates no row (so a first visit still interns identically), and answers
          * {@code true} under {@link BlockPathfinder#TRACE} so every candidate still reaches relax and the trace's
          * {@code C} lines are byte-identical. The corridor / region-field rejects are deliberately left to relax
          * ({@code true} is always safe; they need no parity here).
@@ -1384,7 +1418,7 @@ public final class BlockPathfinder {
         public boolean canImprove(int nx, int ny, int nz, int destMode, float minCost) {
             if (!CAN_IMPROVE_PROBE || TRACE) return true;
             int row = nodes.find(key(nx, ny, nz, destMode));
-            return row < 0 || currentG + minCost < nodes.g[row];
+            return row < 0 || currentG + minCost + nodes.minGain[row] < nodes.g[row];
         }
 
         private void relax(int nx, int ny, int nz, int destMode, float cost, EditScratch scratch) {
@@ -1413,12 +1447,13 @@ public final class BlockPathfinder {
             if (RELAX_CENSUS) {
                 float old = nodes.g[row];
                 if (old == Float.POSITIVE_INFINITY) CENSUS_NEW[move]++;
-                else if (tentative >= old) {
+                else if (tentative + nodes.minGain[row] >= old) {
                     CENSUS_WORSE[move]++;
                     if (currentG + CENSUS_BASE[move] >= old) CENSUS_WORSE_BY_BASE[move]++;
                 } else CENSUS_OK[move]++;
             }
-            if (tentative >= nodes.g[row]) { // new rows start at +inf, so this also admits first visits
+            // New rows start at +inf, so this also admits first visits; see REEXPAND_MIN_GAIN for minGain.
+            if (tentative + nodes.minGain[row] >= nodes.g[row]) {
                 if (TRACE) traceCand(nx, ny, nz, cost, "worse");
                 return;
             }
