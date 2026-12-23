@@ -418,7 +418,9 @@ public final class BlockPathfinder {
      *       Everything else is <b>shell</b>. Floors and stairs are shell (no cheap move leads both up and down on
      *       the same side), so walking is not restricted.</li>
      *   <li><b>Refused</b>: an interior cell, unless the step into it goes towards the goal ({@link
-     *       Relaxer#edge}) or comes straight after the start or an expensive move.</li>
+     *       Relaxer#edge}), comes straight after the start or an expensive move, or the cell is nearer to the goal
+     *       than any the search has expanded: a search that is getting closer is not flooding, and leaving it alone
+     *       keeps ordinary searches cheap.</li>
      *   <li><b>Refused is final</b>, for the CELL: standing and lying down are two search nodes but one place.
      *       Nothing reopens it, and there is no fallback when the search runs dry.</li>
      * </ul>
@@ -451,7 +453,7 @@ public final class BlockPathfinder {
     private static final int S_DONE = 1;         // has been expanded; never refused after that
     private static final int S_CLOSED = 2;       // expanded at its current g
     private static final int S_SHELL = 4;        // found to be shell
-    private static final int S_INTERIOR = 8;    // found to be interior
+    private static final int S_INTERIOR = 8;     // found to be interior
     private static final int S_REFUSED = 16;
 
     /** Refused cells of this thread's last search. */
