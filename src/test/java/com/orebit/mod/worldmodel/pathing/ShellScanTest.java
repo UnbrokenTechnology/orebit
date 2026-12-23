@@ -1,0 +1,178 @@
+package com.orebit.mod.worldmodel.pathing;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Random;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan;
+import com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder;
+import com.orebit.mod.pathfinding.blockpathfinder.BotCaps;
+import com.orebit.mod.pathfinding.blockpathfinder.MiningModel;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * {@link BlockPathfinder#SHELL_SCAN} on whole searches. A refused cell is never reopened, so what has to be shown is
+ * that no route is lost: on the flood scenes and on random land and deep-water worlds, with and without editing.
+ */
+class ShellScanTest {
+
+    @BeforeAll
+    static void boot() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        MiningModel.buildTable();
+    }
+
+    @AfterEach
+    void restore() {
+        BlockPathfinder.SHELL_SCAN = true;
+    }
+
+    private static BlockPathPlan search(NavGridView g, BlockPos from, BlockPos to, BotCaps caps, boolean scan) {
+        BlockPathfinder.SHELL_SCAN = scan;
+        BlockPathPlan plan = BlockPathfinder.findPath(g, from, to, caps, null);
+        return BlockPathfinder.lastWasPartial() ? null : plan;
+    }
+
+    @Test
+    void everyFloodSceneIsSolved() {
+        for (FloodScenes.Scene s : FloodScenes.all().values()) {
+            BlockPathPlan plan = search(s.build(), s.start(), s.goal(), s.caps(), true);
+            assertNotNull(plan, s.name());
+        }
+    }
+
+    /** The lake: at most half the nodes, for a route at most 3% dearer. */
+    @Test
+    void theLakeIsScannedAlongItsSurface() {
+        FloodScenes.Scene s = FloodScenes.all().get("LAKE");
+        NavGridView g = s.build();
+        float plain = search(g, s.start(), s.goal(), s.caps(), false).cost();
+        int plainNodes = BlockPathfinder.lastExpansions();
+        assertEquals(0, BlockPathfinder.lastShellRefused(), "switched off");
+        float scan = search(g, s.start(), s.goal(), s.caps(), true).cost();
+        assertTrue(BlockPathfinder.lastShellRefused() > 1000, "refused " + BlockPathfinder.lastShellRefused());
+        assertTrue(BlockPathfinder.lastExpansions() < 0.5f * plainNodes, BlockPathfinder.lastExpansions() + " of " + plainNodes);
+        assertTrue(scan <= 1.03f * plain, scan + " vs " + plain);
+    }
+
+    @Test
+    void noRouteIsLostOnRandomLand() {
+        for (int seed = 1; seed <= 30; seed++) {
+            FloodScenes.BlockFn world = randomLand(seed);
+            NavGridView g = FloodScenes.build(world, -3, 2);
+            Random r = new Random(seed * 31L);
+            for (int k = 0; k < 4; k++) {
+                BlockPos from = randomFloor(world, r), to = randomFloor(world, r);
+                compare(g, from, to, k % 2 == 0 ? FloodScenes.MOVE_CAPS : BotCaps.BREAK_PLACE, "land " + seed + "." + k);
+            }
+        }
+    }
+
+    @Test
+    void noRouteIsLostInRandomDeepWater() {
+        int refused = 0;
+        for (int seed = 1; seed <= 12; seed++) {
+            Random r = new Random(seed * 7919L);
+            FloodScenes.BlockFn world = deepWater(r);
+            NavGridView g = FloodScenes.build(world);
+            for (int k = 0; k < 4; k++) {
+                BlockPos from = randomWater(world, r), to = randomWater(world, r);
+                compare(g, from, to, k % 2 == 0 ? FloodScenes.MOVE_CAPS : BotCaps.BREAK_PLACE, "water " + seed + "." + k);
+                refused += BlockPathfinder.lastShellRefused();
+            }
+        }
+        assertTrue(refused > 1000, "the scan must have been at work: " + refused);
+    }
+
+    private static void compare(NavGridView g, BlockPos from, BlockPos to, BotCaps caps, String what) {
+        if (search(g, from, to, caps, false) != null) assertNotNull(search(g, from, to, caps, true), what);
+    }
+
+    // ---- worlds ------------------------------------------------------------------------------------------
+
+    static final int R_LO = -32 + 8, R_HI = 47 - 8;
+
+    /** Floor with random walls, ponds and steps (by KarenTheHuman, PR #1). */
+    static FloodScenes.BlockFn randomLand(long seed) {
+        Random r = new Random(seed);
+        final int n = R_HI - R_LO + 1;
+        final byte[] cell = new byte[n * n];           // 0 floor, 1 wall, 2 pond, 3 step
+        for (int k = 0, walls = 3 + r.nextInt(6); k < walls; k++) {
+            int x = r.nextInt(n), z = r.nextInt(n), len = 4 + r.nextInt(28);
+            boolean alongX = r.nextBoolean();
+            for (int i = 0; i < len; i++) {
+                int cx = alongX ? x + i : x, cz = alongX ? z : z + i;
+                if (cx < n && cz < n) cell[cx * n + cz] = 1;
+            }
+        }
+        for (int k = 0, ponds = r.nextInt(3); k < ponds; k++) {
+            int x = r.nextInt(n), z = r.nextInt(n), w = 4 + r.nextInt(16), d = 4 + r.nextInt(16);
+            for (int i = 0; i < w; i++) {
+                for (int j = 0; j < d; j++) {
+                    if (x + i < n && z + j < n) cell[(x + i) * n + z + j] = 2;
+                }
+            }
+        }
+        for (int k = 0, steps = r.nextInt(40); k < steps; k++) cell[r.nextInt(n * n)] = 3;
+        return (x, y, z) -> {
+            if (x < R_LO || x > R_HI || z < R_LO || z > R_HI) return FloodScenes.STONE;
+            byte c = cell[(x - R_LO) * n + (z - R_LO)];
+            // ground level is y=4 so ponds have depth
+            if (c == 2) return y == 0 ? FloodScenes.STONE : y <= 4 ? FloodScenes.WATER : FloodScenes.AIR;
+            int top = c == 1 ? 8 : c == 3 ? 5 : 4;
+            return y <= top ? FloodScenes.STONE : FloodScenes.AIR;
+        };
+    }
+
+    static BlockPos randomFloor(FloodScenes.BlockFn fn, Random r) {
+        for (int tries = 0; tries < 50; tries++) {
+            int x = R_LO + r.nextInt(R_HI - R_LO + 1), z = R_LO + r.nextInt(R_HI - R_LO + 1);
+            BlockState floor = fn.at(x, 4, z), feet = fn.at(x, 5, z);
+            if (floor == FloodScenes.STONE && feet == FloodScenes.AIR) return new BlockPos(x, 4, z);
+        }
+        return null;
+    }
+
+    /** A deep basin (41x41x26) with rocks, and two walls from the bed to the surface with one 3x3 hole each. */
+    static FloodScenes.BlockFn deepWater(Random r) {
+        final int n = 41, h = 26;
+        final boolean[] rock = new boolean[n * n * h];
+        for (int b = 0; b < 14; b++) {
+            int x0 = r.nextInt(n), z0 = r.nextInt(n), y0 = r.nextInt(h);
+            int x1 = Math.min(n, x0 + 2 + r.nextInt(9)), z1 = Math.min(n, z0 + 2 + r.nextInt(9));
+            int y1 = Math.min(h, y0 + 2 + r.nextInt(14));
+            for (int x = x0; x < x1; x++) for (int z = z0; z < z1; z++) for (int y = y0; y < y1; y++) rock[(y * n + z) * n + x] = true;
+        }
+        for (int w = 0; w < 2; w++) {
+            boolean alongX = r.nextBoolean();
+            int at = 8 + r.nextInt(25), hx = 1 + r.nextInt(38), hy = 1 + r.nextInt(23);
+            for (int u = 0; u < n; u++) for (int y = 0; y < h; y++) {
+                rock[alongX ? (y * n + at) * n + u : (y * n + u) * n + at] = Math.abs(u - hx) > 1 || Math.abs(y - hy) > 1;
+            }
+        }
+        return (x, y, z) -> {
+            if (x < -20 || x > 20 || z < -20 || z > 20 || y <= 0) return y <= 30 ? FloodScenes.STONE : FloodScenes.AIR;
+            if (y > h) return FloodScenes.AIR;
+            return rock[((y - 1) * n + z + 20) * n + x + 20] ? FloodScenes.STONE : FloodScenes.WATER;
+        };
+    }
+
+    static BlockPos randomWater(FloodScenes.BlockFn world, Random r) {
+        while (true) {
+            int x = r.nextInt(39) - 19, y = 1 + r.nextInt(22), z = r.nextInt(39) - 19;
+            if (world.at(x, y, z) == FloodScenes.WATER && world.at(x, y + 1, z) == FloodScenes.WATER
+                    && world.at(x, y + 2, z) == FloodScenes.WATER) return new BlockPos(x, y, z);
+        }
+    }
+}

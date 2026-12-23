@@ -158,8 +158,8 @@ class DepthIdentityTest {
         s.add(sc("CUSHION", PathfinderBenchmark::buildCushionWorld,
                 PathfinderBenchmark.CUSHION_START, PathfinderBenchmark.CUSHION_GOAL, null, BotCaps.DEFAULT));
         // COAST — the water-surface flood fixture: a mortal walk-only search that h drags into a 38-deep
-        // ocean, whose interior swallows the 40k-node budget before the stair route is popped (until
-        // gate 4 suppresses it). The one fixture whose pops are mostly IN water (the sanity run demands
+        // ocean, whose interior swallows most of the 40k-node budget (all of it without the shell scan)
+        // before the stair route is popped. The one fixture whose pops are mostly IN water (the sanity run demands
         // >= 50% wet pops), i.e. depth bytes read over cells that are never scan-transparent.
         s.add(sc("COAST", () -> PathfinderBenchmark.buildCoastWorld(Blocks.WATER.defaultBlockState()),
                 PathfinderBenchmark.COAST_START, PathfinderBenchmark.COAST_GOAL, null,
@@ -259,9 +259,8 @@ class DepthIdentityTest {
 
     /**
      * Shape guard so an identity can never pass vacuously: FLOOD must be the budget-exhausted partial flood
-     * the benchmark's own sanity run demands (>= 9500 pops); COAST must be the budget-HIT partial water
-     * flood its sanity run demands on the pre-gate-4 arm (the {@code COAST_MAX_NODES} cap exhausted — the
-     * budget-hit flag set and at least {@code COAST_MAX_NODES} pops); every other scenario must be FOUND
+     * the benchmark's own sanity run demands (>= 9500 pops); COAST must be FOUND, after a
+     * long search in the water (>= 5000 pops; without the shell scan it exhausts its 40k cap); every other scenario must be FOUND
      * and non-partial (the benchmark's sanity runs assert the same, SETUP/SETUP_MACRO included — the goal
      * sits inside the arrival tolerance, so the start pop terminates the search with a found plan).
      */
@@ -271,10 +270,9 @@ class DepthIdentityTest {
             assertEquals(true, s.partial(), "FLOOD must exhaust its budget (partial)");
             assertEquals(true, s.expansions() >= 9500, "FLOOD expanded only " + s.expansions());
         } else if ("COAST".equals(sc.name())) {
-            assertEquals(true, s.partial(), "COAST must exhaust its budget in the water (partial)");
-            assertEquals(true, s.budgetHit(), "COAST must hit its node budget (expansions=" + s.expansions() + ")");
-            assertEquals(true, s.expansions() >= PathfinderBenchmark.COAST_MAX_NODES,
-                    "COAST expanded only " + s.expansions() + " of a " + PathfinderBenchmark.COAST_MAX_NODES + " cap");
+            assertEquals(true, s.found(), "COAST must find a path");
+            assertEquals(false, s.partial(), "COAST must not be partial");
+            assertEquals(true, s.expansions() >= 5_000, "COAST expanded only " + s.expansions());
         } else {
             assertEquals(true, s.found(), sc.name() + " must find a path (fixture broken?)");
             assertEquals(false, s.partial(), sc.name() + " must not be partial");
