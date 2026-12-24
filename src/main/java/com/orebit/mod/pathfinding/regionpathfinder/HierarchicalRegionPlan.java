@@ -161,7 +161,7 @@ public final class HierarchicalRegionPlan {
                                    MovementContext.InventoryView inventory) {
         this.grid = grid;
         this.minY = minY;
-        this.goal = goal;
+        this.goal = goal.above(); // callers pass floor cells; the region tier works on the cell the body is in
         this.caps = caps;
         this.mine = mine;
         this.crossingMemory = grid.crossingMemory();
@@ -400,7 +400,7 @@ public final class HierarchicalRegionPlan {
         if (failed) {
             return Verdict.UNCHANGED;
         }
-        final int bx = botFloor.getX(), by = botFloor.getY(), bz = botFloor.getZ();
+        final int bx = botFloor.getX(), by = botFloor.getY() + 1, bz = botFloor.getZ(); // the cell the body is in
         int exited = -1; // coarsest exited level (top-down scan ⇒ first match is the coarsest)
         boolean exitedExhausted = false; // the exit cause at `exited`: true = window exhausted (committed>=far),
                                          // false = deviated (off-window AND off-plan) — for the re-derive log demux
@@ -452,7 +452,7 @@ public final class HierarchicalRegionPlan {
                     inWindow = true;
                     if (fragGate) {
                         if (botFrag == Integer.MIN_VALUE) {
-                            botFrag = botFragmentL0(brx, bry, brz, botFloor);
+                            botFrag = botFragmentL0(brx, bry, brz, bx, by, bz);
                         }
                         if (sk.fragmentId(i) != botFrag) {
                             continue; // region-only match — not the bot's node; keep scanning later steps
@@ -706,7 +706,7 @@ public final class HierarchicalRegionPlan {
         // already session-only (persistence-filtered) — see its javadoc.
         final boolean startScoped = searchStartFloor != null
                 && RegionAddress.unpackRX(l0FromKey) == RegionAddress.regionX(searchStartFloor.getX(), 0)
-                && RegionAddress.unpackRY(l0FromKey) == RegionAddress.regionY(searchStartFloor.getY(), 0, minY)
+                && RegionAddress.unpackRY(l0FromKey) == RegionAddress.regionY(searchStartFloor.getY() + 1, 0, minY)
                 && RegionAddress.unpackRZ(l0FromKey) == RegionAddress.regionZ(searchStartFloor.getZ(), 0);
         // VIRTUAL-GOAL JOURNEY SCOPING: a blame whose TO node is the virtual goal V (fragment bits 49..54 of
         // the key == RegionPathfinder.VIRTUAL_GOAL_FRAG — the same read describeFragKey uses) is likewise
@@ -843,7 +843,7 @@ public final class HierarchicalRegionPlan {
                             ? new RegionPathfinder.RegionTube(levels[L + 1].skeleton, L + 1, L, TUBE_MARGIN)
                             : null;
             OrebitCommon.LOGGER.info("[Orebit] region FAIL post-mortem L{} {}", L,
-                    RegionPathfinder.describeStartEdges(L, grid, minY, botFloor,
+                    RegionPathfinder.describeStartEdges(L, grid, minY, botFloor.above(),
                             caps.canBreak(), caps.canPlace(), blacklists[L], tube));
         } catch (Throwable ignored) {
             // diagnostics must never break the failure path
@@ -860,12 +860,13 @@ public final class HierarchicalRegionPlan {
      * LAST {@code planWithin} call, which is exactly the failing one (the descent stops there).
      */
     private int rederiveSuffix(int fromLevel, BlockPos botFloor) {
+        final BlockPos botCell = botFloor.above();
         BlockPos subGoal = (fromLevel >= topLevel) ? goal : handDown(fromLevel + 1, levels[fromLevel + 1]);
         for (int L = fromLevel; L >= 0; L--) {
             RegionPathfinder.RegionTube tube = (L < topLevel)
                     ? new RegionPathfinder.RegionTube(levels[L + 1].skeleton, L + 1, L, TUBE_MARGIN)
                     : null;
-            RegionPathPlan skel = RegionPathfinder.planWithin(L, grid, minY, botFloor, subGoal, goal, caps,
+            RegionPathPlan skel = RegionPathfinder.planWithin(L, grid, minY, botCell, subGoal, goal, caps,
                     blacklists[L], mine, tube);
             if (skel == null) {
                 return L;
@@ -1028,11 +1029,7 @@ public final class HierarchicalRegionPlan {
      *       the pre-fix advance byte-for-byte (this is every node of a record-only headless grid, and the
      *       common built-terrain case).</li>
      *   <li><b>Multi-fragment</b> record: EXACT containment only, via the planner's own flood-from-bot signal
-     *       ({@link RegionGrid#startFragmentByFlood}). The flood needs a PASSABLE seed and {@code floor} is
-     *       normally the solid support cell, so it seeds at the bot's FEET cell ({@code floor.above()}) when
-     *       that cell is still inside the same level-0 region (a floor at local y=15 has its feet in the region
-     *       above, whose fragment ids belong to a different node — never usable here), falling back to the
-     *       floor cell itself (a swimming bot's floor is passable water). An inconclusive flood returns
+     *       ({@link RegionGrid#startFragmentByFlood}) from the cell the body is in. An inconclusive flood returns
      *       {@code -1}: between REAL sibling fragments we refuse to guess (the nearest-centroid guess is
      *       exactly the mis-assignment {@code RegionPathfinder.startFragment}'s javadoc documents), because a
      *       wrong guess re-arms the false far-commit this gate exists to remove.</li>
@@ -1042,25 +1039,19 @@ public final class HierarchicalRegionPlan {
      * thread-local masks); called at most once per {@link #onBotMoved} (lazily, only when a level-0 region
      * match exists), on the tick thread — the {@code PathPlan.botFragmentAt} per-tick idiom.
      */
-    private int botFragmentL0(int brx, int bry, int brz, BlockPos floor) {
+    private int botFragmentL0(int brx, int bry, int brz, int bx, int by, int bz) {
         grid.ensureLeaf(brx, bry, brz);
         final RegionFragments rf = grid.fragmentRecord(0, brx, bry, brz);
         if (rf == null || rf.isUniform() || rf.fragmentCount() <= 1) {
             return 0; // one fragment identity (synthetic or the only kept one) — unambiguous
         }
-        final int fx = floor.getX(), fy = floor.getY(), fz = floor.getZ();
-        final boolean feetInRegion = ((fy - minY) & 15) != 15;
-        int f = grid.startFragmentByFlood(brx, bry, brz, fx, feetInRegion ? fy + 1 : fy, fz);
-        if (f < 0 && feetInRegion) {
-            f = grid.startFragmentByFlood(brx, bry, brz, fx, fy, fz); // swimming: the floor cell is passable
-        }
-        return f; // exact containment, or -1 = unresolved (no advance)
+        return grid.startFragmentByFlood(brx, bry, brz, bx, by, bz); // exact containment, or -1 = unresolved (no advance)
     }
 
     /** The cap-safe top level for the bot→goal span (HPA-CASCADE.md §7 collapse/slide; {@link RegionAddress#MAX_COARSE_LEVEL} ceiling). */
     private int capSafeTop(BlockPos botFloor) {
         final int srx = RegionAddress.regionX(botFloor.getX(), 0);
-        final int sry = RegionAddress.regionY(botFloor.getY(), 0, minY);
+        final int sry = RegionAddress.regionY(botFloor.getY() + 1, 0, minY);
         final int srz = RegionAddress.regionZ(botFloor.getZ(), 0);
         final int grx = RegionAddress.regionX(goal.getX(), 0);
         final int gry = RegionAddress.regionY(goal.getY(), 0, minY);

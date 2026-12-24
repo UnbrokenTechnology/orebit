@@ -157,11 +157,11 @@ public class PersistenceLoadBenchmark {
                 for (int ry = 0; ry < SECTIONS; ry++) {
                     // full cost leaf
                     int rf = fullCost.rowFor(0, rx, ry, rz);
-                    FragmentLeafComputer.computeLeaf(classified[ry], fullCost.ensureFragments(0, rf));
+                    FragmentLeafComputer.computeLeaf(classified[ry], ry > 0 ? classified[ry - 1] : null, fullCost.ensureFragments(0, rf));
                     fullCost.setBuilt(0, rf, true);
                     // l0-only cost leaf
                     int rl = l0Cost.rowFor(0, rx, ry, rz);
-                    FragmentLeafComputer.computeLeaf(classified[ry], l0Cost.ensureFragments(0, rl));
+                    FragmentLeafComputer.computeLeaf(classified[ry], ry > 0 ? classified[ry - 1] : null, l0Cost.ensureFragments(0, rl));
                     l0Cost.setBuilt(0, rl, true);
                     // resource rows (sparse: only resource-bearing sections)
                     byte[] tally = tallyBytes[ry];

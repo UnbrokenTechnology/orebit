@@ -362,13 +362,13 @@ final class BotNavigator {
         finalizeJourney("abandoned");
     }
 
-    /** The level-0 region key of a world cell (the level the skeleton commits over — the boundary-recross
+    /** The level-0 region key of the body above floor cell {@code p} (the level the skeleton commits over — the boundary-recross
      *  granularity). Packed rx(24)|rz(24)|ry(16); masks make it an identity key, not a reversible address. */
     private long regionKey(BlockPos p) {
         final int minY = RegionGrid.of((ServerLevel) Worlds.of(bot)).minY();
         final long rx = RegionAddress.regionX(p.getX(), 0) & 0xFFFFFFL;
         final long rz = RegionAddress.regionZ(p.getZ(), 0) & 0xFFFFFFL;
-        final long ry = RegionAddress.regionY(p.getY(), 0, minY) & 0xFFFFL;
+        final long ry = RegionAddress.regionY(p.getY() + 1, 0, minY) & 0xFFFFL;
         return (rx << 40) | (rz << 16) | ry;
     }
 

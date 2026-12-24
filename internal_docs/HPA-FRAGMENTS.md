@@ -35,7 +35,9 @@ per-fragment no-place air gate — `RegionPathfinder.relaxFrag`/`walkCost`, per-
   and the uniform fast path is narrowed to TRULY-uniform floorless leaves only (provably-dry all-air →
   `KIND_AIR`, all-water → `KIND_WATER`, no-passable → `KIND_SOLID`); every other floorless leaf (mixed media,
   pillars/walls over void, the ocean-surface slab) takes the fragment path with exact per-fragment types. The
-  v5 any-water rule and the interim majority vote are gone.*
+  v5 any-water rule and the interim majority vote are gone.* *Amended (2026-12): a `KIND_AIR` region whose
+  floor is the top layer of the region below carries a `groundBelow` flag (set at build time, stored in the
+  record's otherwise unused hardness bits); it is still all air, but crossing it sideways is a walk.*
 - §3 connectivity = 6-connected flood fill over passable cells + fragment cap. *Amended: the occupiability
   filter is DELETED (keep-all); the cap is `RegionFragments.MAX_FRAGMENTS = 61` — real ids **0..60**. The
   id space above it holds **THREE** sentinels, not two (corrected 2026-09-01: this line read `62` /

@@ -462,16 +462,17 @@ public final class RegionPathfinder {
     public static RegionPathPlan plan(ServerLevel level, RegionGrid grid, BlockPos startFloor,
                                       BlockPos goalFloor, BotCaps caps, RegionMineModel mine) {
         final int minY = grid.minY();
+        final BlockPos start = startFloor.above(), goal = goalFloor.above(); // the cells the body is in
 
-        final int srx = RegionAddress.regionX(startFloor.getX(), 0);
-        final int sry = RegionAddress.regionY(startFloor.getY(), 0, minY);
-        final int srz = RegionAddress.regionZ(startFloor.getZ(), 0);
+        final int srx = RegionAddress.regionX(start.getX(), 0);
+        final int sry = RegionAddress.regionY(start.getY(), 0, minY);
+        final int srz = RegionAddress.regionZ(start.getZ(), 0);
 
-        final int grx = RegionAddress.regionX(goalFloor.getX(), 0);
-        final int gry = RegionAddress.regionY(goalFloor.getY(), 0, minY);
-        final int grz = RegionAddress.regionZ(goalFloor.getZ(), 0);
+        final int grx = RegionAddress.regionX(goal.getX(), 0);
+        final int gry = RegionAddress.regionY(goal.getY(), 0, minY);
+        final int grz = RegionAddress.regionZ(goal.getZ(), 0);
 
-        return planFragments(grid, minY, startFloor, goalFloor, srx, sry, srz, grx, gry, grz,
+        return planFragments(grid, minY, start, goal, srx, sry, srz, grx, gry, grz,
                 caps.canBreak(), caps.canPlace(), caps.safeFallDistance(), mine);
     }
 
@@ -488,13 +489,13 @@ public final class RegionPathfinder {
 
     /**
      * Plan a direct level-0 fragment-model skeleton (HPA-FRAGMENTS.md §S3). Resolves the start/goal
-     * <b>fragment</b> within each region (nearest occupiable component to the floor cell; {@code 0} for
+     * <b>fragment</b> within each region (the component holding the cell the body is in; {@code 0} for
      * uniform/collapsed), short-circuits the same-region-same-fragment case, and otherwise runs the level-0
      * fragment A* straight to the goal. Long-range scale is the {@link HierarchicalRegionPlan} cascade's job
      * (it plans per level via {@link #planWithin}); this is the single-search level-0 entry behind {@link #plan}.
      */
-    private static RegionPathPlan planFragments(RegionGrid grid, int minY, BlockPos startFloor,
-                                                BlockPos goalFloor, int srx, int sry, int srz,
+    private static RegionPathPlan planFragments(RegionGrid grid, int minY, BlockPos start,
+                                                BlockPos goal, int srx, int sry, int srz,
                                                 int grx, int gry, int grz,
                                                 boolean canBreak, boolean canPlace, int safeFall,
                                                 RegionMineModel mine) {
@@ -504,15 +505,15 @@ public final class RegionPathfinder {
         final RegionMineModel fwdMine = FORWARD_MINE;
         grid.ensureLeaf(srx, sry, srz);
         grid.ensureLeaf(grx, gry, grz);
-        final int startFrag = anchorFragment(grid, 0, srx, sry, srz, startFloor);
+        final int startFrag = anchorFragment(grid, 0, srx, sry, srz, start);
 
         // Skeleton-side virtual goal: seed the goal as a virtual node V reached from its APPROACHES (its own
         // fragment + walkable face-neighbors for a MIXED goal, dig pockets for a break-capable buried goal). When
         // it engages, the goal fragment is VIRTUAL_GOAL_FRAG and the trivial short-circuit is skipped (even a
         // start-adjacent goal routes through an approach edge). Falls back to nearest-centroid.
-        final DigSeedSet digSeeds = buildGoalApproaches(grid, minY, goalFloor, canBreak, fwdMine);
+        final DigSeedSet digSeeds = buildGoalApproaches(grid, minY, goal, canBreak, fwdMine);
         final int goalFrag = digSeeds != null ? VIRTUAL_GOAL_FRAG
-                : nearestFragment(grid, 0, grx, gry, grz, goalFloor);
+                : nearestFragment(grid, 0, grx, gry, grz, goal);
 
         // Trivial: same region AND same fragment ⇒ a one-step plan (no portal). Different fragments in the
         // same region is NOT trivial — it must route through an intra-region mine edge (run the A*). A virtual
@@ -524,7 +525,7 @@ public final class RegionPathfinder {
         }
 
         return planLevelFragments(0, grid, minY, srx, sry, srz, startFrag,
-                startFloor.getX(), startFloor.getY(), startFloor.getZ(),
+                start.getX(), start.getY(), start.getZ(),
                 grx, gry, grz, goalFrag, true, canBreak, canPlace, safeFall, null, fwdMine, digSeeds, null);
     }
 
@@ -609,16 +610,19 @@ public final class RegionPathfinder {
      * resolved by nearest centroid, exactly as {@link #plan} does for the leaf.
      *
      * @param level        the pyramid level to plan at (0 = leaves)
-     * @param botFloor      the bot's world floor cell (the search start, mapped to this level)
+     * <p>All three cells are BODY cells (one above the floor cell stood on), as portal cells already are: a
+     * region describes the space to move through, and the floor cell can lie in the region below.
+     *
+     * @param botCell       the cell the bot's body is in (the search start, mapped to this level)
      * @param subGoalWorld  the world sub-goal handed down from the level above (clamped here)
      * @param realGoal      the navigation's true goal cell (only used to set {@code reachedGoalRegion})
      * @param blacklist     this level's forbidden crossings (may be {@code null})
      * @return the level-tagged fragment skeleton, or {@code null} if no route within the budget/caps
      */
     public static RegionPathPlan planWithin(int level, RegionGrid grid, int minY,
-                                            BlockPos botFloor, BlockPos subGoalWorld, BlockPos realGoal,
+                                            BlockPos botCell, BlockPos subGoalWorld, BlockPos realGoal,
                                             BotCaps caps, RegionEdgeBlacklist blacklist) {
-        return planWithin(level, grid, minY, botFloor, subGoalWorld, realGoal, caps, blacklist,
+        return planWithin(level, grid, minY, botCell, subGoalWorld, realGoal, caps, blacklist,
                 RegionMineModel.DEFAULT, null);
     }
 
@@ -628,12 +632,12 @@ public final class RegionPathfinder {
      * ({@link HierarchicalRegionPlan}) threads the model built once from the bot's inventory.
      */
     public static RegionPathPlan planWithin(int level, RegionGrid grid, int minY,
-                                            BlockPos botFloor, BlockPos subGoalWorld, BlockPos realGoal,
+                                            BlockPos botCell, BlockPos subGoalWorld, BlockPos realGoal,
                                             BotCaps caps, RegionEdgeBlacklist blacklist, RegionMineModel mine,
                                             RegionTube tube) {
-        final int sx = RegionAddress.regionX(botFloor.getX(), level);
-        final int sz = RegionAddress.regionZ(botFloor.getZ(), level);
-        final int sy = RegionAddress.regionY(botFloor.getY(), level, minY);
+        final int sx = RegionAddress.regionX(botCell.getX(), level);
+        final int sz = RegionAddress.regionZ(botCell.getZ(), level);
+        final int sy = RegionAddress.regionY(botCell.getY(), level, minY);
 
         // Clamp the sub-goal to the cap-safe radius of the bot's cell (binds only for a far hand-down / the
         // capped top level); a clamped search ends at a waypoint the cascade slides toward on the next exit.
@@ -648,7 +652,7 @@ public final class RegionPathfinder {
 
         ensureNode(grid, level, sx, sy, sz);
         ensureNode(grid, level, gx, gy, gz);
-        final int sFrag = anchorFragment(grid, level, sx, sy, sz, botFloor);
+        final int sFrag = anchorFragment(grid, level, sx, sy, sz, botCell);
 
         // §1: the FORWARD skeleton prices digging with a fixed wooden-pickaxe economy (inventory-independent);
         // the caller's real `mine` is retained for API symmetry (the reverse cost-to-goal field uses it).
@@ -668,7 +672,7 @@ public final class RegionPathfinder {
                 : anchorFragment(grid, level, gx, gy, gz, subGoalWorld);
 
         return planLevelFragments(level, grid, minY, sx, sy, sz, sFrag,
-                botFloor.getX(), botFloor.getY(), botFloor.getZ(),
+                botCell.getX(), botCell.getY(), botCell.getZ(),
                 gx, gy, gz, gFrag, reached, caps.canBreak(), caps.canPlace(), caps.safeFallDistance(),
                 blacklist, fwdMine, digSeeds, tube);
     }
@@ -908,11 +912,11 @@ public final class RegionPathfinder {
      * before — a fully-sealed / same-fragment goal has no per-side distinction to make, so the virtual goal would
      * only add a redundant hop). Level-0 only. Dedups to the minimum cost per approach.
      */
-    private static DigSeedSet buildGoalApproaches(RegionGrid grid, int minY, BlockPos goalFloor,
+    private static DigSeedSet buildGoalApproaches(RegionGrid grid, int minY, BlockPos goal,
                                                   boolean canBreak, RegionMineModel mine) {
-        final int grx = RegionAddress.regionX(goalFloor.getX(), 0);
-        final int gry = RegionAddress.regionY(goalFloor.getY(), 0, minY);
-        final int grz = RegionAddress.regionZ(goalFloor.getZ(), 0);
+        final int grx = RegionAddress.regionX(goal.getX(), 0);
+        final int gry = RegionAddress.regionY(goal.getY(), 0, minY);
+        final int grz = RegionAddress.regionZ(goal.getZ(), 0);
         final long[] keys = new long[MAX_APPROACHES];
         final float[] costs = new float[MAX_APPROACHES];
         final boolean[] dig = new boolean[MAX_APPROACHES];
@@ -921,7 +925,7 @@ public final class RegionPathfinder {
         // (a walkable neighbor, or a dig pocket) — i.e. a genuinely distinct, individually-blamable way in. A
         // lone self-approach is just today's nearest-centroid with a redundant V hop, so gate it out.
         final boolean[] hasAlternative = { false };
-        enumerateGoalApproaches(grid, minY, goalFloor, canBreak, mine,
+        enumerateGoalApproaches(grid, minY, goal, canBreak, mine,
                 (rx, ry, rz, frag, cost, isDig) -> {
                     addApproach(keys, costs, dig, count, fragmentKey(rx, ry, rz, frag), cost, isDig);
                     if (isDig || rx != grx || ry != gry || rz != grz) hasAlternative[0] = true;
@@ -931,7 +935,7 @@ public final class RegionPathfinder {
         }
         return new DigSeedSet(java.util.Arrays.copyOf(keys, count[0]), java.util.Arrays.copyOf(costs, count[0]),
                 java.util.Arrays.copyOf(dig, count[0]),
-                goalFloor.getX(), goalFloor.getY(), goalFloor.getZ());
+                goal.getX(), goal.getY(), goal.getZ());
     }
 
     /** Add one approach to the parallel arrays, deduping by physical key (keep the cheapest, adopt its dig tag). */
@@ -976,17 +980,17 @@ public final class RegionPathfinder {
      *       it is already the walkable self-approach.</li>
      * </ul>
      */
-    private static void enumerateGoalApproaches(RegionGrid grid, int minY, BlockPos goalFloor,
+    private static void enumerateGoalApproaches(RegionGrid grid, int minY, BlockPos goal,
                                                 boolean canBreak, RegionMineModel mine, ApproachSink sink) {
-        final int grx = RegionAddress.regionX(goalFloor.getX(), 0);
-        final int gry = RegionAddress.regionY(goalFloor.getY(), 0, minY);
-        final int grz = RegionAddress.regionZ(goalFloor.getZ(), 0);
+        final int grx = RegionAddress.regionX(goal.getX(), 0);
+        final int gry = RegionAddress.regionY(goal.getY(), 0, minY);
+        final int grz = RegionAddress.regionZ(goal.getZ(), 0);
         grid.ensureLeaf(grx, gry, grz);
         final RegionFragments rfGoal = grid.fragmentRecord(0, grx, gry, grz);
 
         // (1) Walkable approaches — MIXED goal region with a real goal fragment only.
         if (rfGoal != null && rfGoal.kind() == RegionFragments.KIND_MIXED) {
-            final int gFrag = anchorFragment(grid, 0, grx, gry, grz, goalFloor);
+            final int gFrag = anchorFragment(grid, 0, grx, gry, grz, goal);
             if (gFrag >= 0 && gFrag < rfGoal.fragmentCount()) {
                 sink.accept(grx, gry, grz, gFrag, 0f, false); // self-approach (the goal's own fragment)
                 for (int f = 0; f < 6; f++) {
@@ -1019,7 +1023,7 @@ public final class RegionPathfinder {
         // (2) Dig approaches — break-capable bot only (goalDigSeeds self-guards the headless/unresident grid).
         if (canBreak) {
             final float mineUnit = mine.unitsPerBlock(rfGoal != null ? rfGoal.avgSolidHardness() : STONE_REF_NIBBLE);
-            grid.goalDigSeeds(goalFloor.getX(), goalFloor.getY(), goalFloor.getZ(), MAX_GOAL_DIG_CELLS,
+            grid.goalDigSeeds(goal.getX(), goal.getY(), goal.getZ(), MAX_GOAL_DIG_CELLS,
                     (rx, ry, rz, frag, digCells) -> {
                         if (digCells <= 0) {
                             return; // exposed-goal seed — already the walkable self-approach
@@ -1204,6 +1208,14 @@ public final class RegionPathfinder {
                                                   boolean canBreak, boolean canPlace, int safeFall,
                                                   RegionMineModel mine, RegionPlaceModel place, RegionBox bound,
                                                   boolean harvest, int level, BlockPos insideProbe) {
+        // From here on the endpoints are the cells the BODY is in (one above the floor cell the callers pass), as
+        // RegionCostField reads them: regions and fragments describe the space to move through. The floor cell is
+        // solid, and with its top on a region border it lies in the region BELOW the one the bot walks in; the
+        // field then priced a walk over flat ground at y 31, 47, 63 as digging, and the bot placed blocks to get
+        // off it. It also charged for digging out the goal's own floor.
+        final BlockPos goalFeet = goalFloor.above();
+        final BlockPos startFeet = startFloor == null ? null : startFloor.above();
+        final BlockPos probeFeet = insideProbe == null ? null : insideProbe.above();
         // Bracket the whole field build so ensureLeaf/rebuildLeaf/startFragmentByFlood box each chunk key at most
         // once per build instead of once per edge-relaxation (RegionGrid per-search column cache).
         final long colTok = grid.beginColumnCache();
@@ -1211,9 +1223,9 @@ public final class RegionPathfinder {
         // Capability-aware pillar cost for the field's upward-climb term (place-side sibling of the mine model);
         // replaces the hardcoded PILLAR_PER_BLOCK_FIELD stand-in. Only the reverse (field) edges read it.
         final float pillarField = place.pillarPerBlock();
-        final int grx = RegionAddress.regionX(goalFloor.getX(), level);
-        final int gry = RegionAddress.regionY(goalFloor.getY(), level, minY);
-        final int grz = RegionAddress.regionZ(goalFloor.getZ(), level);
+        final int grx = RegionAddress.regionX(goalFeet.getX(), level);
+        final int gry = RegionAddress.regionY(goalFeet.getY(), level, minY);
+        final int grz = RegionAddress.regionZ(goalFeet.getZ(), level);
         if (level == 0) grid.ensureLeaf(grx, gry, grz); else grid.ensureLevel(level, grx, gry, grz);
 
         final Nodes nodes = FIELD_SEARCH.get();
@@ -1231,7 +1243,7 @@ public final class RegionPathfinder {
         if (canBreak && level == 0) {
             final RegionFragments rfGoal = grid.fragmentRecord(0, grx, gry, grz);
             final float mineUnit = mine.unitsPerBlock(rfGoal != null ? rfGoal.avgSolidHardness() : STONE_REF_NIBBLE);
-            grid.goalDigSeeds(goalFloor.getX(), goalFloor.getY(), goalFloor.getZ(), MAX_GOAL_DIG_CELLS,
+            grid.goalDigSeeds(goalFeet.getX(), goalFeet.getY(), goalFeet.getZ(), MAX_GOAL_DIG_CELLS,
                     (rx, ry, rz, frag, digCells) -> {
                         grid.ensureLeaf(rx, ry, rz);
                         seedField(nodes, rx, ry, rz, frag, digCost(digCells, 0, mineUnit));
@@ -1248,7 +1260,7 @@ public final class RegionPathfinder {
             // false "walled off" on trivially walkable terrain (the vine-jungle drifted-world incident) —
             // the goal-side twin of the t=35 cliff start-anchor bug. A goal genuinely inside a sealed
             // pocket still resolves BY containment to that pocket, so true seals keep proving.
-            int goalFrag = anchorFragment(grid, level, grx, gry, grz, goalFloor);
+            int goalFrag = anchorFragment(grid, level, grx, gry, grz, goalFeet);
             seedField(nodes, grx, gry, grz, goalFrag, 0f);
         }
 
@@ -1258,13 +1270,13 @@ public final class RegionPathfinder {
         boolean armed = false;
         // Harvest mode drains the box fully (no fat-skeleton early exit) so the reached set is the COMPLETE
         // component — the precondition RegionCostField.markInfinite requires. So never arm when harvesting.
-        if (startFloor != null && !harvest) {
-            srx = RegionAddress.regionX(startFloor.getX(), level);
-            sry = RegionAddress.regionY(startFloor.getY(), level, minY);
-            srz = RegionAddress.regionZ(startFloor.getZ(), level);
+        if (startFeet != null && !harvest) {
+            srx = RegionAddress.regionX(startFeet.getX(), level);
+            sry = RegionAddress.regionY(startFeet.getY(), level, minY);
+            srz = RegionAddress.regionZ(startFeet.getZ(), level);
             if (bound.contains(srx, sry, srz)) {
                 if (level == 0) grid.ensureLeaf(srx, sry, srz); else grid.ensureLevel(level, srx, sry, srz);
-                startFrag = anchorFragment(grid, level, srx, sry, srz, startFloor);
+                startFrag = anchorFragment(grid, level, srx, sry, srz, startFeet);
                 armed = true;
             }
         }
@@ -1273,13 +1285,13 @@ public final class RegionPathfinder {
         // build on a far region for nothing.
         int prx = 0, pry = 0, prz = 0, probeFrag = -1;
         boolean probing = false;
-        if (insideProbe != null) {
-            prx = RegionAddress.regionX(insideProbe.getX(), level);
-            pry = RegionAddress.regionY(insideProbe.getY(), level, minY);
-            prz = RegionAddress.regionZ(insideProbe.getZ(), level);
+        if (probeFeet != null) {
+            prx = RegionAddress.regionX(probeFeet.getX(), level);
+            pry = RegionAddress.regionY(probeFeet.getY(), level, minY);
+            prz = RegionAddress.regionZ(probeFeet.getZ(), level);
             if (bound.contains(prx, pry, prz)) {
                 if (level == 0) grid.ensureLeaf(prx, pry, prz); else grid.ensureLevel(level, prx, pry, prz);
-                probeFrag = anchorFragment(grid, level, prx, pry, prz, insideProbe);
+                probeFrag = anchorFragment(grid, level, prx, pry, prz, probeFeet);
                 probing = true;
             }
         }
@@ -1289,8 +1301,8 @@ public final class RegionPathfinder {
             trace("SEAL-PROBE L" + level + " box=[" + bound.minRx + ".." + bound.maxRx + ","
                     + bound.minRy + ".." + bound.maxRy + "," + bound.minRz + ".." + bound.maxRz
                     + "] goal=" + grx + "," + gry + "," + grz
-                    + " observer=" + (insideProbe == null ? "none"
-                            : insideProbe.getX() + "," + insideProbe.getY() + "," + insideProbe.getZ()
+                    + " observer=" + (probeFeet == null ? "none"
+                            : probeFeet.getX() + "," + probeFeet.getY() + "," + probeFeet.getZ()
                                     + " region=" + prx + "," + pry + "," + prz + " frag=" + probeFrag
                                     + " probing=" + probing));
         }
@@ -1304,7 +1316,7 @@ public final class RegionPathfinder {
         boolean insideHit = false;   // the inside probe's fragment settled (⇒ NOT a closed flood)
 
         final RegionCostField field = new RegionCostField(bound, minY, grx, gry, grz,
-                goalFloor.getX(), goalFloor.getY(), goalFloor.getZ());
+                goalFeet.getX(), goalFeet.getY(), goalFeet.getZ());
         float maxSettled = 0f;     // the frontier floor: max settled g (== last settled g, Dijkstra order)
         int settles = 0;
         int expansions = 0;
@@ -1315,12 +1327,12 @@ public final class RegionPathfinder {
             final int fragA = nodes.frag[current];
             // Goalward exit opening = the crossing cell toward this node's Dijkstra parent (the parent is goalward
             // in the goal-rooted flood); onward = that parent's cost-to-goal. The goal's own start node has no
-            // parent/portal, so its exit is the goal floor and onward is 0 — costAt then reproduces the plain
+            // parent/portal, so its exit is the goal cell and onward is 0 — costAt then reproduces the plain
             // block octile at the goal fragment (no double-count under the block heuristic's max()).
             final int parent = nodes.parent[current];
             final float onward = parent >= 0 ? nodes.g[parent] : 0f;
             int ex = nodes.portalX[current], ey = nodes.portalY[current], ez = nodes.portalZ[current];
-            if (ex == NO_PORTAL) { ex = goalFloor.getX(); ey = goalFloor.getY(); ez = goalFloor.getZ(); }
+            if (ex == NO_PORTAL) { ex = goalFeet.getX(); ey = goalFeet.getY(); ez = goalFeet.getZ(); }
             field.record(crx, cry, crz, fragA, nodes.g[current], ex, ey, ez, onward); // per-(region,fragment) cost + gradient
             nodes.closed[current] = true;
             settles++;
@@ -1339,7 +1351,7 @@ public final class RegionPathfinder {
             if (++expansions > MAX_REGION_EXPANSIONS) { backstopHit = true; break; }
             final int rowsBefore = nodes.count;
             expandNode(nodes, current, expansions, grid, level, minY, grx, gry, grz,
-                    goalFloor.getX(), goalFloor.getY(), goalFloor.getZ(),
+                    goalFeet.getX(), goalFeet.getY(), goalFeet.getZ(),
                     canBreak, canPlace, safeFall, null, mine, pillarField, 1.0f, bound, null, true);
             if (marking) {
                 // Phase 2: rows first reached by THIS expansion join the pending count if they sit in the fat
@@ -1471,7 +1483,7 @@ public final class RegionPathfinder {
                                          boolean canBreak, boolean canPlace, int safeFall,
                                          RegionMineModel mine, RegionPlaceModel place) {
         final int grx = RegionAddress.regionX(goalFloor.getX(), level);
-        final int gry = RegionAddress.regionY(goalFloor.getY(), level, minY);
+        final int gry = RegionAddress.regionY(goalFloor.getY() + 1, level, minY);
         final int grz = RegionAddress.regionZ(goalFloor.getZ(), level);
         final RegionBox box = RegionBox.around(grx, gry, grz, grx, gry, grz, radius);
         costToGoalField(grid, minY, goalFloor, null, canBreak, canPlace, safeFall, mine, place, box, true, level,
@@ -1741,7 +1753,7 @@ public final class RegionPathfinder {
                 // the no-break/solid rule above drops mine edges. This stops the region tier routing a
                 // no-place bot UP through the open cave void (the lip-ascent flood); it then finds a
                 // walkable ramp instead. (A place-capable bot keeps the dear PILLAR cost and may climb.)
-                if (!canPlace && rfM != null && rfM.kind() == RegionFragments.KIND_AIR && f != 2) continue;
+                if (!canPlace && rfM != null && rfM.isFloorlessAir() && f != 2) continue;
                 // Uniform / collapsed / unbuilt neighbour: a single transit edge into its fragment 0. mry/minY let
                 // the §2 unbuilt cost Y-band the neighbour's centre-Y (computed lazily, only for a null record).
                 float edge = uniformTransitCost(level, rfM, f, canPlace, safeFall, mine, pillarField, dijkstra,
@@ -1949,7 +1961,7 @@ public final class RegionPathfinder {
         final RegionFragments rfM = grid.fragmentRecord(level, mrx, mry, mrz);
         if (isUniformNode(rfM)) {
             if (!canBreak && rfM != null && rfM.kind() == RegionFragments.KIND_SOLID) return false;
-            if (rfM != null && rfM.kind() == RegionFragments.KIND_AIR && f != 2) return false; // no-place air gate
+            if (rfM != null && rfM.isFloorlessAir() && f != 2) return false; // no-place air gate
             return true; // unbuilt / AIR-below / WATER / collapsed mass: a transit edge is emitted
         }
         final int oppF = RegionAddress.opposite(f);
@@ -2280,7 +2292,7 @@ public final class RegionPathfinder {
             }
             if (dUniform) {
                 if (!canBreak && rfD != null && rfD.kind() == RegionFragments.KIND_SOLID) continue;
-                if (rfD != null && rfD.kind() == RegionFragments.KIND_AIR && dF != 2) continue; // no-place air gate
+                if (rfD != null && rfD.isFloorlessAir() && dF != 2) continue; // no-place air gate
                 return true; // unbuilt / AIR-below / WATER / collapsed mass: a transit edge is emitted
             }
             final int packedE = rfE.footprint(fe, dF);
@@ -2871,7 +2883,7 @@ public final class RegionPathfinder {
         switch (rfM.kind()) {
             case RegionFragments.KIND_SOLID: return "solid-mine";
             case RegionFragments.KIND_WATER: return "water-swim";
-            case RegionFragments.KIND_AIR:   return f == 2 ? "air-fall" : "air-pillar";
+            case RegionFragments.KIND_AIR:   return f == 2 ? "air-fall" : rfM.groundBelow() ? "air-walk" : "air-pillar";
             default:                         return "collapsed";
         }
     }
@@ -3238,6 +3250,10 @@ public final class RegionPathfinder {
                 return sideH * SWIM_PER_BLOCK;
             case RegionFragments.KIND_AIR:
             default:
+                // Ground under the bottom cells (it is the region below's top layer): crossing sideways, or
+                // through the bottom face, is a walk. f is OUR exit face, so f == 3 means rfM lies above us in
+                // both search directions. Through its top (f == 2) it is still open air: fall in, pillar out.
+                if (rfM.groundBelow() && f != 2) return sideH * WALK_PER_BLOCK;
                 // Face 2 = −Y exit (falling out the bottom) is the only cheap air motion; all else is dear.
                 // A uniform-AIR region is a full vExtent-tall shaft — a PROVABLY floorless box, the one place
                 // the tier knows a descent is a genuine free fall rather than a walkable ramp, so the down-chute
@@ -3502,14 +3518,14 @@ public final class RegionPathfinder {
      * the {@code [SW]} tag is the target fragment's §2 type bits ({@link #typeSuffix}; absent on
      * uniform/unbuilt targets).
      */
-    static String describeStartEdges(int level, RegionGrid grid, int minY, BlockPos botFloor,
+    static String describeStartEdges(int level, RegionGrid grid, int minY, BlockPos botCell,
                                      boolean canBreak, boolean canPlace,
                                      RegionEdgeBlacklist blacklist, RegionTube tube) {
-        final int sx = RegionAddress.regionX(botFloor.getX(), level);
-        final int sy = RegionAddress.regionY(botFloor.getY(), level, minY);
-        final int sz = RegionAddress.regionZ(botFloor.getZ(), level);
+        final int sx = RegionAddress.regionX(botCell.getX(), level);
+        final int sy = RegionAddress.regionY(botCell.getY(), level, minY);
+        final int sz = RegionAddress.regionZ(botCell.getZ(), level);
         ensureNode(grid, level, sx, sy, sz);
-        final int sFrag = anchorFragment(grid, level, sx, sy, sz, botFloor);
+        final int sFrag = anchorFragment(grid, level, sx, sy, sz, botCell);
         final long fromKey = fragmentKey(sx, sy, sz, sFrag);
         final RegionFragments rfN = grid.fragmentRecord(level, sx, sy, sz);
         final boolean uniformN = isUniformNode(rfN);
@@ -3521,7 +3537,7 @@ public final class RegionPathfinder {
         // to nearest-centroid — so a mis-anchored FAIL is attributable per level.
         final StringBuilder anchorTrace = new StringBuilder(64);
         final int contained = grid.containedFragment(level, sx, sy, sz,
-                botFloor.getX(), botFloor.getY(), botFloor.getZ(), anchorTrace);
+                botCell.getX(), botCell.getY(), botCell.getZ(), anchorTrace);
         sb.append(" anchor[").append(anchorTrace);
         if (contained < 0) {
             sb.append(" ->fallback-centroid");
@@ -3557,7 +3573,7 @@ public final class RegionPathfinder {
                 final String disp;
                 if (!canBreak && rfM != null && rfM.kind() == RegionFragments.KIND_SOLID) {
                     disp = "solid-neighbor"; // uniform rock a no-break bot cannot enter (the relax-loop gate)
-                } else if (!canPlace && rfM != null && rfM.kind() == RegionFragments.KIND_AIR && f != 2) {
+                } else if (!canPlace && rfM != null && rfM.isFloorlessAir() && f != 2) {
                     disp = "caps-gated";     // no-place bot cannot enter open air except by falling (−Y)
                 } else {
                     disp = dispositionOf(fromKey, mrx, mry, mrz, 0, blacklist, tube);

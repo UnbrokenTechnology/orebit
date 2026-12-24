@@ -424,7 +424,7 @@ final class StringPull {
             final float oct = BlockPathfinder.octile(nx, ny, nz, tx, ty, tz, 1f);
             if (g + PRUNE_RATE * oct > limit) return;
             if (bound != null && !bound.allows(nx, ny, nz)) return;
-            if (field != null && field.isBlocked(nx, ny, nz)) return;
+            if (field != null && field.isBlocked(nx, ny + 1, nz)) return;
             final BlockPathfinder.Nodes ns = nodes;
             final int row = ns.intern(BlockPathfinder.key(nx, ny, nz, destMode), nx, ny, nz, destMode);
             if (g >= ns.g[row]) return;

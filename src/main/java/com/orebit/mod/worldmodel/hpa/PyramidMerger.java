@@ -501,6 +501,7 @@ public final class PyramidMerger {
 
         int nItems = 0;
         boolean anyChildBuilt = false;
+        boolean airGround = false; // an all-air child with ground under it; the parent's ground if it is all air
         int builtChildren = 0, solidBuilt = 0, airBuilt = 0, waterBuilt = 0;
         long passSum = 0, hardSum = 0;
         int passN = 0, hardN = 0;
@@ -538,8 +539,10 @@ public final class PyramidMerger {
                     break;
                 case RegionFragments.KIND_AIR:
                     airBuilt++;
-                    // Truly-uniform AIR ⇒ provably dry (§5.5 amended); uniform records never claim S.
-                    nItems = addSynthetic(itemSlot, itemMask, itemFp, itemType, itemFrag, nItems, i, 0);
+                    airGround |= rf.groundBelow();
+                    // Truly-uniform AIR ⇒ provably dry (§5.5 amended); S only with ground under it.
+                    nItems = addSynthetic(itemSlot, itemMask, itemFp, itemType, itemFrag, nItems, i,
+                            rf.groundBelow() ? RegionFragments.TYPE_S : 0);
                     break;
                 case RegionFragments.KIND_WATER:
                     waterBuilt++;
@@ -603,6 +606,7 @@ public final class PyramidMerger {
         // media, water fragments, cap-collapse) keeps kind MIXED and forces the parent MIXED.
         if (builtChildren == children && airBuilt == children) {
             out.setKind(RegionFragments.KIND_AIR);
+            out.setGroundBelow(airGround);
             out.setFragmentCount(0);
             p.setBuilt(parentLevel, parentRow, true);
             return;

@@ -29,7 +29,7 @@ final class SkeletonDump {
      */
     static String botKey(int minY, BlockPos floor, int frag) {
         return "(" + RegionAddress.regionX(floor.getX(), 0)
-                + "," + RegionAddress.regionY(floor.getY(), 0, minY)
+                + "," + RegionAddress.regionY(floor.getY() + 1, 0, minY)
                 + "," + RegionAddress.regionZ(floor.getZ(), 0)
                 + ":" + frag + ")";
     }

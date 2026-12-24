@@ -294,7 +294,7 @@ public final class RegionCostField {
      * frontier-floor bound {@code max(floorCost, cheb × MIN_CROSS)} (class Javadoc) instead of the old
      * {@link #UNREACHED} sentinel. Never infinity: the floor is guidance, not exclusion.
      */
-    public float costAt(int wx, int wy, int wz) {
+    public float costAt(int wx, int wy, int wz) { // the cell the body is in (floor + 1), never its floor
         int rx = wx >> 4, ry = (wy - minY) >> 4, rz = wz >> 4;
         int ri = regionIndex(rx, ry, rz);
         if (ri < 0) return floorAt(rx, ry, rz);

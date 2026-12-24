@@ -35,9 +35,10 @@ import java.util.Arrays;
  * <ul>
  *   <li>{@link #KIND_SOLID} — no passable cells: mine straight through (cost from
  *       {@link #avgSolidHardness}).</li>
- *   <li>{@link #KIND_AIR} — floorless, fully-passable, provably DRY box (every cell air): a one-way down
- *       chute (fall in/out cheap, pillar up dear). Kind is exact by construction — AIR IMPLIES no
- *       water.</li>
+ *   <li>{@link #KIND_AIR} — fully-passable, provably DRY box (every cell air): a one-way down
+ *       chute (fall in/out cheap, pillar up dear), unless {@link #groundBelow} says its bottom cells have
+ *       ground under them, in the region below: then the bot can walk across. Kind is exact by
+ *       construction — AIR IMPLIES no water.</li>
  *   <li>{@link #KIND_WATER} — floorless, fully-passable, ALL-water box: symmetric swim. Kind IMPLIES
  *       water; ¬S is genuinely correct (a fully-submerged cube's surface lives in the leaf above).</li>
  * </ul>
@@ -58,8 +59,8 @@ import java.util.Arrays;
  * <h2>Storage (HPA-FRAGMENTS.md §5; DESIGN-typed-fragments.md §5.3–§5.4)</h2>
  * On disk a region is a sub-byte {@code CostCodec} bitstream (S2); in RAM it is the convenient
  * struct-of-arrays below (favour-cpu-over-ram, like {@link CostPyramid}'s not-bit-packed rows). The bit
- * widths the on-disk form targets are: {@code kind} 2, {@code avgSolidHardness} 4 (uniform kinds STOP
- * here — 6 bits); for MIXED: {@code passFrac} 4,
+ * widths the on-disk form targets are: {@code kind} 2, {@code avgSolidHardness} 4 (AIR has no solid cells
+ * and stores {@link #groundBelow} there instead; uniform kinds STOP here — 6 bits); for MIXED: {@code passFrac} 4,
  * {@code fragmentCount} 6 (0 = honestly-zero, 1..{@value #MAX_FRAGMENTS} exact,
  * {@value #FRAGMENT_COUNT_COLLAPSED} = the collapsed sentinel); then per fragment a 6-bit {@code faceMask},
  * 2 type bits (S, W), and, per set face, a 2-byte footprint (a 2D bbox on the face's two in-face axes,
@@ -90,7 +91,7 @@ public final class RegionFragments {
     public static final int KIND_MIXED = 0;
     /** Fully solid — mine straight through; no fragments. */
     public static final int KIND_SOLID = 1;
-    /** Floorless, provably DRY air column — one-way down chute; no fragments. */
+    /** All air, provably DRY — one-way down chute unless {@link #groundBelow}; no fragments. */
     public static final int KIND_AIR = 2;
     /** Floorless with ANY water — symmetric swim; no fragments. */
     public static final int KIND_WATER = 3;
@@ -155,6 +156,8 @@ public final class RegionFragments {
     private int avgSolidHardness;
     /** Passable-cell fraction, packed to a nibble (0..15). The collapsed/uniform crossing cost. */
     private int passFrac;
+    /** {@link #KIND_AIR} only: some bottom cell has standable ground directly under it, in the region below. */
+    private boolean groundBelow;
     /** Real fragment records present (0..{@value #MAX_FRAGMENTS}); 0 with {@link #KIND_MIXED} ⇒ uniform mass. */
     private int fragmentCount;
     /** True iff the passable-component count exceeded {@value #MAX_FRAGMENTS} (distinguishes over-cap from 0);
@@ -193,6 +196,7 @@ public final class RegionFragments {
         this.kind = KIND_MIXED;
         this.avgSolidHardness = 0;
         this.passFrac = 0;
+        this.groundBelow = false;
         this.fragmentCount = 0;
         this.collapsed = false;
         this.gridSize = G;
@@ -206,6 +210,7 @@ public final class RegionFragments {
 
     void setKind(int kind) { this.kind = kind; }
     void setAvgSolidHardness(int nibble) { this.avgSolidHardness = nibble; }
+    void setGroundBelow(boolean g) { this.groundBelow = g; }
     void setPassFrac(int nibble) { this.passFrac = nibble; }
     void setFragmentCount(int n) { this.fragmentCount = n; }
     void setCollapsed(boolean c) { this.collapsed = c; }
@@ -243,6 +248,16 @@ public final class RegionFragments {
 
     /** Mean solid-cell hardness as a nibble (0..15) — the intra-region mine-edge cost scale. */
     public int avgSolidHardness() { return avgSolidHardness; }
+
+    /**
+     * An all-air region the bot can nevertheless walk across: the ground is the top layer of the region below
+     * (flat land at y 31, 47, 63). Always {@code false} for the other kinds, whose fragments carry
+     * {@link #TYPE_S} instead.
+     */
+    public boolean groundBelow() { return groundBelow; }
+
+    /** Air with nothing to stand on: a bot that cannot place can only fall into it. */
+    public boolean isFloorlessAir() { return kind == KIND_AIR && !groundBelow; }
 
     /** Passable-cell fraction as a nibble (0..15) — the collapsed/uniform crossing cost scale. */
     public int passFrac() { return passFrac; }
@@ -318,6 +333,7 @@ public final class RegionFragments {
         h = h * 31 + kind;
         h = h * 31 + avgSolidHardness;
         h = h * 31 + passFrac;
+        h = h * 31 + (groundBelow ? 1 : 0);
         h = h * 31 + fragmentCount;
         h = h * 31 + (collapsed ? 1 : 0);
         for (int frag = 0; frag < fragmentCount; frag++) {
