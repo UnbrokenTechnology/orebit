@@ -36,7 +36,8 @@ import java.util.Arrays;
  *       the common large-component case — HPA-FRAGMENTS.md §4). During the flood each component accumulates
  *       its type bits: {@code W |= water[c]}; {@code S |= footing && airOnlyHeadroom} where footing =
  *       (standable floor directly below OR water at the cell) and airOnlyHeadroom = the cell above is
- *       passable and NOT water (grid-top optimistic-open, out-of-grid-below conservative no-floor).</li>
+ *       passable and NOT water (grid-top optimistic-open; the bottom row's floor is the
+ *       region below's top layer, {@code floorBelow}).</li>
  *   <li><b>Keep all.</b> Every component is a fragment — no discard. (The old occupiability filter's
  *       checkerboard/speckle strip is gone; such noise now trips the cap instead, which the §8 census
  *       ratified as the de-facto coarse abstraction policy.)</li>
@@ -133,6 +134,20 @@ public final class FragmentBuilder {
                              int G, int passCount, int standCount, int waterCount,
                              long hardnessSumSolid, int solidCount,
                              RegionFragments out) {
+        build(passable, standable, water, climbable, null, G, passCount, standCount, waterCount,
+                hardnessSumSolid, solidCount, out);
+    }
+
+    /**
+     * As above, with the top layer of the region below: {@code floorBelow[(z << gbits) | x]} says the block
+     * under bottom cell {@code (x,0,z)} is standable, {@code null} = none is. Read here, once, so the planner
+     * never has to look at a second region: it sets S on a fragment and {@link RegionFragments#groundBelow}
+     * on an all-air region. Without it, flat ground at the top of its region had only floorless air above it.
+     */
+    public static void build(boolean[] passable, boolean[] standable, boolean[] water, boolean[] climbable,
+                             boolean[] floorBelow, int G, int passCount, int standCount, int waterCount,
+                             long hardnessSumSolid, int solidCount,
+                             RegionFragments out) {
         out.reset(G);
         final int cells = G * G * G;
 
@@ -151,6 +166,7 @@ public final class FragmentBuilder {
         }
         if (standCount == 0 && solidCount == 0 && (waterCount == 0 || waterCount == passCount)) {
             out.setKind(waterCount == 0 ? RegionFragments.KIND_AIR : RegionFragments.KIND_WATER);
+            out.setGroundBelow(waterCount == 0 && floorBelow != null);
             return;
         }
 
@@ -212,14 +228,14 @@ public final class FragmentBuilder {
                 // Type bits (DESIGN-typed-fragments.md §2, §5.2). Footing = standable floor directly below
                 // OR water at the cell (tread); headroom must be AIR-only — passable and NOT water (the
                 // verified defect in the old occupiability headroom: passable[] includes water, so submerged
-                // floors counted). Out-of-grid below ⇒ no floor (conservative); grid-top ⇒ open (optimistic).
+                // floors counted). Bottom row ⇒ floorBelow; grid-top ⇒ open (optimistic).
                 boolean cellWater = wat[c];
                 if (cellWater) typeW = true;
                 if (!typeS) {
                     // THREE kinds of footing (owner ruling 2026-08-21): tread water, grip a climbable, or
                     // stand on a floor below. See the build overload's javadoc for why the climbable term
                     // is not optional — without it a floorless vine/ladder column is a one-way down chute.
-                    boolean footing = cellWater || clb[c] || ((y > 0) && standable[c - G2]);
+                    boolean footing = cellWater || clb[c] || (y > 0 ? standable[c - G2] : floorBelow != null && floorBelow[c]);
                     if (footing) {
                         boolean headAir = (y == G - 1) || (passable[c + G2] && !wat[c + G2]);
                         if (headAir) typeS = true;

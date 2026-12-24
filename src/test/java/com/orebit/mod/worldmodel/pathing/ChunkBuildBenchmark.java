@@ -221,7 +221,7 @@ public class ChunkBuildBenchmark {
         steadyPyramid = new CostPyramid();
         for (int ry = 0; ry < SECTIONS; ry++) {
             int r = steadyPyramid.rowFor(0, ISO_RX, ry, ISO_RZ);
-            FragmentLeafComputer.computeLeaf(classified[ry], steadyPyramid.ensureFragments(0, r));
+            FragmentLeafComputer.computeLeaf(classified[ry], ry > 0 ? classified[ry - 1] : null, steadyPyramid.ensureFragments(0, r));
             steadyPyramid.setBuilt(0, r, true);
         }
 
@@ -437,7 +437,7 @@ public class ChunkBuildBenchmark {
     private void buildHpaColumn(CostPyramid p, NavSection[] sections, int rx, int rz) {
         for (int ry = 0; ry < SECTIONS; ry++) {
             int r = p.rowFor(0, rx, ry, rz);
-            FragmentLeafComputer.computeLeaf(sections[ry], p.ensureFragments(0, r));
+            FragmentLeafComputer.computeLeaf(sections[ry], ry > 0 ? sections[ry - 1] : null, p.ensureFragments(0, r));
             p.setBuilt(0, r, true);
             PyramidMerger.mergeUpFragments(p, rx, ry, rz);
         }
@@ -472,7 +472,7 @@ public class ChunkBuildBenchmark {
         for (int ry = 0; ry < SECTIONS; ry++) {
             int r = steadyPyramid.rowFor(0, ISO_RX, ry, ISO_RZ);
             RegionFragments rf = steadyPyramid.ensureFragments(0, r);
-            FragmentLeafComputer.computeLeaf(classified[ry], rf);
+            FragmentLeafComputer.computeLeaf(classified[ry], ry > 0 ? classified[ry - 1] : null, rf);
             bh.consume(rf.fragmentCount());
         }
     }
@@ -513,7 +513,7 @@ public class ChunkBuildBenchmark {
             for (int cz = 0; cz < SHARD; cz++) {
                 for (int ry = 0; ry < SECTIONS; ry++) {
                     int r = freshCost.rowFor(0, SHARD_RX + cx, ry, SHARD_RZ + cz);
-                    FragmentLeafComputer.computeLeaf(classified[ry], freshCost.ensureFragments(0, r));
+                    FragmentLeafComputer.computeLeaf(classified[ry], ry > 0 ? classified[ry - 1] : null, freshCost.ensureFragments(0, r));
                     freshCost.setBuilt(0, r, true);
                 }
             }
@@ -672,7 +672,7 @@ public class ChunkBuildBenchmark {
 
     private RegionFragments leafOf(int ry) {
         RegionFragments rf = new RegionFragmentsHolder().rf;
-        FragmentLeafComputer.computeLeaf(classified[ry], rf);
+        FragmentLeafComputer.computeLeaf(classified[ry], ry > 0 ? classified[ry - 1] : null, rf);
         return rf;
     }
 

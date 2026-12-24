@@ -423,6 +423,10 @@ public final class HpaMaintenance {
 
         final long leafKey = RegionAddress.packLevelKey(rx, sectionIndex, rz);
         dirtyFor(server).add(leafKey);
+        // A region's top layer is the floor of the region above (FragmentLeafComputer.computeLeaf's `under`).
+        if (((pos.getY() - minY) & 15) == 15) {
+            dirtyFor(server).add(RegionAddress.packLevelKey(rx, sectionIndex + 1, rz));
+        }
 
         // Resource re-tally gate (find-mine-resources design §8.5). The resource tally only changes when the
         // block change ADDS or REMOVES an indexed resource block; columnForBlock is O(1) (a HashMap lookup) and

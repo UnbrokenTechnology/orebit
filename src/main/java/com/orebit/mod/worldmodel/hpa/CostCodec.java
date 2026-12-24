@@ -68,7 +68,7 @@ public final class CostCodec {
     // center model's six nibble buckets were. The layout (information content, MSB-first per field):
     //
     //   kind             : 2 bits   (MIXED=0 | SOLID=1 | AIR=2 | WATER=3)
-    //   avgSolidHardness : 4 bits
+    //   avgSolidHardness : 4 bits   (AIR has no solid cells: there it is groundBelow, 0 or 1)
     //   --- uniform kinds (SOLID/AIR/WATER) STOP HERE: 6 bits total. A uniform record is TRULY uniform
     //       (typed-fragments §5.5 amended), so kind alone is exact — AIR implies dry, WATER implies
     //       all-water; no extra water bit. A uniform region carries no passFrac (its crossing cost is
@@ -105,7 +105,7 @@ public final class CostCodec {
     public static int packRegion(RegionFragments rf, byte[] buf, int bitPos) {
         int p = bitPos;
         p = writeBits(buf, p, rf.kind(), 2);
-        p = writeBits(buf, p, rf.avgSolidHardness(), 4);
+        p = writeBits(buf, p, rf.kind() == RegionFragments.KIND_AIR ? (rf.groundBelow() ? 1 : 0) : rf.avgSolidHardness(), 4);
         if (rf.kind() != RegionFragments.KIND_MIXED) {
             return p; // uniform — 6 bits, no passFrac / count / fragments (kind is exact, §5.5 amended)
         }
@@ -146,7 +146,11 @@ public final class CostCodec {
         int kind = readBits(buf, p, 2); p += 2;
         int hardness = readBits(buf, p, 4); p += 4;
         out.setKind(kind);
-        out.setAvgSolidHardness(hardness);
+        if (kind == RegionFragments.KIND_AIR) {
+            out.setGroundBelow(hardness != 0);
+        } else {
+            out.setAvgSolidHardness(hardness);
+        }
         if (kind != RegionFragments.KIND_MIXED) {
             return p; // uniform — no passFrac / count / fragments
         }

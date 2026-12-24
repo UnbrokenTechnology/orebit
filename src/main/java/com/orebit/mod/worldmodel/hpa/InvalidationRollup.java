@@ -418,7 +418,7 @@ public final class InvalidationRollup {
                 case RegionFragments.KIND_SOLID:
                     break; // a wall — no item
                 case RegionFragments.KIND_AIR:
-                    n = addSynthetic(s, n, i, false, 0); // truly-uniform AIR: provably dry, never S
+                    n = addSynthetic(s, n, i, false, rf.groundBelow() ? RegionFragments.TYPE_S : 0); // as combineFragments
                     break;
                 case RegionFragments.KIND_WATER:
                     n = addSynthetic(s, n, i, false, RegionFragments.TYPE_W);

@@ -1640,7 +1640,7 @@ public final class BlockPathfinder {
             float cross = (float) Math.sqrt(cx * cx + cy * cy + cz * cz);
             float base = octile(x, y, z, gx, gy, gz, hWeight);
             if (regionField != null) {
-                float rc = regionField.costAt(x, y, z);
+                float rc = regionField.costAt(x, y + 1, z); // the cell the body is in; (x,y,z) is its floor
                 if (rc < com.orebit.mod.pathfinding.regionpathfinder.RegionCostField.UNREACHED) {
                     // rc is this cell's intra-region gradient value — octile(cell→goalward exit) + onward — in
                     // region per-block units (WALK_PER_BLOCK = 1/block); ×H_STRAIGHT (Traverse.FLAT_COST) → block
@@ -1896,7 +1896,7 @@ public final class BlockPathfinder {
             // of a box. isBlocked returns false for EVERY cell unless the field carries a closed-flood INFINITE
             // set (only a post-give-up harvest field does), so on a normal per-search field this is one
             // predictable false branch → byte-identical search (INV BR-3).
-            if (regionField != null && regionField.isBlocked(nx, ny, nz)) {
+            if (regionField != null && regionField.isBlocked(nx, ny + 1, nz)) {
                 if (TRACE) traceCand(nx, ny, nz, cost, "infinite");
                 return;
             }
@@ -2179,8 +2179,8 @@ public final class BlockPathfinder {
         for (int r = 0; r < n; r++) {
             final int p = nodes.parent[r];
             if (p < 0) continue;                                  // startRow
-            int fx = nodes.x[p] >> 4, fy = nodes.y[p] >> 4, fz = nodes.z[p] >> 4;
-            final int tx = nodes.x[r] >> 4, ty = nodes.y[r] >> 4, tz = nodes.z[r] >> 4;
+            int fx = nodes.x[p] >> 4, fy = nodes.y[p] + 1 >> 4, fz = nodes.z[p] >> 4;
+            final int tx = nodes.x[r] >> 4, ty = nodes.y[r] + 1 >> 4, tz = nodes.z[r] >> 4;
             if (fx == tx && fy == ty && fz == tz) continue;       // overwhelmingly common case
             while (fx != tx) { final int s = fx + (tx > fx ? 1 : -1);
                 out.add(RegionAddress.packLevelKey(fx, fy, fz), RegionAddress.packLevelKey(s, fy, fz)); fx = s; }

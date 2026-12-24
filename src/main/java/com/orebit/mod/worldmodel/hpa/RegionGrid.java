@@ -281,7 +281,7 @@ public final class RegionGrid {
         // Flood-fill the section's connectivity into the row's RegionFragments record (HPA-FRAGMENTS.md §3, §5).
         int r = pyramid.rowFor(0, rx, ry, rz);
         RegionFragments rf = pyramid.ensureFragments(0, r);
-        FragmentLeafComputer.computeLeaf(column[ry], rf);
+        FragmentLeafComputer.computeLeaf(column[ry], ry > 0 ? column[ry - 1] : null, rf);
         pyramid.setBuilt(0, r, true);
         // Stage-2 cold-shard eviction (increment 4): a leaf we actually (re)built is recent activity in its shard —
         // bump the shard's LRU recency stamp so the evictor treats it as more-recently-used than idle shards. Cold
@@ -453,23 +453,14 @@ public final class RegionGrid {
         int crx = RegionAddress.regionX(wx, 0);
         int cry = RegionAddress.regionY(wy, 0, minY);
         int crz = RegionAddress.regionZ(wz, 0);
-        // Flood-seed selection (the botFragmentL0 convention, HierarchicalRegionPlan): the canonical cell is
-        // the solid FLOOR cell, but the flood needs a PASSABLE seed — seed at the FEET cell (wy+1) when it is
-        // still inside this level-0 region (a floor at local y=15 has its feet in the region above, a
-        // different node's fragment ids), falling back to the floor cell itself (a swimming bot's floor is
-        // passable water).
-        final boolean feetInRegion = ((wy - minY) & 15) != 15;
-        int f = startFragmentByFlood(crx, cry, crz, wx, feetInRegion ? wy + 1 : wy, wz);
-        if (f < 0 && feetInRegion) {
-            f = startFragmentByFlood(crx, cry, crz, wx, wy, wz);
-        }
+        // (wx,wy,wz) is the cell the BODY is in, never the solid floor under it.
+        int f = startFragmentByFlood(crx, cry, crz, wx, wy, wz);
         if (trace != null) {
             trace.append("L0(").append(crx).append(',').append(cry).append(',').append(crz)
                     .append(")=f").append(f);
             if (f < 0) {
                 // Cold flood-failure probe: which -1 path fired (column/section residency vs seed cell state).
-                trace.append(" probe[feet:").append(floodProbe(crx, cry, crz, wx, wy + 1, wz))
-                        .append(" floor:").append(floodProbe(crx, cry, crz, wx, wy, wz)).append(']');
+                trace.append(" probe[").append(floodProbe(crx, cry, crz, wx, wy, wz)).append(']');
             }
         }
         if (f < 0) {

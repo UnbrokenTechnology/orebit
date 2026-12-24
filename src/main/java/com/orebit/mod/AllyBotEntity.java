@@ -955,9 +955,9 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
         RegionCostField field = null;
         try {
             RegionPathfinder.RegionBox bound = RegionPathfinder.RegionBox.around(
-                    RegionAddress.regionX(startFloor.getX(), 0), RegionAddress.regionY(startFloor.getY(), 0, minY),
+                    RegionAddress.regionX(startFloor.getX(), 0), RegionAddress.regionY(startFloor.getY() + 1, 0, minY),
                     RegionAddress.regionZ(startFloor.getZ(), 0),
-                    RegionAddress.regionX(searchGoal.getX(), 0), RegionAddress.regionY(searchGoal.getY(), 0, minY),
+                    RegionAddress.regionX(searchGoal.getX(), 0), RegionAddress.regionY(searchGoal.getY() + 1, 0, minY),
                     RegionAddress.regionZ(searchGoal.getZ(), 0), 3);
             field = RegionPathfinder.costToGoalField(rgrid, minY, searchGoal, startFloor,
                     caps.canBreak(), caps.canPlace(), caps.safeFallDistance(), mine, place, bound);

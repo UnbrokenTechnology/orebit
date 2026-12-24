@@ -116,7 +116,8 @@ AMENDED (owner challenge, 2026-07-23 — this SUPERSEDES the earlier majority+ha
 the uniform fast-path is narrowed to TRULY-UNIFORM floorless leaves only — `standCount == 0 &&
 solidCount == 0 && (waterCount == 0 || waterCount == passCount)` → uniform KIND_AIR / KIND_WATER,
 6-bit record, NO vote (kind is exact by construction and IMPLIES W; S=false is genuinely correct
-for an all-water cube — its surface lives in the leaf above). Every OTHER floorless leaf (mixed
+for an all-water cube — its surface lives in the leaf above; an all-air cube with standable ground in
+the top layer of the leaf below says so with the `groundBelow` flag, 2026-12). Every OTHER floorless leaf (mixed
 media, or solid content like pillars/walls over void) takes the fragment path and gets EXACT
 per-fragment types: the ocean-surface leaf becomes one fragment {S=1,W=1} (water cells with
 air-only headroom = surfaceable — the breath signal is exact where it matters), and the

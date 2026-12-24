@@ -81,7 +81,7 @@ class OpenableFloodConnectivityTest {
     /** Flood the leaf and return {@code {leftFragment, rightFragment, fragmentCount}} for the two pockets. */
     private static int[] floodSides(NavSection section) {
         RegionFragments out = new RegionFragments();
-        FragmentLeafComputer.computeLeaf(section, out);
+        FragmentLeafComputer.computeLeaf(section, null, out);
         assertFalse(out.isCollapsed(), "two-pocket scenes stay far under the fragment cap");
         int left = FragmentLeafComputer.fragmentContaining(section, 2, GAP_Y, GAP_Z);
         int right = FragmentLeafComputer.fragmentContaining(section, 13, GAP_Y, GAP_Z);

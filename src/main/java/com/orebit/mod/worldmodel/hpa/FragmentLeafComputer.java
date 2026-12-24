@@ -55,6 +55,7 @@ public final class FragmentLeafComputer {
     // Reusable per-call scratch (single-threaded leaf compute, as LeafCostComputer requires). Flat 1-D
     // buffers in the canonical (ly<<8)|(lz<<4)|lx order so the occupancy scan allocates nothing per cell.
     private static final ThreadLocal<boolean[]> STANDABLE = ThreadLocal.withInitial(() -> new boolean[CELLS]);
+    private static final ThreadLocal<boolean[]> FLOOR_BELOW = ThreadLocal.withInitial(() -> new boolean[LEAF * LEAF]);
     private static final ThreadLocal<boolean[]> PASSABLE = ThreadLocal.withInitial(() -> new boolean[CELLS]);
     /** Water mask (descriptor fluid == WATER on a passable cell) — the typed-fragments type source
      *  (DESIGN-typed-fragments.md §5.1), same pattern as the passable/standable masks. */
@@ -75,9 +76,11 @@ public final class FragmentLeafComputer {
      * Compute the level-0 leaf's fragment record from a resident {@link NavSection}, writing into {@code out}.
      *
      * @param section the 16³ section backing this leaf (resolved by the caller / S2 wiring)
+     * @param under   the section directly below ({@code null} = none): its top layer is the floor of this
+     *                leaf's bottom cells, so a change there must rebuild this leaf too
      * @param out     the record to reset and fill
      */
-    public static void computeLeaf(NavSection section, RegionFragments out) {
+    public static void computeLeaf(NavSection section, NavSection under, RegionFragments out) {
         final boolean[] standable = STANDABLE.get();
         final boolean[] passable = PASSABLE.get();
         final boolean[] water = WATER.get();
@@ -128,7 +131,7 @@ public final class FragmentLeafComputer {
             }
         }
 
-        FragmentBuilder.build(passable, standable, water, climbable, LEAF,
+        FragmentBuilder.build(passable, standable, water, climbable, floorBelow(under), LEAF,
                 passCount, standCount, waterCount,
                 hardnessSumSolid, solidCount,
                 out);
@@ -155,6 +158,21 @@ public final class FragmentLeafComputer {
         final boolean[] water = WATER.get();
         fillMasks(section, standable, passable, water);
         return FragmentBuilder.fragmentContaining(passable, standable, water, LEAF, idx(lx, ly, lz));
+    }
+
+    /** Which columns have a standable top block in {@code under}; {@code null} when none has. */
+    private static boolean[] floorBelow(NavSection under) {
+        if (under == null) return null;
+        final boolean[] floor = FLOOR_BELOW.get();
+        boolean any = false;
+        for (int z = 0; z < LEAF; z++) {
+            for (int x = 0; x < LEAF; x++) {
+                final boolean st = NavBlock.isStandable(NavBlock.descriptor((short) under.getNavtype(x, LEAF - 1, z)));
+                floor[(z << 4) | x] = st;
+                any |= st;
+            }
+        }
+        return any ? floor : null;
     }
 
     /** Fill the three thread-local masks from a section's resident navtypes (the shared wrapper scan). */

@@ -152,8 +152,8 @@ self-clean — DESIGN-persisted-invalidation-memory.md, the evidence model.
 `RegionPathfinder.anchorFragment` resolves "which fragment is the bot/goal actually IN" by **containment
 proof**, falling back to centroid guessing only when proof is impossible: (1) `RegionGrid.containedFragment`
 — a level-0 flood over the resident `NavSection` (`startFragmentByFlood` / `FragmentLeafComputer
-.fragmentContaining`, seeded at the FEET cell wy+1 when in-region, else the floor cell — the swimming-bot
-convention), walked UP the pyramid via `InvalidationRollup.containedParentFragment` (which parent fragment
+.fragmentContaining`, seeded at the cell the BODY is in, one above the floor cell; every region-tier lookup uses that
+cell, since a floor on a region border lies in the region below), walked UP the pyramid via `InvalidationRollup.containedParentFragment` (which parent fragment
 each child fragment unioned into — re-derived by the merge's own partition-invariant union-find), with an
 ancestor-mismatch guard for clamped goal regions; (2) on -1, `nearestFacedFragment` — nearest-centroid
 restricted to fragments that TOUCH ≥1 face (a faceless sealed-pocket fragment's centroid defaults to the

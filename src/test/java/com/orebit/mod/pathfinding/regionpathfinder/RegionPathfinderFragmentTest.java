@@ -161,8 +161,8 @@ public class RegionPathfinderFragmentTest {
         RegionFragments rfB = grid.fragmentRecord(0, 1, 0, 0);
         assertEquals(2, rfB.fragmentCount(), "region B has a low + a high tunnel = two fragments");
 
-        BlockPos start = new BlockPos(8, 1, 8);    // in region A's tunnel
-        BlockPos goal = new BlockPos(24, 1, 8);    // x=24 → region B; y=1 → the LOW (open) fragment
+        BlockPos start = new BlockPos(8, 0, 8);    // on the floor of region A's tunnel
+        BlockPos goal = new BlockPos(24, 0, 8);    // x=24 → region B; the floor of the LOW (open) fragment
         RegionPathPlan plan = RegionPathfinder.plan(null, grid, start, goal, BotCaps.BREAK_PLACE);
 
         assertNotNull(plan, "an open portal must route, not FAIL");
@@ -219,8 +219,8 @@ public class RegionPathfinderFragmentTest {
         carveTunnelX(bPass, bStand, 0, G - 1, 10);
         seed(1, 0, 0, bPass, bStand);
 
-        BlockPos start = new BlockPos(8, 1, 8);
-        BlockPos goal = new BlockPos(24, 1, 8);
+        BlockPos start = new BlockPos(8, 0, 8);
+        BlockPos goal = new BlockPos(24, 0, 8);
         RegionPathPlan plan = RegionPathfinder.plan(null, grid, start, goal, BotCaps.DEFAULT);
 
         assertNotNull(plan, "a no-break bot must still route through a genuine open portal (walk, not mine)");
@@ -252,8 +252,8 @@ public class RegionPathfinderFragmentTest {
         carveTunnelX(bPass, bStand, 0, G - 1, 10);
         seed(1, 0, 0, bPass, bStand);
 
-        BlockPos start = new BlockPos(8, 1, 8);
-        BlockPos goal = new BlockPos(24, 1, 8);
+        BlockPos start = new BlockPos(8, 0, 8);
+        BlockPos goal = new BlockPos(24, 0, 8);
         RegionEdgeBlacklist blacklist = new RegionEdgeBlacklist();
 
         // Blacklist each plan's used approach (the step before V, keyed exactly as PathPlan.repairBlocked
@@ -306,8 +306,8 @@ public class RegionPathfinderFragmentTest {
         carveTunnelX(bPass, bStand, 0, G - 1, 10);
         seed(1, 0, 0, bPass, bStand);
 
-        BlockPos start = new BlockPos(8, 1, 8);
-        BlockPos goal = new BlockPos(24, 1, 8);
+        BlockPos start = new BlockPos(8, 0, 8);
+        BlockPos goal = new BlockPos(24, 0, 8);
         // A RECORDING-CAPABLE plan (real InventoryView — the null-inv §3.3 rule must not be what skips the
         // record; mirrors HierarchicalCascadeTest.sigSkewInventory).
         int[] tiers = new int[NavBlock.Tool.values().length];

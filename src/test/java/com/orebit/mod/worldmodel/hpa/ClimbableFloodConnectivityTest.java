@@ -88,7 +88,7 @@ class ClimbableFloodConnectivityTest {
     private static void assertShaftConnects(BlockState columnState, String who) {
         NavSection section = sectionWithShaft(columnState);
         RegionFragments out = new RegionFragments();
-        FragmentLeafComputer.computeLeaf(section, out);
+        FragmentLeafComputer.computeLeaf(section, null, out);
         assertFalse(out.isCollapsed(), who + ": two-pocket scenes stay far under the fragment cap");
         int below = FragmentLeafComputer.fragmentContaining(section, COL_X, 2, COL_Z);
         int above = FragmentLeafComputer.fragmentContaining(section, COL_X, 13, COL_Z);

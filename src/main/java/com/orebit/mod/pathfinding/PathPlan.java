@@ -529,7 +529,7 @@ public final class PathPlan {
         this.startMode = startMode;
 
         this.goalRX = RegionAddress.regionX(goalFloor.getX(), 0);
-        this.goalRY = RegionAddress.regionY(goalFloor.getY(), 0, minY);
+        this.goalRY = RegionAddress.regionY(goalFloor.getY() + 1, 0, minY); // +1: the cell the body is in
         this.goalRZ = RegionAddress.regionZ(goalFloor.getZ(), 0);
 
         // Collaborators (same-package, replan-cadence only — one construction per plan, cold):
@@ -1726,7 +1726,7 @@ public final class PathPlan {
     public String blockedStartRegionDesc() {
         if (blockedStartFloor == null) return "?";
         return "(" + RegionAddress.regionX(blockedStartFloor.getX(), 0) + ","
-                + RegionAddress.regionY(blockedStartFloor.getY(), 0, minY) + ","
+                + RegionAddress.regionY(blockedStartFloor.getY() + 1, 0, minY) + ","
                 + RegionAddress.regionZ(blockedStartFloor.getZ(), 0) + ")";
     }
 
@@ -2251,7 +2251,7 @@ public final class PathPlan {
      *  walk's start-region compare happens at region granularity in one key space. */
     private static long startRegionRawKey(BlockPos floor) {
         return RegionAddress.packLevelKey(floor.getX() >> RegionAddress.LEAF_BITS,
-                floor.getY() >> RegionAddress.LEAF_BITS, floor.getZ() >> RegionAddress.LEAF_BITS);
+                floor.getY() + 1 >> RegionAddress.LEAF_BITS, floor.getZ() >> RegionAddress.LEAF_BITS);
     }
 
     /**
@@ -2421,7 +2421,7 @@ public final class PathPlan {
      */
     public boolean sameGoalRegion(BlockPos goal) {
         return RegionAddress.regionX(goal.getX(), 0) == goalRX
-                && RegionAddress.regionY(goal.getY(), 0, minY) == goalRY
+                && RegionAddress.regionY(goal.getY() + 1, 0, minY) == goalRY
                 && RegionAddress.regionZ(goal.getZ(), 0) == goalRZ;
     }
 
@@ -2561,12 +2561,12 @@ public final class PathPlan {
         RegionCostField field;
         try {
             final int brx = RegionAddress.regionX(botFloor.getX(), 0);
-            final int bry = RegionAddress.regionY(botFloor.getY(), 0, minY);
+            final int bry = RegionAddress.regionY(botFloor.getY() + 1, 0, minY);
             final int brz = RegionAddress.regionZ(botFloor.getZ(), 0);
             final RegionPathfinder.RegionBox box = RegionPathfinder.RegionBox.around(
                     brx, bry, brz,
                     RegionAddress.regionX(target.getX(), 0),
-                    RegionAddress.regionY(target.getY(), 0, minY),
+                    RegionAddress.regionY(target.getY() + 1, 0, minY),
                     RegionAddress.regionZ(target.getZ(), 0), 3);
             field = RegionPathfinder.costToGoalField(regionGrid, minY, target, botFloor,
                     caps.canBreak(), caps.canPlace(), caps.safeFallDistance(), regionMine,
@@ -2615,12 +2615,12 @@ public final class PathPlan {
         if (target == null || botFloor == null) return false;
         try {
             final int brx = RegionAddress.regionX(botFloor.getX(), 0);
-            final int bry = RegionAddress.regionY(botFloor.getY(), 0, minY);
+            final int bry = RegionAddress.regionY(botFloor.getY() + 1, 0, minY);
             final int brz = RegionAddress.regionZ(botFloor.getZ(), 0);
             final RegionPathfinder.RegionBox box = RegionPathfinder.RegionBox.around(
                     brx, bry, brz,
                     RegionAddress.regionX(target.getX(), 0),
-                    RegionAddress.regionY(target.getY(), 0, minY),
+                    RegionAddress.regionY(target.getY() + 1, 0, minY),
                     RegionAddress.regionZ(target.getZ(), 0), 3);
             final RegionCostField field = RegionPathfinder.costToGoalField(regionGrid, minY, target, botFloor,
                     caps.canBreak(), caps.canPlace(), caps.safeFallDistance(), regionMine, regionPlace, box, true);
@@ -2631,7 +2631,7 @@ public final class PathPlan {
             // The reverse flood is rooted at the TARGET, so a region is INFINITE iff it cannot reach the target.
             // The bot stands at botFloor: if ITS region is INFINITE, the bot is provably boxed-in from the target.
             this.boxedInProven = field != null
-                    && field.isBlocked(botFloor.getX(), botFloor.getY(), botFloor.getZ());
+                    && field.isBlocked(botFloor.getX(), botFloor.getY() + 1, botFloor.getZ());
             return this.boxedInProven;
         } catch (Throwable t) {
             // A boxed-in proof is a diagnostic backing for the give-up, never a precondition for it: swallow.
@@ -2723,7 +2723,7 @@ public final class PathPlan {
         regionGrid.rebuildLeaf(goalRX, goalRY, goalRZ);
         if (botFloor != null) {
             regionGrid.rebuildLeaf(RegionAddress.regionX(botFloor.getX(), 0),
-                    RegionAddress.regionY(botFloor.getY(), 0, minY),
+                    RegionAddress.regionY(botFloor.getY() + 1, 0, minY),
                     RegionAddress.regionZ(botFloor.getZ(), 0));
         }
         for (int lvl = RegionAddress.MAX_COARSE_LEVEL; lvl >= 0; lvl--) {
@@ -2853,7 +2853,7 @@ public final class PathPlan {
      */
     private int forwardIndexOf(BlockPos floor, int botFrag, int lo, int hi) {
         final int frx = RegionAddress.regionX(floor.getX(), 0);
-        final int fry = RegionAddress.regionY(floor.getY(), 0, minY);
+        final int fry = RegionAddress.regionY(floor.getY() + 1, 0, minY);
         final int frz = RegionAddress.regionZ(floor.getZ(), 0);
         final boolean fragModel = skeleton.isFragmentModel();
         lastMatchRegionOnly = false;
@@ -2899,14 +2899,13 @@ public final class PathPlan {
      *
      * <p>Cost is one flood per distinct window region per window, then an array read per tick — replacing a
      * full 16³ re-flood on every settled tick. Cells are addressed exactly as
-     * {@code RegionGrid.labelRegionFragments} documents, and the feet-cell seed with floor-cell fallback
-     * mirrors {@code containedFragment} verbatim (a floor at local y=15 has its feet in the region above,
-     * whose ids belong to a different node; a swimming bot's floor cell is itself passable).
+     * {@code RegionGrid.labelRegionFragments} documents, at the cell the body is in ({@code floor} + 1), as
+     * {@code containedFragment} does.
      */
     private int windowFragmentAt(BlockPos floor) {
         ensureWindowSlabs();
         final long key = regionSlabKey(RegionAddress.regionX(floor.getX(), 0),
-                RegionAddress.regionY(floor.getY(), 0, minY),
+                RegionAddress.regionY(floor.getY() + 1, 0, minY),
                 RegionAddress.regionZ(floor.getZ(), 0));
         for (int i = 0; i < slabCount; i++) {
             if (slabKeys[i] != key) {
@@ -2920,13 +2919,7 @@ public final class PathPlan {
                 return -1; // section not resident when the slab was cut — prove nothing, advance nothing
             }
             final int lx = floor.getX() & 15, lz = floor.getZ() & 15;
-            final int lyFloor = (floor.getY() - minY) & 15;
-            final boolean feetInRegion = lyFloor != 15;
-            int f = v[(feetInRegion ? lyFloor + 1 : lyFloor) << 8 | (lz << 4) | lx];
-            if (f < 0 && feetInRegion) {
-                f = v[(lyFloor << 8) | (lz << 4) | lx];
-            }
-            return f;
+            return v[((floor.getY() + 1 - minY) & 15) << 8 | (lz << 4) | lx];
         }
         return -1; // the bot is in a region this window never visits — nothing to match
     }

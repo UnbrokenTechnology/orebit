@@ -401,7 +401,9 @@ final class WindowTargeting {
         long bestStand = Long.MAX_VALUE;
         BlockPos bestPass = null;
         long bestPassD = Long.MAX_VALUE;
-        for (int y = yMin; y <= yMax; y++) {
+        // The floor under the region's bottom cells is the region below's top layer; standing on this region's own
+        // top layer puts the body in the region above.
+        for (int y = yMin == y0 ? y0 - 1 : yMin; y <= yMax; y++) {
             for (int z = zMin; z <= zMax; z++) {
                 for (int x = xMin; x <= xMax; x++) {
                     if (!grid.built(x, y, z)) {
@@ -410,10 +412,10 @@ final class WindowTargeting {
                     final long d = sq(x - nx) + sq(y - ny) + sq(z - nz);
                     final long desc = grid.descriptorAt(x, y, z);
                     if (NavBlock.isStandable(desc) && NavBlock.isPassable(grid.descriptorAt(x, y + 1, z))) {
-                        if (d < bestStand) {
+                        if (d < bestStand && y != y0 + s - 1) {
                             bestStand = d; bx = x; by = y; bz = z;
                         }
-                    } else if (!requireStandable && NavBlock.isPassable(desc) && d < bestPassD) {
+                    } else if (!requireStandable && y >= yMin && NavBlock.isPassable(desc) && d < bestPassD) {
                         bestPassD = d; bestPass = new BlockPos(x, y, z);
                     }
                 }
@@ -499,16 +501,18 @@ final class WindowTargeting {
         final int ry = RegionAddress.regionY(center.getY(), 0, minY);
         final int y0 = minY + (ry << RegionAddress.LEAF_BITS);
         final int y1 = y0 + RegionAddress.LEAF_SIZE;
-        // Search outward from the center y so we land on the closest standable floor.
+        // Search outward from the center y so we land on the closest standable floor. Its span is one lower than
+        // the region's: standing on the region below's top layer puts the body in THIS region, and standing on
+        // this region's own top layer puts it in the next one.
         final int cy = center.getY();
-        for (int d = 0; d < RegionAddress.LEAF_SIZE; d++) {
+        for (int d = 0; d <= RegionAddress.LEAF_SIZE; d++) {
             int yDown = cy - d;
-            if (yDown >= y0 && yDown < y1 && grid.built(cx, yDown, cz)
+            if (yDown >= y0 - 1 && yDown < y1 - 1 && grid.built(cx, yDown, cz)
                     && NavBlock.isStandable(grid.descriptorAt(cx, yDown, cz))) {
                 return new BlockPos(cx, yDown, cz);
             }
             int yUp = cy + d;
-            if (d != 0 && yUp >= y0 && yUp < y1 && grid.built(cx, yUp, cz)
+            if (d != 0 && yUp >= y0 - 1 && yUp < y1 - 1 && grid.built(cx, yUp, cz)
                     && NavBlock.isStandable(grid.descriptorAt(cx, yUp, cz))) {
                 return new BlockPos(cx, yUp, cz);
             }
