@@ -407,6 +407,31 @@ public final class BlockPathfinder {
     public static float REEXPAND_MIN_GAIN = 1f;
 
     /**
+     * An expanded cell stays expanded although a later way into it is cheaper, with two exceptions: that way saves
+     * more than {@link #REOPEN_MIN_GAIN}, or the way the cell has breaks or places blocks and the new one does not,
+     * counted from where the two split ({@link Relaxer#savesEdits}). It comes on top of {@link #REEXPAND_MIN_GAIN}.
+     *
+     * <p><b>Why.</b> Expanding a cell again repeats everything beyond it. One search through rock (cone study,
+     * deep#44) repeated 83,000 expansions because of 60 real improvements worth about 4 ticks each.
+     *
+     * <p><b>Why repeats happen.</b> The estimate can be higher than the real cost: by {@code greedyWeight}, and even at
+     * weight 1 on stairs and long falls. A cell can then be expanded before the cheapest way into it is known.
+     *
+     * <p><b>Why digging and placing count.</b> Without that exception the search keeps a hole it dug on the way it happened to find first,
+     * where the bot could have walked. No amount of ticks tells the two apart: the digging way may be 3 ticks dearer.
+     *
+     * <p>When a cell is expanded again, the cells reached through it always take the new cost, or they would keep one
+     * from a route that is gone. {@code false} = the search without it, exactly.
+     */
+    public static boolean KEEP_EXPANDED = true;
+
+    /**
+     * A way into an expanded cell that saves more than this many ticks is always worth expanding the cell again:
+     * <b>the 12 ticks a jump on level ground takes</b>, from takeoff to landing.
+     */
+    public static float REOPEN_MIN_GAIN = 12f;
+
+    /**
      * The SHELL SCAN: search a big open volume along its surface instead of filling it.
      *
      * <p>Flooding happens when the move the route needs is expensive and there are many cheap moves in the wrong
@@ -1583,6 +1608,9 @@ public final class BlockPathfinder {
         int currentMode;    // its mode (read once per expansion) — the default dest mode for a plain accept
         int move;           // MovementRegistry.TIER1 index currently emitting candidates
         boolean anyEdits;   // has any edge carried break/place edits? (gates the per-pop diff rebuild)
+        private final boolean keepExpanded = KEEP_EXPANDED;     // read once per search, like the next one
+        private final float reexpandMinGain = REEXPAND_MIN_GAIN;
+        private final float reopenMinGain = REOPEN_MIN_GAIN;
         // Passive mode (diagnostics only — null throughout the search loop): every accept overload hands the
         // candidate to the listener and returns BEFORE relax, so nothing in the search state moves. The check
         // sits in the accept overloads (inlined into relax's callers anyway) as one loop-invariant, always-
@@ -1733,7 +1761,10 @@ public final class BlockPathfinder {
         public boolean canImprove(int nx, int ny, int nz, int destMode, float minCost) {
             if (!CAN_IMPROVE_PROBE || TRACE) return true;
             int row = nodes.find(key(nx, ny, nz, destMode));
-            return row < 0 || currentG + minCost + nodes.minGain[row] < nodes.g[row];
+            if (row < 0) return true;
+            final float offer = currentG + minCost;
+            return offer + nodes.minGain[row] < nodes.g[row]
+                    && (offer + reopenMinGain < nodes.g[row] || !staysExpanded(row));
         }
 
         /** The current node is about to be expanded: store what is needed to judge the edges out of it. */
@@ -1821,6 +1852,7 @@ public final class BlockPathfinder {
             if (nodes.altG[row] != Float.POSITIVE_INFINITY && ((nodes.shell[row] & S_DONE) != 0
                     || altEdge(row) != GATED)) {
                 nodes.useAlt(row);
+                if (keepExpanded) nodes.minGain[row] = (nodes.shell[row] & S_CLOSED) != 0 ? reexpandMinGain : 0f;
                 return false;
             }
             nodes.shell[row] |= S_REFUSED;
@@ -1913,7 +1945,9 @@ public final class BlockPathfinder {
             }
             // New rows start at +inf, so this also admits first visits; see REEXPAND_MIN_GAIN for minGain.
             final float old = nodes.g[row];
-            final boolean take = tentative + nodes.minGain[row] < old;
+            final boolean take = tentative + nodes.minGain[row] < old
+                    && (!keepExpanded || nodes.minGain[row] == 0f || nodes.parent[row] == current
+                            || tentative + reopenMinGain < old || savesEdits(row, scratch));
             if (interiorSeen && refuses(row, nx, ny, nz, cost, tentative, take, scratch)) return;
             if (!take) {
                 if (TRACE) traceCand(nx, ny, nz, cost, "worse");
@@ -1932,6 +1966,37 @@ public final class BlockPathfinder {
             link(row, tentative, hv, scratch);
         }
 
+        /**
+         * {@link #KEEP_EXPANDED} refuses every offer to {@code row} that saves no more than {@link #REOPEN_MIN_GAIN}:
+         * it is expanded, and no edge of this search edits anything so far.
+         */
+        private boolean staysExpanded(int row) {
+            return keepExpanded && editPool.next == 0 && nodes.minGain[row] > 0f && nodes.parent[row] != current;
+        }
+
+        /**
+         * Does the way to {@code row} edit the world and the one through the current node, by the offered step, not,
+         * counted from where the two split? Walks both back to that point, the longer one first.
+         */
+        private boolean savesEdits(int row, EditScratch scratch) {
+            if (editPool.next == 0 || scratch != null && scratch.hasEdits()) return false;
+            int depthOld = 0, depthNew = 0;
+            for (int n = nodes.parent[row]; n >= 0; n = nodes.parent[n]) depthOld++;
+            for (int n = current; n >= 0; n = nodes.parent[n]) {
+                if (n == row) return false;
+                depthNew++;
+            }
+            int a = nodes.parent[row], b = current;
+            boolean oldEdits = nodes.edits[row] != null;
+            for (; depthOld > depthNew; depthOld--, a = nodes.parent[a]) oldEdits |= nodes.edits[a] != null;
+            for (; depthNew > depthOld; depthNew--, b = nodes.parent[b]) if (nodes.edits[b] != null) return false;
+            for (; a != b; a = nodes.parent[a], b = nodes.parent[b]) {
+                if (nodes.edits[b] != null) return false;
+                oldEdits |= nodes.edits[a] != null;
+            }
+            return oldEdits;
+        }
+
         /** The expanding node becomes {@code row}'s parent by the current move, and the row is queued. */
         private void link(int row, float tentative, float hv, EditScratch scratch) {
             nodes.g[row] = tentative;
@@ -1940,6 +2005,7 @@ public final class BlockPathfinder {
             nodes.parent[row] = current;
             nodes.move[row] = move;
             nodes.edits[row] = stored(scratch);
+            if (keepExpanded) nodes.minGain[row] = 0f;      // it waits again, so any saving is free
             nodes.push(row);
         }
 
