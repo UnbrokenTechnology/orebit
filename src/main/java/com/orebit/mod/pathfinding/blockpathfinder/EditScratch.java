@@ -179,15 +179,15 @@ public final class EditScratch {
      *   <li><b>TOGGLE-FOR-CLEARANCE, trigger (b) (§5 — required, not optional)</b>: a toggleable CLOSED
      *       trapdoor bisecting this body cell ({@link MovementContext#toggleableClosedTrapdoor} — its
      *       UP/DOWN blocked face never matches a horizontal crossing, so the face arm above cannot fire) →
-     *       fold a {@code SET_OPEN} and admit the opened panel, INCLUDING the face-vs-travel check ({@link
-     *       MovementContext#panelParallel}): a panel that would lie ACROSS the travel axis (trapdoor facing
-     *       along the corridor) refuses the toggle and falls through — the closed-blocks-headroom /
-     *       open-blocks-travel combination is genuinely impassable without breaking;</li>
+     *       fold a {@code SET_OPEN} and admit the opened panel, unless it lands on the wall the body comes in
+     *       through ({@link MovementContext#openPanelClears}): that one refuses the toggle and falls through —
+     *       the closed-blocks-headroom / open-blocks-travel combination is genuinely impassable without
+     *       breaking;</li>
      *   <li><b>fence gate (DESIGN-fence-gates.md §3)</b>: a toggleable CLOSED gate ({@link
      *       MovementContext#gateSetClears} — FACE-AGNOSTIC: the centered 4/16 plate blocks every crossing
      *       and {@code face} is unused, so the arm serves vertical faces too) → fold a {@code SET_OPEN}
      *       and admit; the toggled state is {@code Shapes.empty()}, passable by construction, so there is
-     *       no post-toggle re-evaluation and no gate analog of the face-vs-travel check;</li>
+     *       no post-toggle re-evaluation and no gate analog of the entry-wall check;</li>
      *   <li>else the break fold ({@link #requireAir}'s tail), unchanged.</li>
      * </ul>
      * Returns the cell's EFFECTIVE descriptor for the caller's remaining within-candidate checks (§5

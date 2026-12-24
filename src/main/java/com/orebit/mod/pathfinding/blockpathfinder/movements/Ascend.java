@@ -33,10 +33,9 @@ import com.orebit.mod.pathfinding.blockpathfinder.SteerView;
  * lip, a 15/16 carpet→full lip — is jumpable in vanilla but was historically unemittable (the documented
  * "one-way plate pocket": Traverse's flat walk caps at the auto-step 9, and this class was strictly one
  * level up). The arm shares every takeoff gate with the +1 arm ({@code MODE_STANDING}, {@code
- * solidFooting}, {@code reducesJump}/{@code noJumpFromBody}), demands jump headroom over BOTH columns
- * (whole-cell conservative, §4 v1 — the source {@code y+3} via the existing {@code HEADROOM_JUMP}
- * pattern, the dest column's own {@code y+3} likewise), applies the §4 residual body rules to the dest
- * (real floor {@code topY} threaded), admits a toggleable OPEN trapdoor dest via {@code
+ * solidFooting}, {@code reducesJump}/{@code noJumpFromBody}), needs room for the body at the landing's
+ * height in both columns ({@link MovementContext#leaveCell} for its own, the §4 residual body rules for the
+ * dest), admits a toggleable OPEN trapdoor dest via {@code
  * requireFloorOrToggle} (jump onto the closing hatch), and is priced like the +1 jump. This is what lets
  * a bot step out of a flush-sunk hatch pocket (and fixes the documented carpet-lip pocket).
  *
@@ -258,8 +257,7 @@ public final class Ascend implements Movement {
             // leaveCell also folds the exit toggle and checks the own head cell, which the body rises through.
             ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, 16 + landTop, srcClear, exitDoorToggle);
             // Landing floor top threaded for the §4 exact-fit body rules (a slab landing under a top-slab
-            // ceiling admits; a plate landing skips its head cell; a toggled hatch uses its closed topY). The
-            // source y+3 jump-headroom cell above stays whole-cell conservative (§4 v1) — plain requireAir.
+            // ceiling admits; a plate landing skips its head cell; a toggled hatch uses its closed topY).
             ctx.requireBodyClearToward(e, nx, uy, nz, dstFlags, d[0], d[1], landTop);
             if (e.valid()) {
                 // Slow-FLOOR surcharge on the landing (soul sand / honey — same rule as Traverse/Diagonal;
@@ -281,7 +279,7 @@ public final class Ascend implements Movement {
      * in {@code (STEP_ASSIST_MAX_RISE, JUMP_RISE]} between two floors at the SAME block level — plate→full
      * 13, carpet→full 15 — jumpable, historically unemittable (the one-way plate pocket). The hoisted
      * takeoff gates (mode / solidFooting / reducesJump / noJumpFromBody / caps) have already run in {@link
-     * #candidates}; jump headroom is demanded over BOTH columns, whole-cell conservative (§4 v1). Split out
+     * #candidates}. Split out
      * (rather than appended to the direction loop) because the +1 arm's own gates {@code continue} out of
      * the direction and must not silence this arm.
      */

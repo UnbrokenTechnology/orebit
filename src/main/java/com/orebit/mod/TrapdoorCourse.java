@@ -19,10 +19,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.Vec3;
 
@@ -122,7 +124,8 @@ public final class TrapdoorCourse {
         CLOSE_PARKOUR,  // SET_CLOSED the only takeoff cell, then a flat 2-gap sprint jump from the plate
         SANDWICH,       // the §9-3b needle: TWO SET_OPENs, thread the 10/16 slot
         EXT_TOGGLE,     // hallwayopen + a one-shot external re-CLOSE after the bot's own toggle lands
-        PARKOUR         // the TAKEOFF family: SET_CLOSED the panel, then jump from the surface it creates
+        PARKOUR,        // the TAKEOFF family: SET_CLOSED the panel, then jump from the surface it creates
+        TIGHT           // the TIGHT family: a winding bedrock passage with doors and trapdoors in the way
     }
 
     /** One trapdoor challenge: a kind + its base grid cell, with start/goal geometry precomputed. */
@@ -144,6 +147,9 @@ public final class TrapdoorCourse {
         int jdy;                    // landing floor cell relative to Y0: 0 flat, +1 rising, -n falling
         boolean expectRefusal;      // NEGATIVE pin: the envelope forbids this jump, so PASS == no route
         int landX, landY;
+        // ---- TIGHT family only ----
+        BlockState[][] cells;       // per passage cell: floor, feet, head and whatever is above
+        int[][] at;                 // per passage cell: x, z
         final List<BlockPos> tds = new ArrayList<>();      // the tile's trapdoor cells…
         final List<Boolean> expectOpen = new ArrayList<>(); // …and the OPEN state each must END in
 
@@ -249,6 +255,43 @@ public final class TrapdoorCourse {
             td(hatchX, Y0, false);      // the takeoff panel must END closed — arriving without it is a FAIL
         }
 
+        /**
+         * A TIGHT trial: a one-wide passage in bedrock. {@code dirs} names the step into each cell after the first
+         * (E, N, S, W), {@code cells} what each cell holds from the floor up. Arriving is the whole test, because
+         * there is no other way through; the openables' states are only traced.
+         */
+        Trial(String name, int baseX, int baseZ, String dirs, BlockState[][] cells) {
+            this.name = name;
+            this.kind = Kind.TIGHT;
+            this.baseX = baseX;
+            this.baseZ = baseZ;
+            this.zc = baseZ + 6;
+            this.hatchX = baseX + 3;
+            this.cells = cells;
+            this.at = new int[cells.length][];
+            int x = baseX + 1, z = zc;
+            for (int i = 0; i < cells.length; i++) {
+                if (i > 0) {
+                    char d = dirs.charAt(i - 1);
+                    x += d == 'E' ? 1 : d == 'W' ? -1 : 0;
+                    z += d == 'S' ? 1 : d == 'N' ? -1 : 0;
+                }
+                at[i] = new int[] {x, z};
+                for (int u = 0; u < cells[i].length; u++) {
+                    if (cells[i][u].hasProperty(BlockStateProperties.OPEN)) {
+                        tds.add(new BlockPos(x, Y0 + u, z));
+                        expectOpen.add(null);
+                    }
+                }
+            }
+            this.minFloorY = Y0 - 4;
+            this.startX = at[0][0] + 0.5;
+            this.startY = Y0 + 1;
+            this.startZ = at[0][1] + 0.5;
+            this.startYaw = yaw(1, 0);
+            this.goal = new BlockPos(x, Y0 + 1, z);
+        }
+
         private void td(int x, int y, boolean endsOpen) {
             tds.add(new BlockPos(x, y, zc));
             expectOpen.add(endsOpen);
@@ -321,6 +364,48 @@ public final class TrapdoorCourse {
             addParkour("pk.bottom.fall3g4", Half.BOTTOM, 4, -3, false); // plate fall3 max     (row fall3 = 4)
             addParkour("pk.top.flat3",      Half.TOP,    3,  0, false); // flush flat max      (row flat = 3)
             addParkour("pk.top.rise2",      Half.TOP,    2, +1, false); // flush rise max      (row rise = 2)
+
+            // ---- the TIGHT family (2026-12-24): toggles through the bot's own body, corners, low ceilings ----
+            Direction n = Direction.NORTH, e = Direction.EAST, s = Direction.SOUTH, w = Direction.WEST;
+            BlockState[] o = {STONE, AIR, AIR}, tall = {STONE, AIR, AIR, AIR};
+            Half top = Half.TOP, bottom = Half.BOTTOM;
+            // A door that opens across the way out of a corner: open it, step into its space, close it, go on.
+            tight("door.corner.n", "EENN", o, o, door(e, n), o, o);
+            tight("door.corner.s", "EESS", o, o, door(e, s), o, o);
+            tight("door.farwall", "EEEE", o, o, door(w, n), o, o);
+            tight("door.sbend", "EENNEE", o, o, door(e, n), o, door(s, e), o, o);
+            // An open panel on the far wall: it closes through the shins, the waist, the neck, and over the head.
+            tight("far.feet.bottom", "EEEE", o, o, cell(on(e, bottom), AIR), o, o);
+            tight("far.feet.top", "EEEE", o, o, cell(on(e, top), AIR), o, o);
+            tight("far.head.bottom", "EEEE", o, o, cell(AIR, on(e, bottom)), o, o);
+            tight("far.head.top", "EEEE", o, o, cell(AIR, on(e, top)), o, o);
+            tight("far.both", "EEEE", o, o, cell(on(e, top), on(e, bottom)), o, o);
+            tight("far.twice", "EEEEE", o, o, cell(on(e, top), AIR), cell(AIR, on(e, bottom)), o, o);
+            // Corners: the panel is on the wall the bot has to turn to.
+            tight("corner.feet.top", "EENN", o, o, cell(on(n, top), AIR), o, o);
+            tight("corner.head.bottom", "EESS", o, o, cell(AIR, on(s, bottom)), o, o);
+            tight("corner.opensfar", "EENN", o, o, cell(td(w, false, top), AIR), o, o);
+            tight("corner.pair", "EENNE", o, o, cell(td(s, false, top), AIR), cell(AIR, td(s, false, bottom)), o, o);
+            // Heights: up from a plate and over a panel under a two-high ceiling, and on under flush hatches.
+            BlockState plate = iron(td(n, false, bottom));
+            tight("lip.low", "EEEE", o, o, new BlockState[] {plate, AIR, AIR}, o, o);
+            tight("pit.panel.out", "EEEE", o, o, new BlockState[] {iron(on(e, top)), AIR, AIR}, o, o);
+            // Down past a panel on the near wall: the servo would stop on its edge, so no route may be offered.
+            tight("pit.panel.in", "EEEE", o, o, new BlockState[] {iron(on(w, top)), AIR, AIR}, o, o);
+            trials.get(trials.size() - 1).expectRefusal = true;
+            BlockState hatch = iron(td(n, false, top));
+            tight("flush.run", "EEEEEE", o, o, cell(AIR, hatch), cell(AIR, hatch), cell(AIR, hatch), o, o);
+            tight("step.under.hatch", "EEEE", tall, new BlockState[] {STONE, AIR, AIR, hatch},
+                    new BlockState[] {STONE, STONE, AIR, AIR}, tall, tall);
+            tight("plate.steps", "EEEE", o, o, cell(iron(td(n, false, bottom)), AIR), o, o);
+        }
+
+        void tight(String name, String dirs, BlockState[]... cells) {
+            int i = trials.size();
+            int row = i / COLS;
+            int col = i % COLS;
+            if ((row & 1) == 1) col = COLS - 1 - col;
+            trials.add(new Trial(name, BASE_X + col * STRIDE, BASE_Z + row * STRIDE, dirs, cells));
         }
 
         void addParkour(String name, Half half, int gap, int jdy, boolean expectRefusal) {
@@ -525,7 +610,7 @@ public final class TrapdoorCourse {
         String worldStateFailure(Trial tr) {
             for (int i = 0; i < tr.tds.size(); i++) {
                 boolean open = openAt(tr.tds.get(i));
-                if (open != tr.expectOpen.get(i)) {
+                if (tr.expectOpen.get(i) != null && open != tr.expectOpen.get(i)) {
                     return "trapdoor " + tr.tds.get(i).toShortString() + " is "
                             + (open ? "OPEN" : "CLOSED") + ", expected "
                             + (tr.expectOpen.get(i) ? "OPEN" : "CLOSED");
@@ -547,7 +632,7 @@ public final class TrapdoorCourse {
 
         boolean openAt(BlockPos pos) {
             BlockState s = level.getBlockState(pos);
-            return s.getBlock() instanceof TrapDoorBlock && s.getValue(BlockStateProperties.OPEN);
+            return s.hasProperty(BlockStateProperties.OPEN) && s.getValue(BlockStateProperties.OPEN);
         }
 
         String tdStates(Trial tr) {
@@ -584,7 +669,7 @@ public final class TrapdoorCourse {
                 trace.write(String.format(Locale.ROOT,
                         "T %-12s %3d  %.3f %.3f %.3f | %.4f %.4f | %d | %.1f | td=%s | %s\n",
                         tr.name, attemptTicks, x, y, z, spd, v.y,
-                        grnd ? 1 : 0, bot.getHealth(), tds, move));
+                        grnd ? 1 : 0, bot.getHealth(), tds, move + (bot.getPose() == Pose.STANDING ? "" : " " + bot.getPose())));
             } catch (IOException ignored) { }
             prevX = x;
             prevZ = z;
@@ -702,6 +787,16 @@ public final class TrapdoorCourse {
                     set(tr.hatchX, Y0, zc, td(Direction.EAST, true, tr.tdHalf));
                     break;
                 }
+                case TIGHT: {
+                    boxOf(BEDROCK, bx, bx + 9, Y0 - 3, Y0 + 5, zc - 5, zc + 5);
+                    for (int i = 0; i < tr.cells.length; i++) {
+                        for (int u = 0; u < tr.cells[i].length; u++) {
+                            // no neighbour updates: a door's lower half would pop before the upper one is there
+                            level.setBlock(new BlockPos(tr.at[i][0], Y0 + u, tr.at[i][1]), tr.cells[i][u], 2 | 16);
+                        }
+                    }
+                    break;
+                }
                 default: { // SANDWICH
                     // 2-tall boxed corridor; ONE column holds closed-TOP (feet, facing NORTH -> opens south)
                     // AND closed-BOTTOM (head, facing SOUTH -> opens north): opposite + perpendicular, the
@@ -736,6 +831,34 @@ public final class TrapdoorCourse {
                     .setValue(BlockStateProperties.OPEN, open)
                     .setValue(BlockStateProperties.HALF, half)
                     .setValue(BlockStateProperties.WATERLOGGED, false);
+        }
+
+        /** An open oak panel on the {@code wall} side of its cell. */
+        static BlockState on(Direction wall, Half half) {
+            return td(wall.getOpposite(), true, half);
+        }
+
+        static BlockState iron(BlockState oak) {
+            return Blocks.IRON_TRAPDOOR.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, oak.getValue(BlockStateProperties.HORIZONTAL_FACING))
+                    .setValue(BlockStateProperties.OPEN, oak.getValue(BlockStateProperties.OPEN))
+                    .setValue(BlockStateProperties.HALF, oak.getValue(BlockStateProperties.HALF));
+        }
+
+        static BlockState[] cell(BlockState feet, BlockState head) {
+            return new BlockState[] {STONE, feet, head};
+        }
+
+        /** A cell with a closed door whose panel swings from the wall behind {@code facing} to the {@code opened} one. */
+        static BlockState[] door(Direction facing, Direction opened) {
+            BlockState d = Blocks.OAK_DOOR.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                    .setValue(BlockStateProperties.OPEN, false)
+                    // hinge right: open, the panel stands on the wall to the right of the facing; left: to the left
+                    .setValue(BlockStateProperties.DOOR_HINGE, opened == facing.getClockWise()
+                            ? DoorHingeSide.RIGHT : DoorHingeSide.LEFT);
+            return new BlockState[] {STONE, d.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER),
+                    d.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER)};
         }
 
         /** Solid stone fill over the inclusive box. */

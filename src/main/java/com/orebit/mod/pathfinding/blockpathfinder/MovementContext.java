@@ -1019,8 +1019,8 @@ public final class MovementContext {
      * crossing: its blocked face is UP/DOWN while travel is horizontal, so the face rule alone never fires)
      * and the vertical family's {@link #trapdoorSetClearsVertical}. True iff {@code doors.toggle} is on, the
      * cell is a hand-toggleable CLOSED trapdoor, and it holds no fluid (§10: waterlogged trapdoor cells stay
-     * conservative walls). The horizontal caller must still run the §5 face-vs-travel check on the OPENED
-     * panel ({@link #panelParallel}) — a panel that would lie ACROSS travel refuses the toggle.
+     * conservative walls). The horizontal caller must still check that the OPENED panel stays off the entry
+     * wall ({@link #openPanelClears}).
      */
     public boolean toggleableClosedTrapdoor(long d) {
         return caps.mayToggleDoors() && NavBlock.isTrapdoor(d) && !NavBlock.trapdoorOpen(d)

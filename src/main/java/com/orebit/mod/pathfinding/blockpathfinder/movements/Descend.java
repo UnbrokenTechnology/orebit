@@ -183,10 +183,10 @@ public final class Descend implements Movement {
                 }
                 // new feet — dest door lower half (read-once: the ring resident's descriptor AND flags word,
                 // so a break fold here resolves nothing for its gravity gate / fluid tier-0b).
-                // From a full block the body comes in ABOVE this cell, so a trapdoor panel on its near wall ends
-                // under the feet and the bot steps over it. A door is two cells tall and still counts.
-                boolean stepsOver = startTopY >= 16 && NavBlock.isTrapdoor(feetD);
-                e.requireAirToward(nx, y, nz, stepsOver ? MovementContext.EDGE_NONE : entryEdge, feetD, feetFlags);
+                // An open trapdoor on the near wall is refused although the body crosses above it: it only drops past
+                // the panel within 0.0125 of the cell's centre, and SteerControl.arriveOnTarget stops up to 0.15 short
+                // (TrapdoorCourse pit.panel.in: parked on the panel's edge for good).
+                e.requireAirToward(nx, y, nz, entryEdge, feetD, feetFlags);
             }
             if (e.valid()) {
                 // Slow-FLOOR surcharge on the landing (same rule as Traverse/Diagonal; a PLACED step-down

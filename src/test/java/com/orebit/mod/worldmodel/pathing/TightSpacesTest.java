@@ -155,6 +155,9 @@ public class TightSpacesTest {
                 }
             }
             double land = tops(w, cx + dx, cz + dz, h - 2.01, h, none).stream().mapToDouble(d -> d).max().orElse(Double.NaN);
+            // The bot stops up to 0.15 short of the centre (SteerControl.COLUMN_DEADBAND) and must drop from there too.
+            if (n == 1 && land < h - EPS
+                    && !free(w, body(cx + .85 * dx, land, cz + .85 * dz, h - land), in)) continue;
             if (!Double.isNaN(land) && free(w, body(cx + dx, land, cz + dz, 1.8), none)) ends.add(land);
         }
         return ends;
