@@ -303,7 +303,9 @@ systematically penalizes B — **counterbalance the order and prefer the settled
 - **Waterlogged trapdoor swim modeling** — cells stay conservative walls to the swim family (the §8b
   type-source optimism is the other half of this).
 - **Dropping past a panel on the near wall** (§4): needs an arrival servo that aims at the middle of the free space.
-- **Crawling as a route**: closing a hatch on oneself to crawl under an open panel or into a low cell is not planned.
+- **Crawling as a route** (owner ruling 2026-12-24): closing a hatch on oneself changes the node: same cell, now PRONE.
+  Today the crawl happens inside one step that must end upright, so a 1-tall hole on land is never entered. Needs an
+  in-place close (STANDING to PRONE), a dry prone step and a stand-up; every PRONE move but `Surface` is water-only.
   One random corridor in 5,000 also needs two plates closed at once (`TightSpacesTest`).
 - **Region-tier capability/cost awareness of openables** — flood CONNECTIVITY is handled (§8b), but
   fragments remain capability-blind (an iron door reads the same as an oak one — the capsSig
