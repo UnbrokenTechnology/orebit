@@ -57,8 +57,6 @@ public final class Descend implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a ground step-down — only while upright
-        final long startDesc = ctx.nodeFloorDesc();
-        final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
         for (int i = 0; i < CARDINALS.length; i++) {
             int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (MovementContext.ringFloorPacked)
             // §2b door EXIT (shared with Traverse / Ascend): if the bot STANDS in an intact door whose panel
@@ -178,6 +176,7 @@ public final class Descend implements Movement {
                 if (!walkProven) {
                     // Head clearance stepping off: the body crosses at the START floor's height (§4), so from a
                     // ≤3/16 plate it never reaches this cell, and a flush hatch overhead is no obstacle.
+                    int startTopY = ctx.nodeTopY();
                     if (startTopY > 3) e.requireUpperBodyToward(nx, y + 2, nz, entryEdge, startTopY);
                     e.requireAirToward(nx, y + 1, nz, entryEdge); // transit feet / new head — dest door upper half
                 }

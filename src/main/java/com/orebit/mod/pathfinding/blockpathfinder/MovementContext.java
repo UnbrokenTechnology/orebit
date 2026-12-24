@@ -906,6 +906,10 @@ public final class MovementContext {
      */
     public void setCurrentDoorEdge() {
         long feet = nodeFeetDesc;
+        if (NavBlock.openable(feet | nodeHeadDesc) == 0) { // no door, trapdoor or gate around the body
+            currentDoorEdge = currentHeadEdge = EDGE_NONE;
+            return;
+        }
         // State-agnostic: ANY intact door in the feet cell registers its blocked edge (doorBlockedEdge already
         // encodes open/closed); an OPEN trapdoor registers its panel face (always a cardinal when open — a
         // closed trapdoor's UP/DOWN face never constrains a horizontal exit and no standing node carries one
@@ -1148,7 +1152,8 @@ public final class MovementContext {
      * byte-identical to the historical door-only decision.
      */
     public int exitDoorDecision(int x, int y, int z, int dx, int dz) {
-        return exitDoorDecision(x, y, z, dx, dz, 0);
+        // Off every panel (both edges -1), nearly always: one compare, small enough to inline into every move.
+        return (currentDoorEdge & currentHeadEdge) == EDGE_NONE ? EXIT_CLEAR : exitDoorDecision(x, y, z, dx, dz, 0);
     }
 
     /**
@@ -1177,6 +1182,11 @@ public final class MovementContext {
             exitHeadToggle = true;
         }
         return exitFeetToggle || exitHeadToggle ? EXIT_TOGGLE : EXIT_CLEAR;
+    }
+
+    /** The top (sixteenths) of the floor the bot stands on; 16 when it stands on none. */
+    public int nodeTopY() {
+        return standable(nodeFloorDesc) ? topYOf(nodeFloorDesc) : 16;
     }
 
     private static final int NO_LIFT_LIMIT = Integer.MAX_VALUE;
@@ -1213,6 +1223,12 @@ public final class MovementContext {
      */
     public void leaveCell(EditScratch e, int x, int y, int z, int dx, int dz, int from, int to,
                           boolean aboveClear, boolean exitToggle) {
+        if (to > from || exitToggle) riseAndLeave(e, x, y, z, dx, dz, from, to, aboveClear, exitToggle);
+    }
+
+    /** {@link #leaveCell}'s rare part, kept apart so that the check in front of it inlines. */
+    private void riseAndLeave(EditScratch e, int x, int y, int z, int dx, int dz, int from, int to,
+                              boolean aboveClear, boolean exitToggle) {
         if (exitToggle) foldExitDoorToggle(e, x, y, z);
         if (to <= from) return;
         if (exitToggle && to > exitLiftLimit) {
@@ -1226,6 +1242,11 @@ public final class MovementContext {
                 && !(Ascend.JUMP_CLEAR_TAKEOFF && nodeJumpClearProves(x, y, z))) {
             e.requireUpperBodyToward(x, y + 3, z, exit, to - 16);
         }
+    }
+
+    private boolean panelOnCorner(int dx, int dz) {
+        int ex = ordinalOf(dx, 0), ez = ordinalOf(0, dz);
+        return currentDoorEdge == ex || currentDoorEdge == ez || currentHeadEdge == ex || currentHeadEdge == ez;
     }
 
     /**
@@ -1250,9 +1271,7 @@ public final class MovementContext {
      * column over the corner {@code (dx,dz)}. A panel on either of the two edges it crosses stops it.
      */
     public boolean leavesDiagonally(int dx, int dz, int from, int to) {
-        int ex = ordinalOf(dx, 0), ez = ordinalOf(0, dz);
-        if (currentDoorEdge != EDGE_NONE && (currentDoorEdge == ex || currentDoorEdge == ez)) return false;
-        if (currentHeadEdge != EDGE_NONE && (currentHeadEdge == ex || currentHeadEdge == ez)) return false;
+        if ((currentDoorEdge & currentHeadEdge) != EDGE_NONE && panelOnCorner(dx, dz)) return false;
         return to <= from || to <= 3 || bodyPassable(nodeHeadDesc) || NavBlock.isDoor(nodeHeadDesc)
                 || ceilingAdmits(nodeHeadDesc, to);
     }
