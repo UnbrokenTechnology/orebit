@@ -96,6 +96,45 @@ class ShellScanTest {
     }
 
     /**
+     * The search memory is kept per thread and reused. A search on a thread that has just filled it must do exactly what
+     * it does on a new thread, whose memory is all zeros.
+     */
+    @Test
+    void theSameSearchTwiceIsTheSameSearch() throws InterruptedException {
+        FloodScenes.Scene lake = FloodScenes.all().get("LAKE");
+        NavGridView lakeGrid = lake.build();
+        StringBuilder differ = new StringBuilder();
+        for (int seed = 1; seed <= 12; seed++) {
+            Random r = new Random(seed * 7919L);
+            FloodScenes.BlockFn water = deepWater(r), land = randomLand(seed);
+            BlockPos a = randomWater(water, r), b = randomWater(water, r), c = randomFloor(land, r), d = randomFloor(land, r);
+            NavGridView[] grids = {FloodScenes.build(water), FloodScenes.build(land, -3, 2)};
+            BlockPos[][] ends = {{a, b}, {c, d}};
+            for (int k = 0; k < 2; k++) {
+                final NavGridView g = grids[k];
+                final BlockPos from = ends[k][0], to = ends[k][1];
+                String[] fresh = new String[1];
+                Thread t = new Thread(() -> fresh[0] = outcome(g, from, to));
+                t.start();
+                t.join();
+                search(lakeGrid, lake.start(), lake.goal(), lake.caps(), true);
+                String used = outcome(g, from, to);
+                if (!used.equals(fresh[0])) {
+                    differ.append(k == 0 ? "\nwater " : "\nland ").append(seed).append(": new thread ").append(fresh[0])
+                            .append(", used thread ").append(used);
+                }
+            }
+        }
+        assertEquals("", differ.toString());
+    }
+
+    private static String outcome(NavGridView g, BlockPos from, BlockPos to) {
+        BlockPathPlan plan = search(g, from, to, FloodScenes.MOVE_CAPS, true);
+        return BlockPathfinder.lastExpansions() + " nodes, " + BlockPathfinder.lastShellRefused() + " refused, cost "
+                + (plan == null ? "none" : plan.cost());
+    }
+
+    /**
      * STUDY CASE, kept to be improved (picture and explanation: internal_docs/STUDY-shell-scan-detour.html). The worst
      * of 600 random deep-water routes: 86% dearer with the scan, string pulling included. The way out is a 3x3 hole 9
      * blocks straight west of the start while the goal is mostly north, so the swim to it is refused; feeling along the

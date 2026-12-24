@@ -628,7 +628,7 @@ public final class BlockPathfinder {
         int count;
 
         // ---- shell scan: a second edge into a row whose cheapest one is, or may be, gated (Relaxer.keepBoth) ----
-        boolean keepsAlts;     // altG and aim are only kept up from the first interior cell on (Relaxer.noteInterior)
+        boolean keepsAlts;     // altG is only kept up from the first interior cell on (Relaxer.noteInterior)
         float[] altG;          // +inf = none
         int[] altParent, altMove;
         float[] altStep;
@@ -1741,9 +1741,11 @@ public final class BlockPathfinder {
             final int par = nodes.parent[current];
             nodes.hmin[current] = par < 0 ? h : Math.min(nodes.hmin[par], h);
             nodes.shell[current] |= S_DONE | S_CLOSED;
+            // Always, not only once an interior cell is known: edge() asks for the parent's aim from the first pop on,
+            // and the array still holds what the thread's last search left there.
+            nodes.aim[current] = Float.NaN;
             if (interiorSeen) {
                 nodes.altG[current] = Float.POSITIVE_INFINITY;
-                nodes.aim[current] = Float.NaN;
                 bestProgress = 0f;
             }
         }
@@ -1754,7 +1756,6 @@ public final class BlockPathfinder {
             interiorSeen = true;
             nodes.keepsAlts = true;
             Arrays.fill(nodes.altG, 0, nodes.count, Float.POSITIVE_INFINITY);
-            Arrays.fill(nodes.aim, 0, nodes.count, Float.NaN);
         }
 
         /** All moves of the current node are known. */
