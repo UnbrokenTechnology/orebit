@@ -1078,7 +1078,7 @@ public final class BlockPathfinder {
     /**
      * As above, additionally threading the region-informed cost-to-goal heuristic {@code regionField} (see the
      * {@code (…, baseline, regionField)} overload). {@code null} {@code regionField} is byte-identical to the
-     * pre-region-heuristic search. Uses the {@link #DEFAULT_GOAL_TOL_XZ default} goal tolerance.
+     * pre-region-heuristic search. Ends on the exact goal cell ({@link Arrival#EXACT}).
      */
     public static BlockPathPlan findPath(NavGridView grid, BlockPos startFloor, BlockPos goalFloor,
                                          BotCaps caps, RegionBound confineBound, RegionBound cuboidBound,
@@ -1087,29 +1087,19 @@ public final class BlockPathfinder {
                                          com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField) {
         return findPath(grid, startFloor, goalFloor, caps, confineBound, cuboidBound, inventory,
                 startModeOverride, baseline, budgetNanos, regionField,
-                DEFAULT_GOAL_TOL_XZ, DEFAULT_GOAL_TOL_Y);
+                Arrival.EXACT);
     }
 
-    /** The historical goal-arrival tolerance: within 1 block horizontally / 2 vertically counts as reached —
-     *  right for "get NEAR this cell" goals (window portals, follow, mining reach). Callers whose "done" is
-     *  standing ON the exact cell (drop pickup) pass 0/0 instead (s52: the tolerance is the CALLER's
-     *  definition of done, not the search's — the reached-vs-done decoupling). */
-    public static final int DEFAULT_GOAL_TOL_XZ = 1;
-    public static final int DEFAULT_GOAL_TOL_Y = 2;
-
     /**
-     * As above with an explicit goal-arrival tolerance ({@code goalTolXZ}/{@code goalTolY} — the Chebyshev
-     * box around {@code goalFloor} whose entry ends the search). This is the deepest overload — every other
-     * delegates here. {@code (1, 2)} reproduces the historical behaviour byte-for-byte; {@code (0, 0)} makes
-     * the search land ON the exact goal cell (drop collection — standing adjacent leaves the item outside
-     * the pickup box, the stare-at-the-drop bug).
+     * As above with an explicit {@link Arrival}: which cells end the search. This is the deepest overload, every
+     * other one delegates here with {@link Arrival#EXACT}: the search ends on the goal cell and nowhere else.
      */
     public static BlockPathPlan findPath(NavGridView grid, BlockPos startFloor, BlockPos goalFloor,
                                          BotCaps caps, RegionBound confineBound, RegionBound cuboidBound,
                                          MovementContext.InventoryView inventory, int startModeOverride,
                                          EditSnapshot baseline, long budgetNanos,
                                          com.orebit.mod.pathfinding.regionpathfinder.RegionCostField regionField,
-                                         int goalTolXZ, int goalTolY) {
+                                         Arrival arrival) {
         final long t0 = System.nanoTime();
         LAST_EXPANSIONS_TL.get()[0] = 0; // reset the instrumentation seam (covers the early no-start-ground return)
         LAST_PARTIAL_TL.get()[0] = false;
@@ -1230,7 +1220,7 @@ public final class BlockPathfinder {
             if (shell && (nodes.poppedF != nodes.f[current] || (nodes.shell[current] & S_CLOSED) != 0)) continue;
 
             int cx = nodes.x[current], cy = nodes.y[current], cz = nodes.z[current];
-            if (isGoal(cx, cy, cz, gx, gy, gz, goalTolXZ, goalTolY)) {
+            if (arrival.at(cx, cy, cz, gx, gy, gz)) {
                 reachedRow = current;
                 break;
             }
@@ -2034,10 +2024,6 @@ public final class BlockPathfinder {
             trace("  C " + MovementRegistry.TIER1.get(move).getClass().getSimpleName()
                     + " " + x + " " + y + " " + z + " cost=" + String.format("%.2f", cost) + " " + outcome);
         }
-    }
-
-    private static boolean isGoal(int x, int y, int z, int gx, int gy, int gz, int tolXZ, int tolY) {
-        return Math.abs(x - gx) <= tolXZ && Math.abs(z - gz) <= tolXZ && Math.abs(y - gy) <= tolY;
     }
 
     /** Bias added to Y before packing it into {@link #key} so the (often-negative) world Y lands in the

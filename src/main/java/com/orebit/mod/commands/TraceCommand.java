@@ -1,5 +1,7 @@
 package com.orebit.mod.commands;
 
+import com.orebit.mod.AllyBotEntity;
+import com.orebit.mod.pathfinding.Destination;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -42,7 +44,7 @@ public final class TraceCommand implements BotCommand {
         bot.then(Commands.literal("trace")
                 .executes(ctx -> OrebitCommands.act(ctx, (b, player, source) -> {
                     // goalFloor = the block the caller stands ON (feet cell .below()) — /bot come's goal.
-                    String path = b.traceTo(player.blockPosition().below());
+                    String path = b.traceTo(Destination.near(player.blockPosition(), AllyBotEntity.BESIDE_DIST));
                     CommandFeedback.send(source, "A* trace written to " + path);
                 }))
                 .then(Commands.argument("pos1", BlockPosArgument.blockPos())
@@ -50,7 +52,7 @@ public final class TraceCommand implements BotCommand {
                             BlockPos to = goalFloorOf(ctx, "pos1");
                             return OrebitCommands.act(ctx, (b, player, source) ->
                                     CommandFeedback.send(source, "A* trace (start=bot, goal=" + compact(to)
-                                            + ") written to " + b.traceTo(to)));
+                                            + ") written to " + b.traceTo(Destination.onFloor(to))));
                         })
                         .then(Commands.argument("pos2", BlockPosArgument.blockPos())
                                 .executes(ctx -> {
@@ -59,7 +61,7 @@ public final class TraceCommand implements BotCommand {
                                     return OrebitCommands.act(ctx, (b, player, source) ->
                                             CommandFeedback.send(source, "A* trace (start=" + compact(from)
                                                     + ", goal=" + compact(to) + ") written to "
-                                                    + b.traceTo(from, to)));
+                                                    + b.traceTo(from, Destination.onFloor(to))));
                                 }))));
     }
 

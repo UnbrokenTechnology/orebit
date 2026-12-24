@@ -722,7 +722,7 @@ public final class VineBridgeCourse {
             }
             if (!issued) {
                 issued = true;
-                bot.comeTo(goal, 0.75, 0.75, 0); // exact: reach the precise cell (the GotoCommand form)
+                bot.goTo(goal); // exact: reach the precise cell (the GotoCommand form)
                 return;
             }
             ticks++;

@@ -1,5 +1,7 @@
 package com.orebit.mod.worldmodel.pathing;
 
+import com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan;
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -603,16 +605,21 @@ public class PathfinderBenchmark {
         }
     }
 
+    /** The one search of SETUP ({@code bound} null) and SETUP_MACRO: done at its first node. */
+    static BlockPathPlan setupSearch(NavGridView grid, RegionBound bound) {
+        return BlockPathfinder.findPath(grid, SETUP_START, SETUP_GOAL, BotCaps.BREAK_PLACE, null, bound, null,
+                BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.WAYPOINT);
+    }
+
     /**
      * Setup-time (NOT measured) shape check for SETUP/SETUP_MACRO: the search must FIND immediately
      * (start already inside the arrival tolerance) with ZERO expansions and an EMPTY plan — if any
-     * expansion happens, the scenario is no longer a pure per-search-setup probe (an isGoal-tolerance or
+     * expansion happens, the scenario is no longer a pure per-search-setup probe (an arrival-rule or
      * geometry change would surface here, not as a silent drift in what the number means). {@code bound}
      * is the cuboid growth cap of the arm under test (null = SETUP, the corridor = SETUP_MACRO).
      */
     private void setupSanityDryRun(RegionBound bound) {
-        var plan = BlockPathfinder.findPath(new NavGridView(0, freshChunks),
-                SETUP_START, SETUP_GOAL, BotCaps.BREAK_PLACE, null, bound, null);
+        var plan = setupSearch(new NavGridView(0, freshChunks), bound);
         int expansions = BlockPathfinder.lastExpansions();
         System.out.println("[PathfinderBenchmark] " + scenario + " sanity: found=" + (plan != null)
                 + " expansions=" + expansions + " planSize=" + (plan == null ? -1 : plan.size()));
@@ -699,8 +706,8 @@ public class PathfinderBenchmark {
     static final BlockPos SHORT_START = new BlockPos(8, 0, 8);
     static final BlockPos SHORT_GOAL = new BlockPos(36, 0, 8);
 
-    // --- SETUP geometry: the goal sits INSIDE isGoal's arrival tolerance of the start (within 1
-    //     horizontally on both axes, 0 vertically), so the very first pop — the start node — terminates
+    // --- SETUP geometry: the goal is one cell away diagonally and near is enough for it
+    //     (Arrival.WAYPOINT, as for a window target), so the very first pop — the start node — terminates
     //     the search before a single expansion is counted or a single candidate is relaxed. The goal is
     //     deliberately OFFSET (9,0,9), not equal to the start: start==goal degenerates primaryAxis and the
     //     goal-probe's far-face exclusion (domDelta == 0 → exclude nothing), whereas the offset keeps both
@@ -1612,15 +1619,13 @@ public class PathfinderBenchmark {
                 break;
             case KIND_SETUP:
                 // Pure per-search setup: fresh view + context/scratch construction, first pop terminates
-                // (goal inside the arrival tolerance). No corridor → no cuboid view, no goal probe.
-                bh.consume(BlockPathfinder.findPath(new NavGridView(0, freshChunks),
-                        SETUP_START, SETUP_GOAL, BotCaps.BREAK_PLACE, null));
+                // (the start is near enough). No corridor → no cuboid view, no goal probe.
+                bh.consume(setupSearch(new NavGridView(0, freshChunks), null));
                 break;
             case KIND_SETUP_MACRO:
                 // Production-shaped setup: confineBound null + cuboidBound set (the live window replan's
                 // parameter shape) → ALSO pays NavGridCuboidsView construction + GoalForcedCost.probe.
-                bh.consume(BlockPathfinder.findPath(new NavGridView(0, freshChunks),
-                        SETUP_START, SETUP_GOAL, BotCaps.BREAK_PLACE, null, SETUP_CORRIDOR, null));
+                bh.consume(setupSearch(new NavGridView(0, freshChunks), SETUP_CORRIDOR));
                 break;
             default:
                 bh.consume(BlockPathfinder.findPath(grid, start, goal, caps, corridor));

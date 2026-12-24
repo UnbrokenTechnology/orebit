@@ -12,8 +12,8 @@ simple goal, not from an elaborate command grammar.
 |:--------|:-------------|
 | `/bot spawn` | Respawn a dead or missing bot. Your bot is spawned for you automatically when you join, so this is the recovery hatch — it refuses while a live bot already exists. Inventory is lost exactly as it would be on a rejoin. |
 | `/bot follow` | Follow you around, keeping pace and pathing over whatever terrain you cross. |
-| `/bot come` | Path to your current position once, then stop. |
-| `/bot goto <x> <y> <z>` | Path to a specific block coordinate. |
+| `/bot come` | Path to a spot beside you once, then stop. |
+| `/bot goto <x> <y> <z>` | Path to exactly this block, and stop only once standing in it. |
 | `/bot stay` | Hold position — stop following or pathing. |
 | `/bot roam [radius]` | Send the bot off to explore by itself. It picks a random spot nearby, walks there, and picks another — always preferring the ones that take it *further* from where you set it loose, so it works its way outward instead of pacing in circles. `[radius]` (default 512 blocks) is how far from that starting point it may get; once it reaches the edge it prowls around the rim. It keeps going until you call it off with `/bot stay` or `/bot follow`. **It will not walk off a cliff** — see below. |
 | `/bot here` | The escape hatch: **teleport** the bot to you and resume following. For when pathfinding genuinely can't reach — a sealed area, a gap it can't yet bridge — rather than an everyday recall. |

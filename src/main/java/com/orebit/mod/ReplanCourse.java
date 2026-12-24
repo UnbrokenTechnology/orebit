@@ -778,7 +778,7 @@ public final class ReplanCourse {
                 int target = index == 0 ? WARMUP_TICKS : SETTLE_TICKS;
                 if (++settleTicks < target) return;
                 settling = false;
-                bot.comeTo(tr.goal, 0.75, 0.75, 0); // exact: reach the precise cell (the GotoCommand form)
+                bot.goTo(tr.goal); // exact: reach the precise cell (the GotoCommand form)
                 return;
             }
 
@@ -960,7 +960,7 @@ public final class ReplanCourse {
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
                     justRetried = true; // the re-issue clears the plan — not a DROP
-                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                    bot.goTo(tr.goal);
                     return;
                 }
                 record(tr, "FAIL", "nav gave up (no route offered)");

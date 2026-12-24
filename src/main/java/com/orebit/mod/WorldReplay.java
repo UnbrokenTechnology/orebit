@@ -60,9 +60,6 @@ public final class WorldReplay {
     private static final double START_X = 14.0, START_Y = -56.0, START_Z = 1.0;
     /** Mirrors {@code /bot goto -3 -56 1}: the exact target block. */
     private static final BlockPos GOAL = new BlockPos(-3, -56, 1);
-    /** goto's exact arrival tolerance (see {@code GotoCommand}). */
-    private static final double ARRIVE_DIST = 0.75, ARRIVE_Y = 0.75;
-    private static final int GOAL_TOL = 0;
 
     /** Ticks to let the world settle (nav grid build around start/goal) before issuing the goto. */
     private static final int WARMUP_TICKS = 120;
@@ -163,7 +160,7 @@ public final class WorldReplay {
                 if (++settleTicks < WARMUP_TICKS) return;
                 settling = false;
                 dumpFailureLayout();   // one-time ground-truth block + bubble + nav dump around the eject spot
-                bot.comeTo(GOAL, ARRIVE_DIST, ARRIVE_Y, GOAL_TOL);   // /bot goto -3 -56 1
+                bot.goTo(GOAL);   // /bot goto -3 -56 1
                 try { trace.write("  GOTO issued at tick 0\n"); } catch (IOException ignored) { }
                 return;
             }
@@ -205,7 +202,7 @@ public final class WorldReplay {
             if (bot.navigator().navGaveUp()) {
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
-                    bot.comeTo(GOAL, ARRIVE_DIST, ARRIVE_Y, GOAL_TOL);
+                    bot.goTo(GOAL);
                     return;
                 }
                 finishResult("FAIL", "nav gave up", "no route offered");

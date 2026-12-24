@@ -207,7 +207,7 @@ public final class PlanExecutor {
                 BlockPathPlan plan = BlockPathfinder.findPath(grid, req.startFloor(), req.target(),
                         req.caps(), null, req.cuboidCap(), req.inventory(), req.startMode(),
                         req.baseline(), req.budgetNanos(), req.field(),
-                        req.goalTolXZ(), req.goalTolY());
+                        req.arrival());
                 job.handle.complete(plan, plan != null && BlockPathfinder.lastWasPartial(),
                         BlockPathfinder.lastExpansions(), BlockPathfinder.lastWasBudgetHit(),
                         plan == null ? BlockPathfinder.lastRealizedCrossings() : null);

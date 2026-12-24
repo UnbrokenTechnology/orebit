@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -252,11 +253,11 @@ public final class LadderShaftCourse {
                 // silent: the region cascade dumps its skeleton, the block A* dumps every expansion.
                 if (System.getProperty("orebit.ladder.trace") != null) {
                     OrebitCommon.LOGGER.info("[Orebit/ladder] rtrace -> {}", bot.regionTraceTo(goal.below()));
-                    OrebitCommon.LOGGER.info("[Orebit/ladder] trace  -> {}", bot.traceTo(goal.below()));
+                    OrebitCommon.LOGGER.info("[Orebit/ladder] trace  -> {}", bot.traceTo(Destination.block(goal)));
                     finish("TRACE ONLY (no drive)");
                     return;
                 }
-                bot.comeTo(goal, 0.75, 0.75, 0); // exact: reach the precise cell (the GotoCommand form)
+                bot.goTo(goal); // exact: reach the precise cell (the GotoCommand form)
                 return;
             }
             ticks++;

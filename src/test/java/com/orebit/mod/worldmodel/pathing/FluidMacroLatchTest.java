@@ -1,5 +1,6 @@
 package com.orebit.mod.worldmodel.pathing;
 
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -115,10 +116,10 @@ class FluidMacroLatchTest {
 
             BlockPathPlan beside = BlockPathfinder.findPath(
                     buildShaftBesideStream(true, true), START, GOAL, BREAK_ONLY, CORRIDOR, CORRIDOR, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             BlockPathPlan noWater = BlockPathfinder.findPath(
                     buildShaftBesideStream(false, true), START, GOAL, BREAK_ONLY, CORRIDOR, CORRIDOR, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             assertNotNull(beside, "the bedrock-confined shaft is the only route — the search must find it");
             assertNotNull(noWater);
             assertEquals(6, countMineDowns(beside), "exact goal tolerance digs the full six-level chain");
@@ -157,7 +158,7 @@ class FluidMacroLatchTest {
             BlockPathfinder.MACRO_MOVES = true;
             BlockPathPlan macro = BlockPathfinder.findPath(
                     buildShaftBesideStream(true, false), START, GOAL, BREAK_ONLY, CORRIDOR, CORRIDOR, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             assertNotNull(macro);
             assertEquals(6, countMineDowns(macro));
             assertKinds(fold(macro), "macro");
@@ -165,7 +166,7 @@ class FluidMacroLatchTest {
             BlockPathfinder.MACRO_MOVES = false;
             BlockPathPlan micro = BlockPathfinder.findPath(
                     buildShaftBesideStream(true, false), START, GOAL, BREAK_ONLY, CORRIDOR, CORRIDOR, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             assertNotNull(micro);
             assertEquals(6, countMineDowns(micro));
             assertKinds(fold(micro), "micro");

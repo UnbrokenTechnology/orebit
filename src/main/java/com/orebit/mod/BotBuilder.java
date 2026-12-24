@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -59,8 +60,6 @@ final class BotBuilder {
 
     /** Player interaction reach (blocks, eye→block-centre) — the shared work-cell bound. */
     private static final double BUILD_REACH = 4.5;
-    private static final double BUILD_ARRIVE_DIST = 0.6;
-    private static final double BUILD_ARRIVE_Y = 0.6;
 
     /** Connection-ish property NAMES excluded from the diff — vanilla {@code updateShape}
      *  recomputes them from neighbours, so palette values converge on their own (comparing them
@@ -233,9 +232,7 @@ final class BotBuilder {
             }
         }
         if (!withinReach(cell)) {
-            final boolean arrived = bot.navigator().driveToward(
-                    cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5, cell,
-                    BUILD_ARRIVE_DIST, BUILD_ARRIVE_Y);
+            final boolean arrived = bot.navigator().driveToward(Destination.inReachOf(cell, BUILD_REACH));
             if (!arrived && bot.navigator().navGaveUp()) {
                 unreachableCells.add(cell.asLong());
                 workQueue.pollFirst();

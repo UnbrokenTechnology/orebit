@@ -1561,7 +1561,7 @@ public final class ParkourCourse {
                 // the LOOSE come/follow default and lets a trial score "arrived" while still a block or two
                 // out -- so a card could pass on geometry it never actually finished. A deterministic
                 // fixture should be judged on reaching the precise cell.
-                bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                bot.goTo(tr.goal);
                 return;
             }
 
@@ -1632,7 +1632,7 @@ public final class ParkourCourse {
                 if (bot.navigator().navGaveUp()) {
                     if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                         navRetries++;
-                        bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                        bot.goTo(tr.goal);
                         return;
                     }
                     record(tr, "PASS", "correctly refused (no route offered)"
@@ -1680,7 +1680,7 @@ public final class ParkourCourse {
                 if (bot.navigator().navGaveUp()) {
                     if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                         navRetries++;
-                        bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                        bot.goTo(tr.goal);
                         return;
                     }
                     record(tr, "FAIL", "nav gave up (no route offered)");
@@ -1728,7 +1728,7 @@ public final class ParkourCourse {
                 if (bot.navigator().navGaveUp()) {
                     if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                         navRetries++;
-                        bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                        bot.goTo(tr.goal);
                         return;
                     }
                     record(tr, "FAIL", "nav gave up (no step-on offered)");
@@ -1758,7 +1758,7 @@ public final class ParkourCourse {
                 if (bot.navigator().navGaveUp()) {
                     if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                         navRetries++;
-                        bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                        bot.goTo(tr.goal);
                         return;
                     }
                     record(tr, "FAIL", "nav gave up (no crossing offered)");
@@ -1800,7 +1800,7 @@ public final class ParkourCourse {
                 // calling it a real failure (the identical jump can pass once its grid finishes building).
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
-                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                    bot.goTo(tr.goal);
                     return;
                 }
                 record(tr, "FAIL", "nav gave up (no route offered)");

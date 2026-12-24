@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import com.orebit.mod.config.ConfigLoader;
 import com.orebit.mod.crafting.CraftAssignment;
 import com.orebit.mod.crafting.KnownRecipe;
@@ -47,10 +48,6 @@ final class BotCrafter {
     /** Player interaction reach (blocks, eye→block-centre) for "near enough to a crafting table"
      *  — the same bound {@link BotGatherer} uses for mining reach. */
     private static final double CRAFT_REACH = 4.5;
-    /** Tight drive-arrival tolerance while approaching a table/drop (see BotGatherer's rationale:
-     *  looser arrival would stop short and never satisfy the real reach gate). */
-    private static final double CRAFT_ARRIVE_DIST = 0.6;
-    private static final double CRAFT_ARRIVE_Y = 0.6;
 
     private CraftPhase craftPhase;      // current phase (null = inactive)
     private String craftName;           // requested result name (item id path, e.g. "oak_planks")
@@ -191,9 +188,7 @@ final class BotCrafter {
             craftPhase = CraftPhase.CRAFT;
             return;
         }
-        // Tight arrival so the drive keeps closing until the real reach gate passes (BotGatherer's rule).
-        bot.navigator().driveToward(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5,
-                tablePos, CRAFT_ARRIVE_DIST, CRAFT_ARRIVE_Y);
+        bot.navigator().driveToward(Destination.inReachOf(tablePos, CRAFT_REACH));
         if (bot.navigator().navGaveUp()) {
             bot.navigator().clearNavGaveUp();
             bot.navigator().clearPlan();
@@ -285,8 +280,7 @@ final class BotCrafter {
                 bot.setForward(0.0f); // mid-air: it lands within ticks
                 return;
             }
-            bot.navigator().driveToward(reclaimDrop.getX(), reclaimDrop.getY(), reclaimDrop.getZ(),
-                    reclaimDrop.blockPosition().below(), CRAFT_ARRIVE_DIST, CRAFT_ARRIVE_Y, 0, 0);
+            bot.navigator().driveToward(Destination.block(reclaimDrop.blockPosition()));
             if (bot.navigator().navGaveUp()) {
                 bot.navigator().clearNavGaveUp();
                 bot.navigator().clearPlan();
@@ -307,8 +301,7 @@ final class BotCrafter {
                 // canonical example).
                 bot.mining().request(tablePos);
             } else {
-                bot.navigator().driveToward(tablePos.getX() + 0.5, tablePos.getY() + 0.5,
-                        tablePos.getZ() + 0.5, tablePos, CRAFT_ARRIVE_DIST, CRAFT_ARRIVE_Y);
+                bot.navigator().driveToward(Destination.inReachOf(tablePos, CRAFT_REACH));
                 if (bot.navigator().navGaveUp()) {
                     bot.navigator().clearNavGaveUp();
                     bot.navigator().clearPlan();

@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import java.util.Random;
 
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan;
@@ -173,8 +174,7 @@ final class BotRoamer {
         }
 
         final BlockPos t = roamTarget;
-        final boolean arrived = bot.navigator().driveToward(
-                t.getX() + 0.5, t.getY() + 1, t.getZ() + 0.5, t);
+        final boolean arrived = bot.navigator().driveToward(Destination.onFloor(t));
         if (arrived) {
             endLeg();
             if (shrink > 0) shrink--; // a completed leg earns back one level of range (see the class doc)

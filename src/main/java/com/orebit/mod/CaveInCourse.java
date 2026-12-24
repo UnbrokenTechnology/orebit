@@ -265,7 +265,7 @@ public final class CaveInCourse {
                     return;
                 }
                 issued = true;
-                bot.comeTo(goal, 0.75, 0.75, 0);
+                bot.goTo(goal);
                 OrebitCommon.LOGGER.info("[Orebit/cavein] goal issued at tick {} -> {}", ticks, goal);
                 return;
             }

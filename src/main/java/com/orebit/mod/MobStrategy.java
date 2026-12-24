@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Mob;
@@ -71,15 +72,13 @@ abstract class MobStrategy {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    /** Chase the target's LIVE position (default planner tolerance; the mob moves every tick —
-     *  the exact-goal moved-cell rebuild keeps the plan honest). */
+    /** Chase the target: to any cell next to it, which is within a sword's reach. */
     protected void closeIn(AllyBotEntity bot, Mob target) {
-        bot.navigator().driveToward(target.getX(), target.getY(), target.getZ(),
-                floorCellOf(bot, target));
+        bot.navigator().driveToward(Destination.near(target.blockPosition(), 1.5));
     }
 
-    /** Retreat: drive toward a cell {@code away} blocks straight AWAY from the target (planner
-     *  tolerance absorbs terrain; an unreachable retreat falls back to standing ground —
+    /** Retreat: drive toward a cell {@code away} blocks straight AWAY from the target (roughly:
+     *  the cell is computed, not looked at; an unreachable retreat falls back to standing ground —
      *  {@code navGaveUp} is consumed so the follow-up tick fights from where it is). */
     protected void backOff(AllyBotEntity bot, Mob target, double away) {
         final double dx = bot.getX() - target.getX();
@@ -89,20 +88,10 @@ abstract class MobStrategy {
         final double az = bot.getZ() + dz / d * away;
         final BlockPos goal = new BlockPos((int) Math.floor(ax),
                 bot.blockPosition().getY() - 1, (int) Math.floor(az));
-        bot.navigator().driveToward(ax, bot.getY(), az, goal);
+        bot.navigator().driveToward(Destination.around(goal));
         if (bot.navigator().navGaveUp()) { // cornered — stand and fight from here
             bot.navigator().clearNavGaveUp();
             bot.navigator().clearPlan();
         }
-    }
-
-    /** The target's floor cell, partial-floor-aware (the sweep-drop rule: an entity standing IN a
-     *  15/16 block's cell floors THERE, not one below). Reads the level through the version-stable
-     *  {@code Worlds} seam off the BOT (same level — the fighter only ever engages same-level mobs;
-     *  {@code Entity#level()} itself drifted field→method across the range). */
-    protected static BlockPos floorCellOf(AllyBotEntity bot, Mob target) {
-        final BlockPos feet = target.blockPosition();
-        return com.orebit.mod.platform.Worlds.of(bot).getBlockState(feet).isAir()
-                ? feet.below() : feet;
     }
 }

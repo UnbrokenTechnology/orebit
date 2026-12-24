@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import com.orebit.mod.pathfinding.PathDebugRenderer;
 import com.orebit.mod.pathfinding.PathPlan;
 import com.orebit.mod.pathfinding.PathStatus;
@@ -57,14 +58,6 @@ final class BotNavigator {
     private final AllyBotEntity bot;
 
     // ---- Follow / path-steering tuning -------------------------------------------------------
-    /** Stop moving once this close to the owner (blocks, horizontal). */
-    static final double ARRIVE_DIST = 2.5;
-    /**
-     * Vertical arrival tolerance (blocks). Paired with {@link #ARRIVE_DIST} so "arrived" means close in
-     * 3D — without it the bot treats being directly under a target as arrival (matches the block A*'s
-     * ±2 vertical goal tolerance, so the follower agrees with the planner about reaching the goal cell).
-     */
-    static final double ARRIVE_Y = 2.5;
     /**
      * Terrain-change DEBOUNCE (ticks) for the block-level window re-search. The ratified model: replanning
      * on every block edit would melt the server, so edits are picked up at a bounded cadence instead — at
@@ -142,12 +135,7 @@ final class BotNavigator {
      */
     private int planTerminalIndex = Integer.MAX_VALUE;
     private int blockRefreshTicks; // terrain-recheck debounce countdown (see TERRAIN_RECHECK_TICKS)
-    // The current drive's planner goal tolerance (set per driveToward call) and the tolerance the active
-    // plan was BUILT with — a mismatch on the same goal region forces a fresh plan (s52, reached-vs-done).
-    private int goalTolXZ = BlockPathfinder.DEFAULT_GOAL_TOL_XZ;
-    private int goalTolY = BlockPathfinder.DEFAULT_GOAL_TOL_Y;
-    private int planGoalTolXZ = BlockPathfinder.DEFAULT_GOAL_TOL_XZ;
-    private int planGoalTolY = BlockPathfinder.DEFAULT_GOAL_TOL_Y;
+    private Destination destination; // what the current drive wants to reach (set per driveToward call)
     private int stuckTicks;         // consecutive ticks grinding in place; drives the stuck diagnostic
     private int lastEditedIndex = -1; // last step whose break/place edits were applied (apply once per step)
     private int lastFailLoggedStep = -1; // last step whose validity-envelope FAILURE was logged (log once per step)
@@ -160,9 +148,6 @@ final class BotNavigator {
     private int seamPauseSeam = -1;
     private boolean loggedHasPath;  // dedupe the path/no-path diagnostic so it logs only on change
     private boolean loggedPlanError; // log a two-tier replan exception only once (then degrade silently)
-    /** COMPLETE-but-not-arrived ratchet (s52b): once the plan declared done short of the caller's
-     *  arrival test, this goal is re-planned at EXACT (0/0) tolerance until arrival/clear/goal-move. */
-    private boolean exactGoalEscalated;
     /** The completed plan's FINAL waypoint (the feet cell the plan actually ended on), captured on the
      *  arrival tick BEFORE {@link #clearPlan} drops the plan — the arrival-settle anchor the mode
      *  dispatch reads at the COME→STAY flip (DESIGN-servo-normalization.md §2.6). {@code null} when the
@@ -594,7 +579,6 @@ final class BotNavigator {
         this.phaseRunner.clear();
         this.incompatibleStep = -1;      // the broken-step fact is gone with the goal (§10 U4)
         this.incompatiblePlan = null;
-        this.exactGoalEscalated = false; // a cleared goal releases the exact-tolerance ratchet
         this.navReadyWaitTicks = 0;      // a fresh goal starts a fresh readiness episode
         this.navReadyWaitAnnounced = false;
     }
@@ -1139,6 +1123,16 @@ final class BotNavigator {
         return NavBlock.hasCollision(d) && NavBlock.topY(d) >= 16 && NavBlock.openable(d) == 0;
     }
 
+    /** Whether the bot is on a cell {@code to} accepts. Afloat, the bob carries the feet across a block border and
+     *  back, so there the cells within three quarters of a block up or down count as well. */
+    private boolean isAt(Destination to, NavGridView grid) {
+        final BlockPos floor = floorOf(bot.blockPosition());
+        if (to.accepts(grid, floor.getX(), floor.getY(), floor.getZ())) return true;
+        if (!bot.isInWater() && !bot.inLava()) return false;
+        return to.accepts(grid, floor.getX(), (int) Math.floor(bot.getY() - 0.75), floor.getZ())
+                || to.accepts(grid, floor.getX(), (int) Math.floor(bot.getY() + 0.75) - 1, floor.getZ());
+    }
+
     /**
      * Whether the bot is standing IN or ON a damaging block (lava, fire, magma, campfire, cactus, wither rose,
      * berry bush, powder snow) — read from the SAME background nav descriptor {@link #isStandableFloor} already
@@ -1159,44 +1153,17 @@ final class BotNavigator {
                 && NavBlock.isDamaging(grid.descriptorAt(p.getX(), p.getY(), p.getZ()));
     }
 
-    /** Drive toward {@code (tx,ty,tz)} with the default follow/come arrival tolerance ({@link #ARRIVE_DIST}/
-     *  {@link #ARRIVE_Y}). Mining passes a tighter tolerance so it goes all the way to the target. */
-    boolean driveToward(double tx, double ty, double tz, BlockPos goalFloor) {
-        return driveToward(tx, ty, tz, goalFloor, ARRIVE_DIST, ARRIVE_Y);
-    }
-
-    /** As below with the {@link BlockPathfinder#DEFAULT_GOAL_TOL_XZ default} ±1/±2 planner goal tolerance
-     *  ("get near the cell" — right for follow/come/mining-reach drives). */
-    boolean driveToward(double tx, double ty, double tz, BlockPos goalFloor,
-                        double arriveDist, double arriveY) {
-        return driveToward(tx, ty, tz, goalFloor, arriveDist, arriveY,
-                BlockPathfinder.DEFAULT_GOAL_TOL_XZ, BlockPathfinder.DEFAULT_GOAL_TOL_Y);
-    }
-
     /**
-     * Path toward {@code (tx,ty,tz)} (goal floor cell {@code goalFloor}), steering along the plan. Returns
-     * {@code true} once within {@code arriveDist} horizontally <i>and</i> {@code arriveY} vertically — the
-     * caller decides what arrival means for its mode (loose for FOLLOW/COME; tight for MINE, which must
-     * reach a line-of-sight cell before it can break). {@code goalTolXZ}/{@code goalTolY} is the PLANNER's
-     * goal tolerance — the caller's definition of "the plan is done" (s52): the default ±1/±2 plans TO NEAR
-     * the cell; 0/0 plans onto the exact cell (drop collection — an adjacent stop leaves the item outside
-     * the pickup box). A tolerance change on the same goal region forces a fresh plan (the old plan's
-     * completion semantics no longer match the caller's).
+     * Follow a path to {@code to}, making or renewing the plan as needed. Returns {@code true} once the bot has
+     * arrived: it stands on a cell {@code to} accepts, which for most destinations is one exact block.
      */
-    boolean driveToward(double tx, double ty, double tz, BlockPos goalFloor,
-                        double arriveDist, double arriveY, int goalTolXZ, int goalTolY) {
+    boolean driveToward(Destination to) {
+        final NavGridView goalGrid = NavGridView.background((ServerLevel) Worlds.of(bot));
+        final BlockPos goalFloor = to.floor(goalGrid);
+        this.destination = to;
         navStatsTick(goalFloor); // NAVSTATS: journey bookkeeping (pure observation, no control-flow effect)
         refreshSeamTruncation(); // §11: derive this tick's terminal view before anything reads planLimit()
 
-        double dx = tx - bot.getX();
-        double dy = ty - bot.getY();
-        double dz = tz - bot.getZ();
-        double distXZ = Math.sqrt(dx * dx + dz * dz);
-
-        // Arrived only when close in 3D. Horizontal proximity alone would let the bot stop directly
-        // BELOW the target (it walks under a sky platform / the top of a staircase and quits) — it must
-        // also match the target's height, which is what makes it actually climb to reach you.
-        //
         // ARRIVAL as a MOVE-AGNOSTIC state test: "arrived" (safe to drop ALL inputs) means the bot is in range
         // AND in a state where stopping is safe AND not mid-commitment to a move that must finish. Three
         // conditions beyond the range test, each covering a whole class rather than one move:
@@ -1210,7 +1177,7 @@ final class BotNavigator {
         //     that is itself the goal must not zero forward + clear the plan before touchdown (the ice-STOP
         //     undershoot; the WalkOff close-goal step-off). State-based: the moment the move's `done` fires,
         //     steerAlongPath advances the cursor past the step, so COMPLETE may fire the next tick.
-        boolean withinRange = distXZ <= arriveDist && Math.abs(dy) <= arriveY;
+        final boolean atGoal = isAt(to, goalGrid);
         // The ratified stable-media/settled pair (grounded, or buoyant in water — DESIGN-validity-envelopes
         // §2): the arrival test's "safe to drop ALL inputs" and the consumption-settle write keep exactly
         // this pair — on a climbable or in lava, dropping inputs slides/sinks the bot, so neither arrives.
@@ -1285,40 +1252,18 @@ final class BotNavigator {
         final boolean arrivalMedium = stableMedium
                 || (bot.onClimbable() && bot.seatedFloorBelow()
                         && bot.getY() - bot.blockPosition().getY() <= SteerControl.SETTLE_BAND);
-        if (withinRange && arrivalMedium && !onDamagingFloor() && !midCommittedMove()) {
+        if (atGoal && arrivalMedium && !onDamagingFloor() && !midCommittedMove()) {
             driveState = "COMPLETE";
             finalizeJourney("reached"); // NAVSTATS: the continuous arrival test is the definition of done
             // Arrival-settle anchor (DESIGN-servo-normalization.md §2.6): the plan's final waypoint,
             // captured before clearPlan drops it. `path` is the block plan the follower actually walked —
-            // deliberately NOT the caller's target cell, which a loose-tolerance plan ends NEAR, not ON.
+            // deliberately NOT the destination's own cell: one that lists several cells ends on another of them.
             arrivedPlanEnd = (path != null && !path.isEmpty()) ? path.waypoint(planLimit() - 1) : null;
             bot.setForward(0.0f);
-            clearPlan(); // also resets the exact-goal escalation — this goal is DONE
+            clearPlan();
             bot.lookAtPlayer(bot.owner());
             return true;
         }
-
-        // COMPLETE-BUT-NOT-ARRIVED ESCALATION (s52b — the frozen-WAIT bug): the planner's CELL tolerance
-        // (±goalTol) and the caller's CONTINUOUS arrival test (arriveDist/arriveY) are different rulers,
-        // and where they disagree — a portal frame base ~2 cells above the bot satisfies the plan's ±2
-        // vertical tolerance while failing the 2.5 continuous check — the plan went COMPLETE, onBotMoved
-        // early-returns forever, and the bot froze in WAIT one step short. The caller's test is the
-        // definition of done, so a COMPLETE plan that hasn't arrived escalates THIS goal to EXACT
-        // tolerance (0/0): the tolerance-change trigger below rebuilds the plan, which now ends only ON
-        // the goal cell (standing there always satisfies any caller's arrival radius). The ratchet resets
-        // on arrival/clearPlan or when the goal moves to a new region. If even the exact plan can't reach
-        // (goal cell genuinely unoccupiable), the search goes BLOCKED → repair → honest give-up.
-        if (pathPlan == null || !pathPlan.sameGoalRegion(goalFloor)) {
-            exactGoalEscalated = false; // a fresh/relocated goal starts back at the caller's tolerance
-        } else if (pathPlan.isComplete() && (goalTolXZ > 0 || goalTolY > 0)) {
-            exactGoalEscalated = true;
-        }
-        if (exactGoalEscalated) {
-            goalTolXZ = 0;
-            goalTolY = 0;
-        }
-        this.goalTolXZ = goalTolXZ;
-        this.goalTolY = goalTolY;
 
         // COMMIT TO THE SKELETON. The region skeleton is a valid S1→…→Sn route to the goal; we follow it by
         // SLIDING THE WINDOW and replanning only at the BLOCK level as the bot crosses region boundaries.
@@ -1331,18 +1276,12 @@ final class BotNavigator {
         // route, change its mind, take another, go back"). [Coarse S5 note: a >LEVEL0 skeleton may need region
         // refinement of its FAR, unresolved tail as the bot approaches — never the committed near end.]
         boolean newRegionGoal = pathPlan == null || !pathPlan.sameGoalRegion(goalFloor)
-                || goalTolXZ != planGoalTolXZ || goalTolY != planGoalTolY
-                // EXACT-GOAL MOVED-CELL rebuild (2026-07-29, the farm-sweep freeze): a plan pins its
-                // construction-time goal cell, and at EXACT tolerance a COMPLETE plan has no other
-                // rebuild trigger when the live goal cell moves WITHIN the same region (the s52b
-                // escalation rides a tolerance CHANGE, which an already-exact caller never produces;
-                // refreshWindow's `consumed` requires !isComplete). Live repro: the bot's own
-                // collision nudged a chased item drop one cell over → the stale COMPLETE plan held
-                // the bot one block short forever. A complete exact plan whose stored goal cell
-                // differs from the live goal cell is stale — rebuild for the real cell. Non-exact
-                // callers (follow/come/mine) keep the escalation path byte-identical.
-                || (goalTolXZ == 0 && goalTolY == 0 && pathPlan.isComplete()
-                        && !goalFloor.equals(pathPlan.goalFloor()));
+                || !pathPlan.destination().sameKind(to)
+                // A finished plan with the bot not at the destination: the goal has moved inside its region since (a
+                // chased item nudged one block over), or something pushed the bot off it. Nothing else would.
+                || (pathPlan.isComplete() && !atGoal)
+                // The same block, but its chunk has loaded since and the floor turns out to be a slab.
+                || (pathPlan.destination().sameAs(to) && !goalFloor.equals(pathPlan.goalFloor()));
         // A BLOCKED status does NOT force a full rebuild: the cascade (HPA-CASCADE.md §6) repairs a blocked hop
         // in place — escalating up its level stack in repairStep — without discarding the whole nested plan. A
         // full rebuild fires only on no-plan or a new goal region.
@@ -1393,7 +1332,7 @@ final class BotNavigator {
             // PLAN CONSUMPTION IS A SETTLE EVENT (s52 — first-class, not a recovery): every waypoint of
             // the current plan has been walked, so by definition NO move is in flight — the bot is settled
             // wherever it stands, in any stable medium (grounded, or buoyant in water — the one consumed
-            // state that persists ungrounded). The block tier's ±1/±2 goal tolerance legitimately ends
+            // state that persists ungrounded). A window target need only be come near to (Arrival.WAYPOINT), which legitimately ends
             // window plans short of the target cell, so consuming a plan away from the old settle anchor
             // is a NORMAL boundary: re-anchor to the live floor so the boundary machinery below
             // (onBotMoved / refreshWindow / async drain) runs this tick. Mid-fall is excluded — a falling
@@ -1675,9 +1614,8 @@ final class BotNavigator {
                 // and what the plan thinks, so a stuck WAIT self-diagnoses from one line.
                 driveStateLog("WAIT (" + (path == null ? "no block plan" : "plan consumed, not arrived")
                         + ") bot=" + AllyBotEntity.compact(bot.blockPosition()) + " goal=" + AllyBotEntity.compact(goalFloor)
-                        + String.format(" dxz=%.1f dy=%.1f", distXZ, dy)
-                        + " status=" + (pathPlan == null ? "null" : pathPlan.status())
-                        + (exactGoalEscalated ? " [EXACT-ESCALATED]" : ""));
+                        + " want=" + to
+                        + " status=" + (pathPlan == null ? "null" : pathPlan.status()));
             }
             bot.setForward(0.0f);
             SteerControl.clingHold(bot);
@@ -1805,7 +1743,7 @@ final class BotNavigator {
             PlanExecutor executor = ConfigLoader.config().asyncPathing() ? PlanExecutor.instance() : null;
             this.pathPlan = new PathPlan(level, RegionGrid.of(level), startFloor, goalFloor, bot.caps(),
                     bot.inventoryFeasibility(), bot.currentStartMode(), null, executor,
-                    goalTolXZ, goalTolY, journeyStats); // last arg: NAVSTATS telemetry sink (pure observation)
+                    destination, journeyStats); // last arg: NAVSTATS telemetry sink (pure observation)
             this.path = pathPlan.currentBlockPlan();
         } catch (Throwable t) {
             if (!loggedPlanError) {
@@ -1830,8 +1768,6 @@ final class BotNavigator {
         this.stuckTicks = 0; // fresh plan → fresh diagnostic window (the counter is observation-only)
         this.lastRepairedBlockedGen = 0; // fresh PathPlan → its BLOCKED-result generation restarts at 0
         this.startDeadReported = false; // fresh goal → fresh start-dead episode
-        this.planGoalTolXZ = goalTolXZ; // the tolerance this plan was built with (a change forces a fresh plan)
-        this.planGoalTolY = goalTolY;
 
         boolean hasPath = path != null && path.size() > 0;
         if (Debug.ENABLED) {

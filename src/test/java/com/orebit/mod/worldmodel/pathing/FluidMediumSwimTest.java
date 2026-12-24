@@ -118,11 +118,8 @@ class FluidMediumSwimTest {
         // submerged has no upright rung available and cannot use the rise at all.
         assertTrue(contains(plan, MovementRegistry.END_SPRINT_SWIM),
                 "a bot seeded PRONE must EndSprintSwim before it can use the upright rise" + dump(plan));
-        // Start feet y=3. The plan stops at feet y=7 rather than the goal floor's y=9 because the search's
-        // arrival tolerance is DEFAULT_GOAL_TOL_Y = 2 (floor 6 vs goal floor 8) — a completed climb, not a
-        // stall; the assertion pins "it actually climbed" without re-encoding that tolerance.
-        assertTrue(lastWaypoint(plan).getY() >= 7,
-                "the plan must actually climb the shaft, not stall at the bottom" + dump(plan));
+        assertEquals(9, lastWaypoint(plan).getY(),
+                "the climb ends on the goal cell" + dump(plan));
         assertEquals(8, lastWaypoint(plan).getX(), "a 1x1 shaft cannot leave its column" + dump(plan));
     }
 

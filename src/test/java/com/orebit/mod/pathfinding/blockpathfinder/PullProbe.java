@@ -36,7 +36,7 @@ public final class PullProbe {
                 final EditSnapshot earlier = EditSnapshot.fromRemainingSteps(
                         BlockPathfinder.reconstruct(grid, nodes, start, row), 0);
                 BlockPathPlan p = BlockPathfinder.findPath(grid, via[leg - 1], via[leg], caps, null, null, null,
-                        mode, earlier, 0L, null, 0, 0);
+                        mode, earlier, 0L, null, Arrival.EXACT);
                 if (p == null || BlockPathfinder.lastWasPartial()) throw new IllegalStateException("no leg to " + via[leg]);
                 final int[] modes = new int[p.size()];
                 final String wrong = PlanReplay.check(grid, via[leg - 1], p, caps, mode, earlier, modes);

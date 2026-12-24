@@ -241,6 +241,8 @@ public final class SwimCourse {
     /** Consecutive fully-out-of-water ticks (far from goal) that count as an ejection (debounced so a 1-tick
      *  surface bob doesn't false-fire). */
     private static final int EJECT_CONSECUTIVE_TICKS = 5;
+    /** The ejection guard is off this close to the goal (blocks): climbing out onto a bank there is arriving. */
+    private static final double EJECT_NEAR_GOAL = 2.5;
 
     private static final BlockState STONE = Blocks.STONE.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
@@ -999,7 +1001,7 @@ public final class SwimCourse {
                 if (++settleTicks < target) return;
                 settling = false;
                 armPrecondition(tr);
-                bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                bot.goTo(tr.goal);
                 return;
             }
 
@@ -1020,7 +1022,7 @@ public final class SwimCourse {
                 final double y = bot.getY();
                 if (y >= POSESEED_Y + 0.8 && y < POSESEED_Y + 2.0) {
                     poseSeedReplanned = true;
-                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                    bot.goTo(tr.goal);
                 }
             }
 
@@ -1060,7 +1062,7 @@ public final class SwimCourse {
             // EJECTION GUARD: the bot loses the prone swim pose by fully leaving the water mid-route (a bubble
             // column shoots it out). Only armed once the bot has actually been in water (so a dry-start trial
             // like lipdown doesn't false-fire), debounced over EJECT_CONSECUTIVE_TICKS (so a 1-tick surface bob
-            // doesn't trip it), and gated on dist > ARRIVE_DIST (so exiting onto a bank AT the goal is a PASS).
+            // doesn't trip it), and gated on dist > EJECT_NEAR_GOAL (so exiting onto a bank AT the goal is a PASS).
             //
             // A tick steered by RideBubbleColumn is EXEMPT (2026-08-15): riding an open-sky surface column
             // LAUNCHES the rider ~1.7 blocks above the water for ~10-15 airborne ticks — vanilla physics, and
@@ -1084,7 +1086,7 @@ public final class SwimCourse {
                 ejectTicks = 0;
             } else if (everInWater && !plannedLaunch) {
                 ejectTicks++;
-                if (ejectTicks >= EJECT_CONSECUTIVE_TICKS && dist > BotNavigator.ARRIVE_DIST) {
+                if (ejectTicks >= EJECT_CONSECUTIVE_TICKS && dist > EJECT_NEAR_GOAL) {
                     record(tr, "FAIL", "ejected (left water mid-route, lost prone)");
                     return;
                 }
@@ -1105,7 +1107,7 @@ public final class SwimCourse {
                 // Otherwise: a give-up right after a teleport can just be nav-not-yet-built; retry a few times.
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
-                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                    bot.goTo(tr.goal);
                     return;
                 }
                 record(tr, "FAIL", "nav gave up (no route offered)");

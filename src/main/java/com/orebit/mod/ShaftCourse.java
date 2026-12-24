@@ -343,7 +343,7 @@ public final class ShaftCourse {
                     return;
                 }
                 settling = false;
-                bot.comeTo(tr.goal, 0.75, 0.75, 0); // exact: reach the precise cell (the GotoCommand form)
+                bot.goTo(tr.goal); // exact: reach the precise cell (the GotoCommand form)
                 return;
             }
 
@@ -425,7 +425,7 @@ public final class ShaftCourse {
             if (bot.navigator().navGaveUp()) {
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
-                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                    bot.goTo(tr.goal);
                     return;
                 }
                 record(tr, "FAIL", "nav gave up (no route offered)");
@@ -489,7 +489,7 @@ public final class ShaftCourse {
             if (bot.navigator().navGaveUp()) {
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
-                    bot.comeTo(tr.goal, 0.75, 0.75, 0);
+                    bot.goTo(tr.goal);
                     return;
                 }
                 record(tr, "GAP", "CONTROL: nav gave up — the BLOCK-TIER-ONLY plain-ladder top-entry gap, not this arc");

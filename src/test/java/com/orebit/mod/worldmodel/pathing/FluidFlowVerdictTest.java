@@ -1,5 +1,6 @@
 package com.orebit.mod.worldmodel.pathing;
 
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -266,10 +267,10 @@ class FluidFlowVerdictTest {
             // box would let the dry one-column-over shaft finish without ever digging the tunnel.
             BlockPathPlan mortal = BlockPathfinder.findPath(
                     buildLavaPoolWorld(), start, goal, MORTAL_BREAK, corridor, corridor, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             BlockPathPlan immune = BlockPathfinder.findPath(
                     buildLavaPoolWorld(), start, goal, IMMUNE_BREAK, corridor, corridor, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             assertNotNull(mortal, "a dry dig-and-tunnel route exists — the mortal search must find it");
             assertNotNull(immune);
 
