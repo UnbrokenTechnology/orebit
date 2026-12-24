@@ -629,6 +629,7 @@ public final class Parkour implements Movement {
 
         for (int i = 0; i < CARDINALS.length; i++) {
             int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (column 1's floor slot)
+            if (ctx.exitDoorDecision(x, y, z, d[0], d[1]) != MovementContext.EXIT_CLEAR) continue; // a panel in the way
             // The direction's envelope row: a stair takeoff reads the surface toward THIS jump (its high
             // half faces one edge), so soul-sand/berry-flat rows can differ per direction; a flat floor
             // reuses the hoisted row (zero extra lookups).

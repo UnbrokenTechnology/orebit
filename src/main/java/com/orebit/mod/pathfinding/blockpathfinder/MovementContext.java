@@ -3,6 +3,7 @@ package com.orebit.mod.pathfinding.blockpathfinder;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Cuboid;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
+import com.orebit.mod.pathfinding.blockpathfinder.movements.Ascend;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NavFlags;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
@@ -919,7 +920,9 @@ public final class MovementContext {
         // is covered by the feet registration, and any other occupant is a §4 clearance matter). The
         // half/floor-top soundness gates run per candidate on the rare edge match, not here.
         long head = nodeHeadDesc;
-        currentHeadEdge = NavBlock.openTrapdoor(head) ? NavBlock.trapdoorBlockedFace(head) : EDGE_NONE;
+        // A door here without one in the feet cell is a door the path dug the floor from under: never toggled.
+        currentHeadEdge = NavBlock.openTrapdoor(head) ? NavBlock.trapdoorBlockedFace(head)
+                : NavBlock.isDoor(head) && !NavBlock.isDoor(feet) ? NavBlock.doorBlockedEdge(head) : EDGE_NONE;
     }
 
     /**
@@ -1025,16 +1028,19 @@ public final class MovementContext {
     }
 
     /**
-     * The §5 face-vs-travel check on an OPENED panel descriptor {@code openDesc}: whether the wall panel
-     * lies PARALLEL to a horizontal crossing entering across cardinal {@code face} (0..3) — i.e. on a SIDE
-     * wall, where §4's guide-rail rule admits the 0.6 body beside it. The panel hugs the wall of its {@link
-     * NavBlock#trapdoorBlockedFace blocked face}; parallel ⟺ that face is on the PERPENDICULAR axis to
-     * travel, which for the 0=N 1=E 2=S 3=W encoding is one XOR + parity test (N/S even, E/W odd). A panel
-     * on the travel axis (entry or far wall) lies ACROSS travel → the trigger-(b) toggle REFUSES (the
-     * closed-blocks-headroom / open-blocks-travel combination is genuinely impassable without breaking).
+     * Whether an OPENED panel leaves the crossed face {@code face} (0..3) free: true unless the panel hugs the very
+     * wall the body comes in through. A panel on a SIDE wall is a guide rail (§4); one on the FAR wall lets the bot in
+     * and is the next step's business ({@link #exitDoorDecision}), which turns away from it or closes it again while
+     * standing in the cell.
      */
-    public static boolean panelParallel(long openDesc, int face) {
-        return ((NavBlock.trapdoorBlockedFace(openDesc) ^ face) & 1) != 0;
+    public static boolean openPanelClears(long openDesc, int face) {
+        return NavBlock.trapdoorBlockedFace(openDesc) != face;
+    }
+
+    /** Whether openable {@code d} (a door in either state, or an open trapdoor) has its panel on cardinal {@code face}. */
+    public static boolean panelOn(long d, int face) {
+        if (NavBlock.isDoor(d)) return NavBlock.doorBlockedEdge(d) == face;
+        return NavBlock.openTrapdoor(d) && NavBlock.trapdoorBlockedFace(d) == face;
     }
 
     /**
@@ -1087,22 +1093,20 @@ public final class MovementContext {
      * <ul>
      *   <li><b>Feet cell</b> ({@link #currentDoorEdge} matches): the target is {@link #doorToggledOpen} of
      *       the current (path-edit-aware) state — an OPEN feet door is closed, a CLOSED one (entry toggled
-     *       it shut) re-opened; an OPEN feet trapdoor is closed (BOTTOM half over a high floor only — the
-     *       decision's soundness gate; the follower's step-assist absorbs the 3/16 shin plate). A door sets
+     *       it shut) re-opened; an OPEN feet trapdoor is closed, through the body standing in it ({@link
+     *       #exitDoorDecision}). A door sets
      *       BOTH its body cells so downstream {@code descriptorAt} reads consistently ({@link
      *       EditScratch#setDoor} charges {@link #DOOR_TOGGLE_COST} once); a trapdoor is SINGLE-CELL
      *       ({@link EditScratch#setTrapdoor} — never the two-half dedup, §5).</li>
      *   <li><b>Head cell</b> ({@link #currentHeadEdge} matches, start floor top &gt; 3): the open head panel
-     *       is closed into a flush overhead hatch ({@code SET_CLOSED}; TOP half only — the decision's gate —
-     *       whose 13/16 band clears any standing body, {@code 13 ≥ t − 3} for every {@code t ≤ 16}).</li>
+     *       is closed: a TOP half into a flush overhead hatch, a BOTTOM half through the neck.</li>
      * </ul>
      * Both may fold on one candidate (a feet panel AND a head panel blocking the same exit = two SETs, two
      * toggle costs). Called only after {@link #exitDoorDecision} returned {@link #EXIT_TOGGLE} for this
-     * direction — the soundness gates (toggleable, half, floor top) already ran there.
+     * direction.
      */
-    public void foldExitDoorToggle(EditScratch e, int x, int y, int z, int dx, int dz) {
-        int edge = ordinalOf(dx, dz);
-        if (currentDoorEdge == edge) {
+    public void foldExitDoorToggle(EditScratch e, int x, int y, int z) {
+        if (exitFeetToggle) {
             long feet = descriptorAt(x, y + 1, z);
             boolean targetOpen = doorToggledOpen(feet);
             if (NavBlock.isTrapdoor(feet)) {
@@ -1112,9 +1116,7 @@ public final class MovementContext {
                 e.setDoor(x, y + 2, z, targetOpen);
             }
         }
-        if (currentHeadEdge == edge && floorSurface(x, y, z) > 3) {
-            e.setTrapdoor(x, y + 2, z, false); // close the head panel into a flush overhead hatch (TOP half)
-        }
+        if (exitHeadToggle) e.setTrapdoor(x, y + 2, z, false);
     }
 
     /**
@@ -1132,17 +1134,13 @@ public final class MovementContext {
      *       #EDGE_NONE} off any openable, so the overwhelming common case is two field compares that never
      *       match). Also returned for a head-cell panel over a ≤3/16 plate floor (body top &lt; 2.0 — the
      *       head cell is never entered, so its panel cannot block). Proceed normally.
-     *   <li>{@link #EXIT_TOGGLE} — every blocking cell can be SOUNDLY toggled away under {@code doors.toggle}:
-     *       a feet DOOR (hand-toggleable — the historical verdict, unchanged); a feet OPEN TRAPDOOR only as a
-     *       BOTTOM-half close whose 3/16 plate lands within step-assist of the feet (plate top {@code 19 − t
-     *       ≤ }{@link #STEP_ASSIST_MAX_RISE}{@code  ⇒ t ≥ 10} — a TOP-half close would materialize a plate
-     *       through the bot's own waist, and a low floor puts even the shin plate beyond the auto-step); a
-     *       head OPEN TRAPDOOR only as a TOP-half close (flush overhead hatch — a BOTTOM-half close would
-     *       plate through the bot's own head). The caller folds {@link #foldExitDoorToggle}.
-     *   <li>{@link #EXIT_BLOCKED} — a blocking cell is iron / flag-off, or its close is unsound per the half
-     *       and floor-top gates above: the caller skips the direction (the P1 behaviour; the PhaseRunner
-     *       establishes SETs as PRE-conditions before driving, so a plan must never prescribe a close that
-     *       intersects the bot still standing there).
+     *   <li>{@link #EXIT_TOGGLE} — every blocking panel is hand-toggleable under {@code doors.toggle}. The bot
+     *       operates it from INSIDE the cell, so the panel may swing through its body, and vanilla allows that: a
+     *       box that already overlaps the player never stops a horizontal move ({@code VoxelShape.collideX} only
+     *       looks beyond the player's own box). What a closed plate does limit is how far the bot can RISE on the
+     *       way out, see {@link #exitLiftLimit}. The caller folds {@link #foldExitDoorToggle} through {@link
+     *       #leaveCell}, which applies that limit.
+     *   <li>{@link #EXIT_BLOCKED} — a blocking panel is iron, or toggling is off: the caller skips the direction.
      * </ul>
      * State-agnostic on doors: {@link #currentDoorEdge} already encodes open/closed, so a door the bot CLOSED
      * on entry is re-opened here identically to a genuinely-open one. Called once per direction; the toggle is
@@ -1150,42 +1148,113 @@ public final class MovementContext {
      * byte-identical to the historical door-only decision.
      */
     public int exitDoorDecision(int x, int y, int z, int dx, int dz) {
+        return exitDoorDecision(x, y, z, dx, dz, 0);
+    }
+
+    /**
+     * {@link #exitDoorDecision(int, int, int, int, int)} for a move that crosses at height {@code over} (sixteenths
+     * above the floor cell's base): a trapdoor panel in the feet cell ends at 32, so a jump onto a full block goes over
+     * it. The verdict also settles what the next {@link #foldExitDoorToggle} operates.
+     */
+    public int exitDoorDecision(int x, int y, int z, int dx, int dz, int over) {
         int edge = ordinalOf(dx, dz);
         if (currentDoorEdge != edge && currentHeadEdge != edge) return EXIT_CLEAR;
-        boolean toggles = false;
-        if (currentDoorEdge == edge) {
-            long feet = descriptorAt(x, y + 1, z);
+        int t = floorSurface(x, y, z);
+        exitLiftLimit = NO_LIFT_LIMIT;
+        exitFeetToggle = exitHeadToggle = false;
+        long feet = currentDoorEdge == edge ? descriptorAt(x, y + 1, z) : AIR_DESC;
+        if (currentDoorEdge == edge && !(over >= 32 && NavBlock.isTrapdoor(feet))) {
+            if (!caps.mayToggleDoors() || !NavBlock.handToggleable(feet)) return EXIT_BLOCKED;
             if (NavBlock.isTrapdoor(feet)) {
-                // Feet-cell OPEN panel: closing drops the panel INTO the bot's own feet cell. Sound only as
-                // a BOTTOM-half shin plate the walk-out auto-steps (plate top = 16+3 sixteenths above the
-                // floor base; 19 − floorTop ≤ STEP_ASSIST_MAX_RISE). A TOP-half close (13..16/16 — waist
-                // height) or a low start floor jams the bot against its own edit — blocked, route around.
-                if (!caps.mayToggleDoors() || !NavBlock.handToggleable(feet)
-                        || NavBlock.trapdoorHalfTop(feet)
-                        || 19 - floorSurface(x, y, z) > STEP_ASSIST_MAX_RISE) {
-                    return EXIT_BLOCKED;
-                }
-            } else if (!caps.mayToggleDoors() || !NavBlock.handToggleable(feet)) {
-                return EXIT_BLOCKED; // iron door / flag off — the historical P1 skip
+                exitLiftLimit = liftUnderPlate(16 + (NavBlock.trapdoorHalfTop(feet) ? 13 : 0), t);
             }
-            toggles = true;
+            exitFeetToggle = true;
         }
-        if (currentHeadEdge == edge) {
-            // Head-cell OPEN panel across this exit (§4 per-cell blocked-face). Irrelevant over a ≤3/16
-            // plate floor (body top < 2.0 — the head cell is never entered); otherwise closing must land
-            // the plate ABOVE the body: TOP half → flush overhead hatch (13 ≥ t−3 for every t ≤ 16, always
-            // sound); BOTTOM half → a plate through the bot's own head — blocked.
-            int t = floorSurface(x, y, z);
-            if (t > 3) {
-                long head = descriptorAt(x, y + 2, z);
-                if (!caps.mayToggleDoors() || !NavBlock.handToggleable(head)
-                        || !NavBlock.trapdoorHalfTop(head)) {
-                    return EXIT_BLOCKED;
-                }
-                toggles = true;
-            }
+        if (currentHeadEdge == edge && Math.max(t, over) > 3) { // at ≤3/16 the body never enters the head cell
+            long head = descriptorAt(x, y + 2, z);
+            if (!caps.mayToggleDoors() || !NavBlock.handToggleable(head) || NavBlock.isDoor(head)) return EXIT_BLOCKED;
+            exitLiftLimit = Math.min(exitLiftLimit, liftUnderPlate(32 + (NavBlock.trapdoorHalfTop(head) ? 13 : 0), t));
+            exitHeadToggle = true;
         }
-        return toggles ? EXIT_TOGGLE : EXIT_CLEAR;
+        return exitFeetToggle || exitHeadToggle ? EXIT_TOGGLE : EXIT_CLEAR;
+    }
+
+    private static final int NO_LIFT_LIMIT = Integer.MAX_VALUE;
+    /** Body heights in sixteenths, rounded up: standing 1.8, crouching 1.5, crawling 0.6. */
+    private static final int STANDING = 29, CROUCHING = 24, CRAWLING = 10;
+
+    /** After {@link #exitDoorDecision} said {@link #EXIT_TOGGLE}: how high above the floor cell's base (sixteenths) the
+     *  feet may rise on the way out, given the plates that close. */
+    private int exitLiftLimit = NO_LIFT_LIMIT;
+    /** Which of the two panels that verdict operates. */
+    private boolean exitFeetToggle, exitHeadToggle;
+
+    /**
+     * How high the feet (sixteenths above the floor cell's base) may rise under a plate whose underside is at {@code
+     * plate}, for a bot standing at {@code feet} while the plate closes. Vanilla ({@code Player.updatePlayerPose}) puts
+     * the player into the tallest pose that fits below the plate, down to a crawl. If not even a crawl fits, the pose is
+     * left alone, the body keeps overlapping the plate, and an overlapping plate does not hold it back.
+     */
+    private static int liftUnderPlate(int plate, int feet) {
+        int gap = plate - feet;
+        if (gap >= STANDING) return plate - STANDING;
+        if (gap >= CROUCHING) return plate - CROUCHING;
+        return gap >= CRAWLING ? plate - CRAWLING : NO_LIFT_LIMIT;
+    }
+
+    /**
+     * Fold what the bot's OWN column needs before a horizontal move leaves it across {@code (dx,dz)}: the exit toggle
+     * ({@code exitToggle}) and, when the move ends higher than it starts, headroom for the rise. The body only gets
+     * across the boundary at the height of the HIGHER of the two floors, and it is still in this column while it rises,
+     * so a ceiling that fits a standing bot can stop it from stepping up. {@code from} and {@code to} are the two floor
+     * tops in sixteenths above this floor cell's base; {@code aboveClear} says cell {@code y+3} is known to be free. A
+     * jump needs no more room than a step: a ceiling that lets the body reach {@code to} only cuts off the rest of the
+     * arc. A step that does not rise costs two compares.
+     */
+    public void leaveCell(EditScratch e, int x, int y, int z, int dx, int dz, int from, int to,
+                          boolean aboveClear, boolean exitToggle) {
+        if (exitToggle) foldExitDoorToggle(e, x, y, z);
+        if (to <= from) return;
+        if (exitToggle && to > exitLiftLimit) {
+            e.refuse();
+            return;
+        }
+        int exit = ordinalOf(dx, dz);
+        boolean headToggled = exitToggle && exitHeadToggle; // the limit above covers it
+        if (to > 3 && !headToggled && !passable(nodeHeadDesc)) e.requireUpperBodyToward(x, y + 2, z, exit, to);
+        if (to > 19 && !aboveClear && !headroomProves(nodeFloorFlags, x, y, z, HEADROOM_JUMP)
+                && !(Ascend.JUMP_CLEAR_TAKEOFF && nodeJumpClearProves(x, y, z))) {
+            e.requireUpperBodyToward(x, y + 3, z, exit, to - 16);
+        }
+    }
+
+    /**
+     * The height (sixteenths above this floor row's base) at which a diagonal walk from floor top {@code from} to floor
+     * top {@code to} crosses. From a full block that is the higher of the two. From a lower floor the feet are inside
+     * the floor row, so the two corner cells of that row, which the body brushes, count as well: a low one is stepped
+     * over, anything else ({@link #NO_LIFT_LIMIT}) is a wall. {@code i} is the prism-ring diagonal index.
+     */
+    public int diagonalCrossing(int i, int x, int y, int z, int dx, int dz, int from, int to) {
+        int top = Math.max(from, to);
+        if (from >= 16) return top;
+        top = Math.max(top, cornerTop(descriptorFrom(x + dx, y, z, ringFloorPacked(i >> 1))));
+        return Math.max(top, cornerTop(descriptorFrom(x, y, z + dz, ringFloorPacked(2 + (i & 1)))));
+    }
+
+    private int cornerTop(long d) {
+        return passable(d) ? 0 : standable(d) ? topYOf(d) : NO_LIFT_LIMIT;
+    }
+
+    /**
+     * {@link #leaveCell} for the diagonal moves, which fold no toggles and no breaks: whether the body can leave this
+     * column over the corner {@code (dx,dz)}. A panel on either of the two edges it crosses stops it.
+     */
+    public boolean leavesDiagonally(int dx, int dz, int from, int to) {
+        int ex = ordinalOf(dx, 0), ez = ordinalOf(0, dz);
+        if (currentDoorEdge != EDGE_NONE && (currentDoorEdge == ex || currentDoorEdge == ez)) return false;
+        if (currentHeadEdge != EDGE_NONE && (currentHeadEdge == ex || currentHeadEdge == ez)) return false;
+        return to <= from || to <= 3 || bodyPassable(nodeHeadDesc) || NavBlock.isDoor(nodeHeadDesc)
+                || ceilingAdmits(nodeHeadDesc, to);
     }
 
     /** Goal X (absolute world block coord) — a macro jump never overshoots it. */
@@ -1736,8 +1805,9 @@ public final class MovementContext {
      * {@link #requireBodyClearToward} with the destination floor's real top {@code floorTopY} threaded in
      * (§4 exact-fit): the upper body cell is skipped at {@code floorTopY ≤ 3} (a plate/carpet floor under a
      * 2-tall ceiling walks), and otherwise gains the {@link #ceilingAdmits} arm (slab floor under a top-slab
-     * ceiling walks; full floor under one still refuses). The call sites already hold the dest floor top for
-     * their rise gates — they pass the cell's plain {@code topY} (a stair's 16, conservative).
+     * ceiling walks; full floor under one still refuses). {@code floorTopY} is the height the body comes IN at: the
+     * higher of the two floors, because a bot stepping down only drops once it has left its own floor. The call sites
+     * pass plain {@code topY} values (a stair's 16, conservative).
      */
     public void requireBodyClearToward(EditScratch e, int fx, int fy, int fz, int flags, int dx, int dz,
                                        int floorTopY) {

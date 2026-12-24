@@ -371,6 +371,7 @@ public final class Fall implements Movement {
             // the feet verify reads through the FEET ring resident (descriptorAt's UNBUILT fallback kept).
             int flags = MovementContext.flagsFrom(ctx.ringFloorPacked(i));
             if (MovementContext.headroom(flags) < MovementContext.HEADROOM_WALK) continue;
+            if (ctx.exitDoorDecision(x, y, z, d[0], d[1]) != MovementContext.EXIT_CLEAR) continue; // a panel in the way
             if (!ctx.headroomProves(flags, nx, y, nz, MovementContext.HEADROOM_WALK)
                     && (!ctx.passable(ctx.descriptorFrom(nx, y + 1, nz, ctx.ringFeetPacked(i)))
                         || !ctx.passable(nx, y + 2, nz))) {

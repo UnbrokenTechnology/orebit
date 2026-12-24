@@ -57,6 +57,8 @@ public final class Descend implements Movement {
     @Override
     public void candidates(MovementContext ctx, int x, int y, int z, CandidateSink out) {
         if (ctx.mode() != MovementContext.MODE_STANDING) return; // a ground step-down — only while upright
+        final long startDesc = ctx.nodeFloorDesc();
+        final int startTopY = ctx.standable(startDesc) ? ctx.topYOf(startDesc) : 16;
         for (int i = 0; i < CARDINALS.length; i++) {
             int[] d = CARDINALS[i]; // i doubles as the prism-ring direction index (MovementContext.ringFloorPacked)
             // §2b door EXIT (shared with Traverse / Ascend): if the bot STANDS in an intact door whose panel
@@ -146,7 +148,7 @@ public final class Descend implements Movement {
             if ((!headroomProven || placeArm) && !out.canImprove(nx, dy, nz, lb)) continue;
             EditScratch e = ctx.edits().reset();
             // §2b: fold the exit-door toggle onto this arm when leaving through a blocked (toggleable) feet door.
-            if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
+            if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z);
             // Footing: step onto the block below, CLOSE an open hatch into one (§5 requireFloorOrToggle —
             // the toggle arm only), or BUILD A STEP DOWN (the historical requireFloor place arm). The
             // TOGGLED descriptor feeds the cost reads below (a closed hatch is never slow nor damaging);
@@ -174,12 +176,17 @@ public final class Descend implements Movement {
             if (!headroomProven) {
                 int entryEdge = MovementContext.ordinalOf(-d[0], -d[1]); // edge of the dest column the step enters
                 if (!walkProven) {
-                    e.requireAir(nx, y + 2, nz);                  // head clearance stepping off (above any doorway)
+                    // Head clearance stepping off: the body crosses at the START floor's height (§4), so from a
+                    // ≤3/16 plate it never reaches this cell, and a flush hatch overhead is no obstacle.
+                    if (startTopY > 3) e.requireUpperBodyToward(nx, y + 2, nz, entryEdge, startTopY);
                     e.requireAirToward(nx, y + 1, nz, entryEdge); // transit feet / new head — dest door upper half
                 }
                 // new feet — dest door lower half (read-once: the ring resident's descriptor AND flags word,
                 // so a break fold here resolves nothing for its gravity gate / fluid tier-0b).
-                e.requireAirToward(nx, y, nz, entryEdge, feetD, feetFlags);
+                // From a full block the body comes in ABOVE this cell, so a trapdoor panel on its near wall ends
+                // under the feet and the bot steps over it. A door is two cells tall and still counts.
+                boolean stepsOver = startTopY >= 16 && NavBlock.isTrapdoor(feetD);
+                e.requireAirToward(nx, y, nz, stepsOver ? MovementContext.EDGE_NONE : entryEdge, feetD, feetFlags);
             }
             if (e.valid()) {
                 // Slow-FLOOR surcharge on the landing (same rule as Traverse/Diagonal; a PLACED step-down

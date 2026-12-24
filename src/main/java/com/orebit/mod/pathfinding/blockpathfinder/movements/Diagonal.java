@@ -72,10 +72,10 @@ public final class Diagonal implements Movement {
 
             // Rise gate (class doc; the ratified fix): the same-level lip between the two real floor tops
             // must fit the auto-step — a plate/carpet → full-block diagonal (13–15/16) is unwalkable.
-            if (MovementContext.rise(0, ctx.topYOf(dstDesc), startTopY)
-                    > MovementContext.STEP_ASSIST_MAX_RISE) {
-                continue;
-            }
+            int cross = ctx.diagonalCrossing(i, x, y, z, d[0], d[1], startTopY, ctx.topYOf(dstDesc));
+            if (cross - startTopY > MovementContext.STEP_ASSIST_MAX_RISE) continue;
+
+            if (!ctx.leavesDiagonally(d[0], d[1], startTopY, cross)) continue;
 
             // Destination body (feet + head) clear — fast-path via the resident HEADROOM bit, else read.
             int flags = MovementContext.flagsOf(packed);

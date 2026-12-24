@@ -107,7 +107,7 @@ class TrapdoorToggleTest {
 
     // ================================================================================================
     // (1) Hallway OPEN-to-progress: a two-storey corridor whose ONLY link is a 1×1 hole covered by a
-    //     closed-BOTTOM hatch. The route stands on the hatch and MineDowns through it — the §5 toggle
+    //     closed hatch. The route stands on the hatch and MineDowns through it — the §5 toggle
     //     arm folds exactly ONE SET_OPEN, nothing is mined.
     // ================================================================================================
 
@@ -357,9 +357,8 @@ class TrapdoorToggleTest {
     // (7) FAR-WALL panel EXIT checks (§4 per-cell blocked-face on the EXIT side): an open panel hugging
     //     the exit-side wall of a corridor cell is entered FREE (its blocked face is not the entry face)
     //     but must not be exited THROUGH unchecked. Head cell, TOP half → the exit folds ONE SET_CLOSED
-    //     (flush overhead hatch — sound above the standing body); head cell, BOTTOM half → EXIT_BLOCKED
-    //     (closing would plate through the bot's own head — route around / no path); feet cell, TOP half
-    //     → EXIT_BLOCKED (closing would plate through the bot's own waist).
+    //     (flush overhead hatch); the other halves swing through the bot's own body, which vanilla allows:
+    //     the plate never stops a player it overlaps, or the player ducks under it. An iron panel stays shut.
     // ================================================================================================
 
     @Test
@@ -389,25 +388,33 @@ class TrapdoorToggleTest {
     }
 
     @Test
-    void farWallHeadPanelBottomHalfExitBlocked() {
-        // Same geometry, BOTTOM half: closing it would materialize a plate through the standing bot's own
-        // head (2.0..2.1875 vs body top 2.8) — the exit is BLOCKED and a walk-only bot never crosses.
+    void farWallHeadPanelBottomHalfClosesThroughTheBot() {
+        // Same geometry, BOTTOM half: the plate closes at the neck (2.0..2.1875) and the bot ducks out under it.
         NavGridView grid = corridor3With(TD_X, 2, td(Blocks.OAK_TRAPDOOR, Direction.WEST, true, Half.BOTTOM));
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
                 WALK_TOGGLE);
-        assertNeverCrosses(plan, TD_X + 1, "a BOTTOM-half far-wall head panel cannot be closed into the bot");
+        assertClosesOnly(plan, TD_X, 2, Z);
     }
 
     @Test
-    void farWallFeetPanelTopHalfExitBlocked() {
+    void farWallIronPanelsStayInTheWay() {
+        for (int y = 1; y <= 2; y++) {
+            NavGridView grid = corridorWith2Tall(TD_X, y, td(Blocks.IRON_TRAPDOOR, Direction.WEST, true, Half.TOP));
+            BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
+                    WALK_TOGGLE);
+            assertNeverCrosses(plan, TD_X + 1, "nobody closes an iron panel by hand");
+        }
+    }
+
+    @Test
+    void farWallFeetPanelTopHalfClosesThroughTheBot() {
         // Open TOP-half panel in the FEET cell, panel on the east (exit) wall, in a 2-TALL corridor (the
         // 2-tall ceiling also forbids the close-and-jump-OVER alternative a 3-tall corridor would admit):
-        // walking through the panel's face would need a SET_CLOSED that plates through the bot's own waist
-        // (1.8125..2.0) — EXIT_BLOCKED; a walk-only bot never crosses.
+        // the bot closes the panel through its own waist (1.8125..2.0) and leaves under it.
         NavGridView grid = corridorWith2Tall(TD_X, 1, td(Blocks.OAK_TRAPDOOR, Direction.WEST, true, Half.TOP));
         BlockPathPlan plan = BlockPathfinder.findPath(grid, new BlockPos(2, 0, Z), new BlockPos(12, 0, Z),
                 WALK_TOGGLE);
-        assertNeverCrosses(plan, TD_X + 1, "a TOP-half feet panel cannot be closed into the bot's own waist");
+        assertClosesOnly(plan, TD_X, 1, Z);
     }
 
     // ---- scene builders (the DoorToggleTest / TrapdoorClearanceTest single-section idiom) -----------
@@ -422,15 +429,16 @@ class TrapdoorToggleTest {
 
     /**
      * The OPEN-to-progress two-storey scene: an UPPER corridor along X at floor y=1 (body y=2..3,
-     * x=2..TD_X), whose floor cell at TD_X is a closed-BOTTOM hatch (facing SOUTH → its opened panel hugs
+     * x=2..TD_X), whose floor cell at TD_X is a closed TOP-half hatch (facing SOUTH → its opened panel hugs
      * the NORTH wall, clear of the southbound exit) over a stone landing at (TD_X,0,Z); a LOWER tunnel
-     * along Z at floor y=0 (body y=1..2, z=Z+1..12) reachable ONLY through the hatch.
+     * along Z at floor y=0 (body y=1..2, z=Z+1..12) reachable ONLY through the hatch: from its
+     * flush top the body is too tall to step off into the tunnel. (From a BOTTOM half's 3/16 plate it just fits.)
      */
     private static NavGridView hatchDropGrid(Block trapdoor) {
         BlockState air = Blocks.AIR.defaultBlockState();
         PalettedContainer<BlockState> s = filledStone(air);
         for (int x = 2; x <= TD_X; x++) { s.set(x, 2, Z, air); s.set(x, 3, Z, air); } // upper body
-        s.set(TD_X, 1, Z, td(trapdoor, Direction.SOUTH, false, Half.BOTTOM));          // the hatch floor
+        s.set(TD_X, 1, Z, td(trapdoor, Direction.SOUTH, false, Half.TOP));             // the hatch floor
         for (int z = Z + 1; z <= 12; z++) { s.set(TD_X, 1, z, air); s.set(TD_X, 2, z, air); } // lower tunnel
         return single(s);
     }
@@ -544,6 +552,23 @@ class TrapdoorToggleTest {
             assertEquals(0, e.placeCount(), "no places folded");
             assertEquals(0, e.doorSetCount(), "no SETs folded");
         }
+    }
+
+    /** The corridor is crossed by closing the one panel and touching nothing else. */
+    private static void assertClosesOnly(BlockPathPlan plan, int x, int y, int z) {
+        assertNotNull(plan, "the corridor is crossed");
+        assertTrue(plan.waypoint(plan.size() - 1).getX() >= 11, "ends at the goal");
+        int sets = 0;
+        for (int i = 0; i < plan.size(); i++) {
+            StepEdits e = plan.edits(i);
+            if (e == null) continue;
+            assertEquals(0, e.breakCount(), "nothing broken");
+            for (int j = 0; j < e.doorSetCount(); j++, sets++) {
+                assertEquals(BlockPos.asLong(x, y, z), e.doorSetAt(j), "only the panel is touched");
+                assertFalse(e.doorSetOpenAt(j), "it is closed");
+            }
+        }
+        assertEquals(1, sets, "closed once");
     }
 
     /** No waypoint ever reaches the barrier column {@code barX} or beyond (partial plans allowed). */

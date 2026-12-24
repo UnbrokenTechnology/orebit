@@ -12,6 +12,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Axes;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.Cuboid;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.MacroJump;
 import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
+import com.orebit.mod.worldmodel.navblock.NavBlock;
 
 /**
  * Walk to a cardinal-adjacent floor cell <b>without jumping</b> — the cheapest, most common move
@@ -183,6 +184,8 @@ public final class Traverse implements Movement {
             boolean built = p != MovementContext.UNBUILT;
             long pd = built ? ctx.descriptorOf(nx, y, nz, p) : 0L;
             boolean standable = built && ctx.standable(pd);
+            int uy = y + 1;
+            boolean walked = false; // a same-level arm emitted; only the step onto a trapdoor above is left to try
 
             // Flat walk onto an adjacent solid-topped cell. The two body cells must be clear; a block in
             // the way (e.g. leaves) is folded into a break-set when the bot may break, raising the cost
@@ -210,8 +213,10 @@ public final class Traverse implements Movement {
                 // rare case (only when leaving a doorway through its swung-panel edge).
                 if (BlockPathfinder.MACRO_MOVES && cuboids != null && travelAxis == ctx.macroAxis()
                         && !exitDoorToggle) {
-                    if (emitMacro(ctx, out, cuboids, x, y, z, nx, nz, d, pd, flags)) {
-                        continue; // already have footing here; don't also step-assist/bridge this column
+                    if (emitMacro(ctx, out, cuboids, x, y, z, nx, nz, d, pd, flags, startTopY)) {
+                        // already have footing here; don't also step-assist/bridge this column
+                        if (!plateAbove(ctx, i, flags, nx, uy, nz)) continue;
+                        walked = true;
                     }
                     // Macro produced nothing (J<1 with no valid step) — try step-assist/bridge below.
                 } else {
@@ -234,15 +239,17 @@ public final class Traverse implements Movement {
                         continue;
                     }
                     EditScratch e = ctx.edits().reset();
-                    if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
-                    // Dest floor top threaded for the §4 exact-fit body rules (a ≤3/16 plate floor skips the
-                    // head cell; a slab floor admits a flush top-band ceiling). Plain topY — a stair's 16 is
-                    // the conservative standing surface for clearance, matching the historical default.
-                    ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1], ctx.topYOf(pd));
+                    // The body crosses at the height of the HIGHER floor (§4). Plain topY — a stair's 16 is the
+                    // conservative standing surface for clearance, matching the historical default.
+                    int top = ctx.topYOf(pd);
+                    ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, top, false, exitDoorToggle);
+                    ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1], Math.max(top, startTopY));
                     if (e.valid()) {
                         out.accept(nx, y, nz,
                                 cost(ctx, pd) + ctx.bodyTransitCost(e, flags, nx, y, nz) + e.extraCost(), e);
-                        continue; // already have footing here; don't also step-assist/bridge this column
+                        // already have footing here; don't also step-assist/bridge this column
+                        if (!plateAbove(ctx, i, flags, nx, uy, nz)) continue;
+                        walked = true;
                     }
                 }
             }
@@ -257,16 +264,17 @@ public final class Traverse implements Movement {
             if (built && !standable && ctx.trapdoorSetFloors(pd)) {
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
-                if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
                 long fd = e.requireFloorOrToggle(nx, y, nz, pd); // §7.5: pd already read above
                 int fTop = ctx.topYOf(fd);
+                ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, fTop, false, exitDoorToggle);
                 if (e.valid()
                         && MovementContext.rise(0, fTop, sTop) <= MovementContext.STEP_ASSIST_MAX_RISE) {
-                    ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1], fTop);
+                    ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1], Math.max(fTop, startTopY));
                     if (e.valid()) {
                         out.accept(nx, y, nz,
                                 cost(ctx, fd) + ctx.bodyTransitCost(e, flags, nx, y, nz) + e.extraCost(), e);
-                        continue;
+                        if (!plateAbove(ctx, i, flags, nx, uy, nz)) continue;
+                        walked = true;
                     }
                 }
             }
@@ -276,7 +284,6 @@ public final class Traverse implements Movement {
             // partial START narrows what's auto-steppable (slab → slab one up is a 16/16 rise — Ascend's
             // jump, not a step). Same break-the-body-path modifier as the flat case. Distinct cell — the
             // cardinal FEET ring resident (zero reads).
-            int uy = y + 1;
             int pu = ctx.ringFeetPacked(i);
             if (pu != MovementContext.UNBUILT) {
                 long pud = ctx.descriptorOf(nx, uy, nz, pu);
@@ -285,7 +292,7 @@ public final class Traverse implements Movement {
                                 <= MovementContext.STEP_ASSIST_MAX_RISE) {
                     int flags = MovementContext.flagsOf(pu);
                     EditScratch e = ctx.edits().reset();
-                    if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
+                    ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, 16 + ctx.topYOf(pud), false, exitDoorToggle);
                     // Dest floor top threaded (§4 exact-fit) — the step-assist ONTO a 3/16 plate one up is
                     // exactly the case whose head cell must not be consulted (2-tall hallway hatch pocket).
                     ctx.requireBodyClearToward(e, nx, uy, nz, flags, d[0], d[1], ctx.topYOf(pud));
@@ -302,9 +309,9 @@ public final class Traverse implements Movement {
                     // refuses here and is Ascend's jump-onto-hatch arm.
                     int flags = MovementContext.flagsOf(pu);
                     EditScratch e = ctx.edits().reset();
-                    if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
                     long fd = e.requireFloorOrToggle(nx, uy, nz, pud); // §7.5: pud already read above
                     int fTop = ctx.topYOf(fd);
+                    ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, 16 + fTop, false, exitDoorToggle);
                     if (e.valid()
                             && MovementContext.rise(1, fTop, sTop) <= MovementContext.STEP_ASSIST_MAX_RISE) {
                         ctx.requireBodyClearToward(e, nx, uy, nz, flags, d[0], d[1], fTop);
@@ -317,6 +324,8 @@ public final class Traverse implements Movement {
                     }
                 }
             }
+
+            if (walked) continue;
 
             // Bridge: no footing in the neighbour column — place a throwaway floor and walk onto it when
             // the bot may place (the source cell is always an adjacent face to build against). "Bridge"
@@ -341,7 +350,7 @@ public final class Traverse implements Movement {
             if (built && !standable && ctx.climbableFloorAt(pd, pu, nx, y, nz)) { // pd + feet slot pu resident
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
-                if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
+                ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, 16, false, exitDoorToggle);
                 ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1]);
                 if (e.valid()) {
                     out.accept(nx, y, nz,
@@ -358,7 +367,7 @@ public final class Traverse implements Movement {
                 if (!out.canImprove(nx, y, nz, cost(ctx, pd) + ctx.placeCost())) continue;
                 int flags = MovementContext.flagsOf(p);
                 EditScratch e = ctx.edits().reset();
-                if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
+                ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, 16, false, exitDoorToggle);
                 e.requireFloor(nx, y, nz, pd); // §7.5: pd already read above
                 ctx.requireBodyClearToward(e, nx, y, nz, flags, d[0], d[1]);
                 if (e.valid()) {
@@ -367,6 +376,17 @@ public final class Traverse implements Movement {
                 }
             }
         }
+    }
+
+    /**
+     * Whether the neighbour's feet cell holds a trapdoor, so that the bot can choose between walking under or past it
+     * and standing on it. Those are different places with different ways on, and both get a candidate. The headroom
+     * bits rule it out everywhere else without a read.
+     */
+    private static boolean plateAbove(MovementContext ctx, int i, int flags, int nx, int uy, int nz) {
+        if (MovementContext.headroom(flags) >= MovementContext.HEADROOM_WALK) return false;
+        int pu = ctx.ringFeetPacked(i);
+        return pu != MovementContext.UNBUILT && NavBlock.isTrapdoor(ctx.descriptorOf(nx, uy, nz, pu));
     }
 
     /**
@@ -381,7 +401,8 @@ public final class Traverse implements Movement {
      * "single micro step" case is folded into this same loop with no special-casing.
      */
     private static boolean emitMacro(MovementContext ctx, CandidateSink out, NavGridCuboidsView cuboids,
-                                     int x, int y, int z, int nx, int nz, int[] d, long pd, int startFlags) {
+                                     int x, int y, int z, int nx, int nz, int[] d, long pd, int startFlags,
+                                     int startTopY) {
         // A cardinal flat walk travels along X or Z. Derive (axis, sign) from the (dx,dz) step.
         int axis = d[0] != 0 ? Axes.AXIS_X : Axes.AXIS_Z;
         int sign = d[0] != 0 ? d[0] : d[1];
@@ -425,6 +446,9 @@ public final class Traverse implements Movement {
         // along the run even when the floor is uniform — fire sits on some of it), so the collapsed run
         // charges exactly what J micro steps would.
         EditScratch e = ctx.edits().reset();
+        int top = ctx.topYOf(pd); // uniform over the run, like the navtype
+        ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, top, false, false);
+        int exitEdge = MovementContext.ordinalOf(d[0], d[1]);
         int valid = 0;
         float transit = 0f;
         for (int k = 1; k <= j; k++) {
@@ -464,9 +488,20 @@ public final class Traverse implements Movement {
             // never has the HEADROOM flag at all. headroomProves itself carries the edit guards — PLACE via
             // placesIntersectColumn, BREAK fail-safe (a broken cell read solid pre-edit, so the bit refuses
             // and the edit-aware fallback runs), plus the near-section-top positional refusal.
+            boolean lastCell = false;
             if (!ctx.headroomProves(cellFlags, cx, y, cz, MovementContext.HEADROOM_WALK)) {
-                e.requireAirToward(cx, y + 1, cz, entryEdge);
-                e.requireAirToward(cx, y + 2, cz, entryEdge);
+                // The single step's own checks (requireBodyClearToward), first cell entered from the start's height.
+                int in = k == 1 ? Math.max(top, startTopY) : top;
+                long feet = e.requireAirToward(cx, y + 1, cz, entryEdge);
+                long head = in > 3 ? e.requireUpperBodyToward(cx, y + 2, cz, entryEdge, in) : 0L;
+                // A run cannot operate a door or trapdoor while standing in it, so it ends in a cell whose panel is
+                // on the far wall. And every toggle happens before the first step, so only the first cell, the one
+                // within reach, may need one.
+                lastCell = MovementContext.panelOn(feet, exitEdge) || MovementContext.panelOn(head, exitEdge);
+                if (k > 1 && e.toggledSinceMark()) {
+                    e.rewind();
+                    break;
+                }
             }
             if (!e.valid()) {
                 // Conservative clamp: the first failing step ends the run; everything up to it stayed valid.
@@ -487,6 +522,7 @@ public final class Traverse implements Movement {
             // shorten the jump.
             transit += ctx.bodyTransitCost(e, cellFlags, cx, y, cz);
             valid = k;
+            if (lastCell) break;
         }
         if (valid < 1) {
             return false; // nothing valid even at step 1 — let step-assist/bridge try this column
@@ -610,6 +646,8 @@ public final class Traverse implements Movement {
                     .arrestCarryFrom(fx, fz)                                // align before the lip (90°-turn carry)
                     // FLOOR-frame body clearance — the same correction as the run branch below: candidates()
                     // folded requireBodyClearToward(e, nx, uy, nz, …) with uy = y+1, i.e. (ty+1, ty+2).
+                    .need(MovePlan.Need.AIR, fx, fy + 2, fz)                // own column: room to rise (leaveCell)
+                    .need(MovePlan.Need.AIR, fx, fy + 3, fz)
                     .need(MovePlan.Need.AIR, tx, ty + 1, tz)                // landing feet (above the raised floor)
                     .need(MovePlan.Need.AIR, tx, ty + 2, tz)                // landing head
                     // drive THEN dip-recover: drive owns forward/yaw, the recovery owns jump (§ climbableDipRecover)
@@ -690,6 +728,7 @@ public final class Traverse implements Movement {
                 // travelling along this line — their cross velocity is the servo's own residual, and gating
                 // them would stutter every cell crossing.
                 ph.arrestCarryFrom(fx, fz);
+                ph.need(MovePlan.Need.AIR, fx, fy + 2, fz); // own column: room to rise onto a higher floor (leaveCell)
             }
             if (k < n) {
                 // Non-terminal: advance once grounded AT OR PAST cell k. Progress is monotone along the cardinal
