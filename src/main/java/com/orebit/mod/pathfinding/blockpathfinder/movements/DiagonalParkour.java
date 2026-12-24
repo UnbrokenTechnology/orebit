@@ -218,6 +218,7 @@ public final class DiagonalParkour implements Movement {
                             [ParkourEnvelope.DIAG]
                     : uniformDiag;
             if (maxGap < 1) continue; // this takeoff condition offers no diagonal jump
+            if (!ctx.leavesDiagonally(d[0], d[1], 0, 0)) continue; // a panel in the way
             scanDirection(ctx, x, y, z, d[0], d[1], ctx.ringDiagFloorPacked(i), out, maxGap);
         }
     }

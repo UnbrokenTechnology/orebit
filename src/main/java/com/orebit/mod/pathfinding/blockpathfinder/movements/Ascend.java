@@ -33,10 +33,9 @@ import com.orebit.mod.pathfinding.blockpathfinder.SteerView;
  * lip, a 15/16 carpet→full lip — is jumpable in vanilla but was historically unemittable (the documented
  * "one-way plate pocket": Traverse's flat walk caps at the auto-step 9, and this class was strictly one
  * level up). The arm shares every takeoff gate with the +1 arm ({@code MODE_STANDING}, {@code
- * solidFooting}, {@code reducesJump}/{@code noJumpFromBody}), demands jump headroom over BOTH columns
- * (whole-cell conservative, §4 v1 — the source {@code y+3} via the existing {@code HEADROOM_JUMP}
- * pattern, the dest column's own {@code y+3} likewise), applies the §4 residual body rules to the dest
- * (real floor {@code topY} threaded), admits a toggleable OPEN trapdoor dest via {@code
+ * solidFooting}, {@code reducesJump}/{@code noJumpFromBody}), needs room for the body at the landing's
+ * height in both columns ({@link MovementContext#leaveCell} for its own, the §4 residual body rules for the
+ * dest), admits a toggleable OPEN trapdoor dest via {@code
  * requireFloorOrToggle} (jump onto the closing hatch), and is priced like the +1 jump. This is what lets
  * a bot step out of a flush-sunk hatch pocket (and fixes the documented carpet-lip pocket).
  *
@@ -158,7 +157,6 @@ public final class Ascend implements Movement {
             // door (common case); EXIT_BLOCKED (iron / flag-off) skips the direction; EXIT_TOGGLE folds a door SET
             // (below) to free the exit. The crossing edge is the same feet cell a flat walk leaves through.
             int exitDoor = ctx.exitDoorDecision(x, y, z, d[0], d[1]);
-            if (exitDoor == MovementContext.EXIT_BLOCKED) continue;
             boolean exitDoorToggle = exitDoor == MovementContext.EXIT_TOGGLE;
             int nx = x + d[0];
             int nz = z + d[1];
@@ -179,7 +177,7 @@ public final class Ascend implements Movement {
             // only plate (3) / carpet (1) / thin-snow takeoffs qualify; full (16), slab (8) and stair
             // (directional 8/16) starts can never fire the arm. One in-register compare per direction
             // skips the dest-column reads on essentially every pop.
-            if (sTop <= SAME_LEVEL_MAX_START_TOP) {
+            if (sTop <= SAME_LEVEL_MAX_START_TOP && exitDoor != MovementContext.EXIT_BLOCKED) {
                 sameLevelJump(ctx, out, x, y, z, d, ctx.ringFloorPacked(i), sTop, srcClear, exitDoorToggle);
             }
 
@@ -220,8 +218,6 @@ public final class Ascend implements Movement {
 
             int dstFlags = MovementContext.flagsOf(dstPacked);
             EditScratch e = ctx.edits().reset();
-            // §2b: fold the exit-door toggle onto this arm when leaving through a blocked (toggleable) feet door.
-            if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
             // The landing's EFFECTIVE floor: the standing block, the toggled-closed hatch, or (build arm)
             // the dest cell itself — a PLACED step reads as the conjured full cube (16) for the body rules
             // and stays the pre-place descriptor for the cost reads (air: never slow, never damaging).
@@ -248,15 +244,20 @@ public final class Ascend implements Movement {
                 // Read-once: the footing IS the dest cell, whose descriptor + flags are already in hand.
                 e.requireFootingOn(nx, uy, nz, dstDesc, dstFlags, nx, y, nz);
             }
+            if (exitDoor != MovementContext.EXIT_CLEAR) { // the jump may go over what stops a walk
+                exitDoor = ctx.exitDoorDecision(x, y, z, d[0], d[1], 16 + landTop);
+                if (exitDoor == MovementContext.EXIT_BLOCKED) continue;
+                exitDoorToggle = exitDoor == MovementContext.EXIT_TOGGLE;
+            }
             // The takeoff head-clearance (source y+3) and the landing body (feet+head) must be clear; cells
             // the HEADROOM bit can't prove are read and — when allowed — folded into a break-set (dig up). The
             // landing body is cleared DOOR-AWARE: a RAISED doorway (a door standing on the step the bot climbs
             // onto) is walked past free / opened rather than mined, exactly as Traverse handles a flat one. The
             // entry edge is derived from the horizontal component (dx,dz), the SAME feet-door direction as a walk.
-            if (!srcClear) e.requireAir(x, y + 3, z);
+            // leaveCell also folds the exit toggle and checks the own head cell, which the body rises through.
+            ctx.leaveCell(e, x, y, z, d[0], d[1], startTopY, 16 + landTop, srcClear, exitDoorToggle);
             // Landing floor top threaded for the §4 exact-fit body rules (a slab landing under a top-slab
-            // ceiling admits; a plate landing skips its head cell; a toggled hatch uses its closed topY). The
-            // source y+3 jump-headroom cell above stays whole-cell conservative (§4 v1) — plain requireAir.
+            // ceiling admits; a plate landing skips its head cell; a toggled hatch uses its closed topY).
             ctx.requireBodyClearToward(e, nx, uy, nz, dstFlags, d[0], d[1], landTop);
             if (e.valid()) {
                 // Slow-FLOOR surcharge on the landing (soul sand / honey — same rule as Traverse/Diagonal;
@@ -278,7 +279,7 @@ public final class Ascend implements Movement {
      * in {@code (STEP_ASSIST_MAX_RISE, JUMP_RISE]} between two floors at the SAME block level — plate→full
      * 13, carpet→full 15 — jumpable, historically unemittable (the one-way plate pocket). The hoisted
      * takeoff gates (mode / solidFooting / reducesJump / noJumpFromBody / caps) have already run in {@link
-     * #candidates}; jump headroom is demanded over BOTH columns, whole-cell conservative (§4 v1). Split out
+     * #candidates}. Split out
      * (rather than appended to the direction loop) because the +1 arm's own gates {@code continue} out of
      * the direction and must not silence this arm.
      */
@@ -300,7 +301,6 @@ public final class Ascend implements Movement {
         }
         int lvlFlags = MovementContext.flagsOf(lvlPacked);
         EditScratch e = ctx.edits().reset();
-        if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
         long lvlFloor = lvlDesc;
         int lvlTop;
         if (lvlStandable) {
@@ -314,15 +314,7 @@ public final class Ascend implements Movement {
             if (rise <= MovementContext.STEP_ASSIST_MAX_RISE) return; // Traverse's close-and-stand
             if (rise > MovementContext.JUMP_RISE) return;
         }
-        if (!srcClear) e.requireAir(x, y + 3, z);
-        // Jump headroom over the DEST column too — whole-cell conservative (§4 v1): the y+3 cell above
-        // the dest floor, proven by its resident JUMP bit, else by the dest floor's JUMP_CLEAR bit
-        // (JUMP_CLEAR_TAKEOFF: y+1..y+4 uninterrupted ⇒ y+3 passable ⇒ requireAir would return free),
-        // else required air (the takeoff pattern).
-        if (!ctx.headroomProves(lvlFlags, nx, y, nz, MovementContext.HEADROOM_JUMP)
-                && !(JUMP_CLEAR_TAKEOFF && ctx.jumpClearProves(nx, y, nz))) {
-            e.requireAir(nx, y + 3, nz);
-        }
+        ctx.leaveCell(e, x, y, z, d[0], d[1], sTop, lvlTop, srcClear, exitDoorToggle);
         ctx.requireBodyClearToward(e, nx, y, nz, lvlFlags, d[0], d[1], lvlTop);
         if (e.valid()) {
             // Priced like the +1 jump arm: one jump's worth of walk time + the landing's floor terms.
@@ -448,6 +440,8 @@ public final class Ascend implements Movement {
         // support then footing (the two-block step, the only path that ever calls place). Hold on the column
         // (recenter) while building; advance the instant the footing is established (built or naturally present).
         plan.phase("build")
+                .need(MovePlan.Need.AIR, fx, fy + 2, fz)          // own head cell, which the body rises through
+                .need(MovePlan.Need.AIR, fx, fy + 3, fz)          // the cell above it, from a partial floor
                 .need(MovePlan.Need.AIR, fx, fromFootY + 2, fz)   // takeoff head-clearance (2 above the feet)
                 .need(MovePlan.Need.AIR, tx, landFootY, tz)        // landing feet
                 .need(MovePlan.Need.AIR, tx, landFootY + 1, tz)    // landing head

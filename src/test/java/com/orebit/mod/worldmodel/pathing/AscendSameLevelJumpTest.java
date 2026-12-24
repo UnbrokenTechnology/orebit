@@ -35,8 +35,8 @@ import net.minecraft.world.level.chunk.Strategy;
  * The RATIFIED same-level jump arm (DESIGN-trapdoors.md §6, owner rulings §11.4): {@link Ascend} now emits
  * a {@code dy = 0} jump whenever the lip between the two floors' real tops sits in
  * {@code (STEP_ASSIST_MAX_RISE, JUMP_RISE]} — the 13/16 plate→full and 15/16 carpet→full pockets that were
- * historically one-way. Pinned here: both admissions (at the +1-jump price, edit-free), the low-ceiling
- * jump-clearance refusals (both columns, whole-cell conservative §4 v1), and the partition — a lip within
+ * historically one-way. Pinned here: both admissions (at the +1-jump price, edit-free), the ceilings that leave
+ * room for the body at the height it lands on and those that do not (both columns), and the partition — a lip within
  * the auto-step budget ({@code ≤ 9}) is REFUSED by the arm and still owned by {@link Traverse}'s flat walk
  * (no double emission). Walk-only caps throughout, so nothing can be folded to cheat a gate. Lives in this
  * package for {@link NavGridView}'s package-private synthetic constructor.
@@ -86,21 +86,31 @@ class AscendSameLevelJumpTest {
     }
 
     @Test
-    void refusedUnderALowCeilingOverTheDestColumn() {
-        // Stone at (dest, y+3): the jump clearance over the DEST column fails — whole-cell conservative.
-        NavGridView grid = lipGrid(plate(), null, Blocks.STONE.defaultBlockState());
+    void aTwoHighPassageLeavesRoomForTheLip() {
+        // Stone at y+3 over both columns: the body tops out at 16 + 28.8 = 44.8 of 48 sixteenths.
+        NavGridView grid = lipGrid(plate(), Blocks.STONE.defaultBlockState(), Blocks.STONE.defaultBlockState());
         Capture cap = new Capture(SX + 1, 0, Z);
         new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
-        assertFalse(cap.got, "no jump under a hard ceiling over the landing column (jump clearance)");
+        assertTrue(cap.got, "the ceiling only cuts off the top of the jump");
+        assertFalse(cap.edits, "edit-free");
+    }
+
+    @Test
+    void refusedUnderALowCeilingOverTheDestColumn() {
+        // A top slab at (dest, y+2) ends at 40, below the 44.8 the body needs on the full block.
+        NavGridView grid = lipGrid(plate(), null, null, topSlab(), SX + 1);
+        Capture cap = new Capture(SX + 1, 0, Z);
+        new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
+        assertFalse(cap.got, "no room for the body on the landing");
     }
 
     @Test
     void refusedUnderALowCeilingOverTheTakeoffColumn() {
-        // Stone at (takeoff, y+3): the takeoff head-clearance fails — the existing HEADROOM_JUMP pattern.
-        NavGridView grid = lipGrid(plate(), Blocks.STONE.defaultBlockState(), null);
+        // The same slab over the takeoff: the bot stands on the plate (31.8) but cannot rise to the lip there.
+        NavGridView grid = lipGrid(plate(), null, null, topSlab(), SX);
         Capture cap = new Capture(SX + 1, 0, Z);
         new Ascend().candidates(new MovementContext(grid, WALK).resolveNode(SX, 0, Z), SX, 0, Z, cap);
-        assertFalse(cap.got, "no jump under a hard ceiling over the takeoff column");
+        assertFalse(cap.got, "no room to rise in the own column");
     }
 
     @Test
@@ -133,6 +143,10 @@ class AscendSameLevelJumpTest {
 
     // ---- scene builder ------------------------------------------------------------------------------
 
+    private static BlockState topSlab() {
+        return Blocks.SMOOTH_STONE_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+    }
+
     private static BlockState plate() {
         return Blocks.OAK_TRAPDOOR.defaultBlockState()
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
@@ -147,6 +161,12 @@ class AscendSameLevelJumpTest {
      * jump-clearance cells ({@code srcCeiling} → {@code (SX,3,Z)}, {@code dstCeiling} → {@code (SX+1,3,Z)}).
      */
     private static NavGridView lipGrid(BlockState takeoffFloor, BlockState srcCeiling, BlockState dstCeiling) {
+        return lipGrid(takeoffFloor, srcCeiling, dstCeiling, Blocks.AIR.defaultBlockState(), SX);
+    }
+
+    /** The same with {@code head} in the head cell {@code (headX,2,Z)}. */
+    private static NavGridView lipGrid(BlockState takeoffFloor, BlockState srcCeiling, BlockState dstCeiling,
+                                       BlockState head, int headX) {
         BlockState air = Blocks.AIR.defaultBlockState();
         BlockState stone = Blocks.STONE.defaultBlockState();
         PalettedContainer<BlockState> s = new PalettedContainer<>(
@@ -161,6 +181,7 @@ class AscendSameLevelJumpTest {
             s.set(cx, 3, Z, air);
         }
         s.set(SX, 0, Z, takeoffFloor);
+        s.set(headX, 2, Z, head);
         if (srcCeiling != null) s.set(SX, 3, Z, srcCeiling);
         if (dstCeiling != null) s.set(SX + 1, 3, Z, dstCeiling);
         NavSection section = NavSection.create(BlockPos.ZERO);

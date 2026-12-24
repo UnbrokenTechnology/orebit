@@ -92,6 +92,12 @@ ratified door stance, since toggling does not destroy the block).
 
 Integer 16ths; floor topY `t`; body cells c1 = floor+1, c2 = floor+2.
 
+- **Crossing height (2026-12-24)**: the body crosses a cell boundary at `L = max(start topY, dest topY)`, and it is
+  in BOTH columns at that height. So the dest is checked at L (stepping down off a full floor under a ceiling that
+  only fits the lower floor is refused), and when the move rises, so is the bot's own column
+  (`MovementContext.leaveCell`). A panel that ends at or below L is no obstacle: a jump onto a full block goes over a
+  trapdoor panel in its own feet cell. The reverse, dropping past a panel on the near wall, is refused although it
+  fits, because it only fits within 0.0125 of the cell's centre and the arrival servo stops up to 0.15 short.
 - **Exact-fit rule**: body top = `t/16 + 1.8` above the floor-cell base. Therefore **c2 is not
   consulted at all when `t ≤ 3`** (body top ≤ 1.9875 < 2.0) — this admits standing on a floor plate
   in a 2-tall hallway with a hard ceiling. Otherwise c2 admits: passable (edit-aware), OR
@@ -115,7 +121,8 @@ Integer 16ths; floor topY `t`; body cells c1 = floor+1, c2 = floor+2.
   (`openTrapdoor(d)`), not a descriptor change. **Diagonal is the one carve-out**: its corner/body
   cells do NOT get the open-panel exemption, because a diagonal path is not wall-parallel so the
   guide-rail argument fails and corner-clip math would be needed. Diagonal stays passable-only.
-- Jump headroom (y+3, HEADROOM_JUMP) stays whole-cell conservative (§10). **The HEADROOM grid flags
+- A jump needs headroom up to L like any other step; a ceiling above that only cuts off the top of the arc. The
+  HEADROOM_JUMP bit is the fast proof. **The HEADROOM grid flags
   are untouched** — cells containing trapdoors/top-slabs never had the flag, so flag-proven paths are
   byte-identical; the residual rules live only in the exact fallback.
 
@@ -133,10 +140,10 @@ Integer 16ths; floor topY `t`; body cells c1 = floor+1, c2 = floor+2.
   fold fires on BOTH: (a) crossing the blocked face; (b) **a toggleable CLOSED trapdoor in a body
   cell failing §4.** A bisecting plate is a CLEARANCE failure, not a face crossing — its blocked face
   is UP/DOWN while travel is horizontal, so the face rule alone never fires. Trigger (b) folds
-  SET_OPEN and re-evaluates with the toggled descriptor **including the face-vs-travel check on the
-  resulting panel**: if the opened panel would lie ACROSS travel, **the candidate REFUSES** —
-  closed-blocks-headroom / open-blocks-travel is genuinely impassable without breaking, and no toggle
-  chain may pretend otherwise.
+  SET_OPEN and re-evaluates with the toggled descriptor: if the opened panel lands on the wall the bot
+  comes in through, **the candidate REFUSES** — closed-blocks-headroom / open-blocks-travel is genuinely
+  impassable without breaking. On the FAR wall it is fine (2026-12-24): the bot steps in and then turns
+  away, or closes it again (next point).
 - **Multiple SETs per step**: a vertically-sandwiched pair (closed-TOP feet cell + closed-BOTTOM head
   cell, the owner's needle case) folds **TWO SET_OPENs in one candidate at 2× DOOR_TOGGLE_COST**,
   then admits via the stacked-panel rule. **The doors buffer (historically sized 2) GROWS on demand**
@@ -153,7 +160,13 @@ Integer 16ths; floor topY `t`; body cells c1 = floor+1, c2 = floor+2.
   candidate (`rise(1,16,16)=16 ∈ (9,20]`). **No new movement is needed — the folds land on existing
   arms.**
 - **Exit-face context**: `setCurrentDoorEdge` generalizes to an openable context — a feet-cell OPEN
-  trapdoor contributes its panel face, and exit crossings across it fold the SET like doors.
+  trapdoor contributes its panel face, and exit crossings across it fold the SET like doors. **Every
+  hand-toggleable own-cell panel may be closed, through the body (owner, 2026-12-24)**: open the door, step
+  into its space, close it, go on. Vanilla allows it: a box that already overlaps the player does not stop a
+  horizontal move (`VoxelShape.collideX`), and `Player.updatePlayerPose` ducks or crawls when a lower pose fits
+  under the plate. The plate only limits how far the bot can RISE on the way out (`exitLiftLimit`). Iron and
+  flag-off stay blocked. Moves that fold no toggle (Fall, WalkOff, Parkour, the diagonals) refuse to leave
+  through a panel.
 - **Vertical family folds**: **MineDown** gains a toggle arm (floor cell is a toggleable closed
   trapdoor → SET_OPEN instead of a break); **Pillar's** overhead cell (y+3) gains air-or-SET_OPEN
   (the opened panel is wall-hugging, clear for the 0.6 shaft); **Fall's** column scan passes
@@ -165,7 +178,7 @@ Integer 16ths; floor topY `t`; body cells c1 = floor+1, c2 = floor+2.
 
 | Move | Delta |
 |---|---|
-| Traverse | §4 body checks; entry/exit face folds; `requireFloorOrToggle` on dest. Macro/cuboid unchanged (uniformity is navtype equality). |
+| Traverse | §4 body checks; entry/exit face folds; `requireFloorOrToggle` on dest. A macro run makes the single step's own checks per cell, only toggles in its first cell (the one in reach), and ends in a cell whose panel is on its far wall. With a trapdoor in the dest feet cell both the walk past it and the step onto its plate are offered. |
 | **Diagonal** | **bug fix, owner-ratified: the missing rise gate** — refuse when `rise(0, destTopY, startTopY) > STEP_ASSIST_MAX_RISE`. Before this it emitted physically unwalkable plate/carpet → full-block diagonals. |
 | **Ascend** | **new same-level jump arm** (owner ruling 4): dy=0, `rise ∈ (STEP_ASSIST_MAX_RISE, JUMP_RISE]` (plate→full 13, carpet→full 15), MODE_STANDING, standard jump gates, dest standable + §4 body; costed like the +1 jump. Lets a bot step out of a flush-sunk hatch pocket; fixes the carpet-lip pocket. **Carries a MANDATORY perf guard: the candidate-set-equivalent `SAME_LEVEL_MAX_START_TOP ≤ 6` takeoff short-circuit** — without it the arm cost +5.6% SHORT / +4.9% CLIFFS (JFR-attributed, `Ascend.candidates` self 3.1%→9.0%). **Do not remove it.** |
 | Descend | §4 on the dest column; face folds on the lower cells. |
@@ -245,7 +258,10 @@ it pins: `TrapdoorClassificationTest` (all 6 shapes × wood/iron/copper × water
 iron refusal, **`doors.toggle=false` byte-identity**) · `TrapdoorParkourTest` ·
 `AscendSameLevelJumpTest` + `DiagonalRiseGateTest` (the two ratified behavior changes) ·
 `PhaseRunnerTrapdoorTest` (SET toggled not mined; external mid-run flip re-toggled) ·
-`OpenableFloodConnectivityTest`.
+`OpenableFloodConnectivityTest` ·
+`TightSpacesTest` (every door and trapdoor state in a straight or turning passage, every neighbouring pair, and
+random corridors: routes are replayed against vanilla's collision boxes and compared with an exhaustive search).
+In game: `TrapdoorCourse`, the TIGHT family.
 
 **§9-3b `TrapdoorSandwichTest`** — the owner edge case that RATIFIED §5's TOGGLE-FOR-CLEARANCE
 trigger, so its five arms are load-bearing. A 1-wide 2-tall hallway, one column holding a closed-TOP
@@ -286,7 +302,11 @@ systematically penalizes B — **counterbalance the order and prefer the settled
   and close-on-own-head crawl entry. The node key has a spare mode value when the day comes.
 - **Waterlogged trapdoor swim modeling** — cells stay conservative walls to the swim family (the §8b
   type-source optimism is the other half of this).
-- Jump-headroom residual refinement (jumps under plates stay whole-cell conservative).
+- **Dropping past a panel on the near wall** (§4): needs an arrival servo that aims at the middle of the free space.
+- **Crawling as a route** (owner ruling 2026-12-24): closing a hatch on oneself changes the node: same cell, now PRONE.
+  Today the crawl happens inside one step that must end upright, so a 1-tall hole on land is never entered. Needs an
+  in-place close (STANDING to PRONE), a dry prone step and a stand-up; every PRONE move but `Surface` is water-only.
+  One random corridor in 5,000 also needs two plates closed at once (`TightSpacesTest`).
 - **Region-tier capability/cost awareness of openables** — flood CONNECTIVITY is handled (§8b), but
   fragments remain capability-blind (an iron door reads the same as an oak one — the capsSig
   invalidation memory is what learns the difference per bot) and leaf/edge costs price no toggle.

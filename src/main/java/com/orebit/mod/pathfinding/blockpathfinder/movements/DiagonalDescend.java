@@ -64,6 +64,13 @@ public final class DiagonalDescend implements Movement {
             // step-down lands with fall 1.0 — a 50% farmland trample; never target one.
             if (!ctx.ballisticLandable(dstDesc)) continue;
 
+            int startTopY = ctx.nodeTopY();
+            int cross = ctx.diagonalCrossing(i, x, y, z, d[0], d[1], startTopY, 0);
+            if (cross - startTopY > MovementContext.STEP_ASSIST_MAX_RISE
+                    || !ctx.leavesDiagonally(d[0], d[1], startTopY, cross)) {
+                continue;
+            }
+
             // The rest of the step-off transit (nx, y+1..y+2, nz) — proven by the dest's JUMP-level
             // HEADROOM bit (Descend's one-read rule), else read strictly (refusals, no breaks; the feet
             // cell was already read above).

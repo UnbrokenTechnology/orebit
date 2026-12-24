@@ -120,6 +120,8 @@ public final class DiagonalAscend implements Movement {
             if (rise <= MovementContext.STEP_ASSIST_MAX_RISE) continue; // D4: unowned diagonal small-rise
             if (rise > MovementContext.JUMP_RISE) continue;            // taller than one jump gains
 
+            if (!ctx.leavesDiagonally(d[0], d[1], startTopY, 16 + ctx.topYOf(dstDesc))) continue;
+
             // Destination body — Diagonal's pattern at uy, under the ARC RULE (owner ruling
             // 2026-07-31, extended to this move 2026-08-31 after the vineup card conviction): a
             // jump arc must not fly through a climbable. The landing FEET cell is ALWAYS

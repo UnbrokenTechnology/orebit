@@ -146,7 +146,7 @@ public final class Descend implements Movement {
             if ((!headroomProven || placeArm) && !out.canImprove(nx, dy, nz, lb)) continue;
             EditScratch e = ctx.edits().reset();
             // §2b: fold the exit-door toggle onto this arm when leaving through a blocked (toggleable) feet door.
-            if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z, d[0], d[1]);
+            if (exitDoorToggle) ctx.foldExitDoorToggle(e, x, y, z);
             // Footing: step onto the block below, CLOSE an open hatch into one (§5 requireFloorOrToggle —
             // the toggle arm only), or BUILD A STEP DOWN (the historical requireFloor place arm). The
             // TOGGLED descriptor feeds the cost reads below (a closed hatch is never slow nor damaging);
@@ -174,11 +174,17 @@ public final class Descend implements Movement {
             if (!headroomProven) {
                 int entryEdge = MovementContext.ordinalOf(-d[0], -d[1]); // edge of the dest column the step enters
                 if (!walkProven) {
-                    e.requireAir(nx, y + 2, nz);                  // head clearance stepping off (above any doorway)
+                    // Head clearance stepping off: the body crosses at the START floor's height (§4), so from a
+                    // ≤3/16 plate it never reaches this cell, and a flush hatch overhead is no obstacle.
+                    int startTopY = ctx.nodeTopY();
+                    if (startTopY > 3) e.requireUpperBodyToward(nx, y + 2, nz, entryEdge, startTopY);
                     e.requireAirToward(nx, y + 1, nz, entryEdge); // transit feet / new head — dest door upper half
                 }
                 // new feet — dest door lower half (read-once: the ring resident's descriptor AND flags word,
                 // so a break fold here resolves nothing for its gravity gate / fluid tier-0b).
+                // An open trapdoor on the near wall is refused although the body crosses above it: it only drops past
+                // the panel within 0.0125 of the cell's centre, and SteerControl.arriveOnTarget stops up to 0.15 short
+                // (TrapdoorCourse pit.panel.in: parked on the panel's edge for good).
                 e.requireAirToward(nx, y, nz, entryEdge, feetD, feetFlags);
             }
             if (e.valid()) {

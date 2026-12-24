@@ -180,6 +180,7 @@ public final class WalkOff implements Movement {
             // emit, so return outright.
             if (eligible < 0) eligible = eligibleTakeoff(ctx) ? 1 : 0;
             if (eligible == 0) return;
+            if (ctx.exitDoorDecision(x, y, z, dx, dz) != MovementContext.EXIT_CLEAR) continue; // a panel in the way
 
             // Cost (design §4): 2·FLAT_COST + per-cell transit over the transited body cells + landing
             // hazard. All flag-gated / read-once — zero extra reads in the all-clear common case (the void

@@ -120,6 +120,16 @@ public final class EditScratch {
         valid = mValid;
     }
 
+    /** Give this candidate up ({@link #valid()} goes false). */
+    void refuse() {
+        valid = false;
+    }
+
+    /** Whether a toggle was folded since the last {@link #mark()}. */
+    public boolean toggledSinceMark() {
+        return doorCount != mDoorCount;
+    }
+
     /**
      * <b>THE EDIT GATE</b> (owner ruling 2026-08-21). {@code NavFlags.RISKS_GRAVITY} is CELL-CENTRED —
      * "editing THIS cell drops a gravity block" (a supported gravity block resting directly on it, or an
@@ -169,15 +179,15 @@ public final class EditScratch {
      *   <li><b>TOGGLE-FOR-CLEARANCE, trigger (b) (§5 — required, not optional)</b>: a toggleable CLOSED
      *       trapdoor bisecting this body cell ({@link MovementContext#toggleableClosedTrapdoor} — its
      *       UP/DOWN blocked face never matches a horizontal crossing, so the face arm above cannot fire) →
-     *       fold a {@code SET_OPEN} and admit the opened panel, INCLUDING the face-vs-travel check ({@link
-     *       MovementContext#panelParallel}): a panel that would lie ACROSS the travel axis (trapdoor facing
-     *       along the corridor) refuses the toggle and falls through — the closed-blocks-headroom /
-     *       open-blocks-travel combination is genuinely impassable without breaking;</li>
+     *       fold a {@code SET_OPEN} and admit the opened panel, unless it lands on the wall the body comes in
+     *       through ({@link MovementContext#openPanelClears}): that one refuses the toggle and falls through —
+     *       the closed-blocks-headroom / open-blocks-travel combination is genuinely impassable without
+     *       breaking;</li>
      *   <li><b>fence gate (DESIGN-fence-gates.md §3)</b>: a toggleable CLOSED gate ({@link
      *       MovementContext#gateSetClears} — FACE-AGNOSTIC: the centered 4/16 plate blocks every crossing
      *       and {@code face} is unused, so the arm serves vertical faces too) → fold a {@code SET_OPEN}
      *       and admit; the toggled state is {@code Shapes.empty()}, passable by construction, so there is
-     *       no post-toggle re-evaluation and no gate analog of the face-vs-travel check;</li>
+     *       no post-toggle re-evaluation and no gate analog of the entry-wall check;</li>
      *   <li>else the break fold ({@link #requireAir}'s tail), unchanged.</li>
      * </ul>
      * Returns the cell's EFFECTIVE descriptor for the caller's remaining within-candidate checks (§5
@@ -229,12 +239,11 @@ public final class EditScratch {
         }
         // §5 TOGGLE-FOR-CLEARANCE trigger (b): a toggleable CLOSED trapdoor bisecting this body cell — its
         // blocked face is UP/DOWN while the crossing is horizontal, so only this clearance arm can offer the
-        // SET_OPEN. The opened panel must lie PARALLEL to travel (a side wall — the §4 guide-rail admit);
-        // along-axis facings refuse the toggle and fall through to the break fold (which the default
-        // PROTECTED-trapdoors config then refuses — route around, per §5).
+        // SET_OPEN. The opened panel may land on any wall but the one the bot comes in through; that one
+        // falls through to the break fold (which the default PROTECTED-trapdoors config then refuses).
         if (face <= 3 && ctx.toggleableClosedTrapdoor(d)) {
             long toggled = NavBlock.withOpenableOpen(d, true);
-            if (MovementContext.panelParallel(toggled, face)) {
+            if (MovementContext.openPanelClears(toggled, face)) {
                 setTrapdoor(x, y, z, true);
                 return toggled;
             }
@@ -261,7 +270,7 @@ public final class EditScratch {
      * result bisects the head space and self-refuses) — and BEFORE the §5 trigger-(b) arm, so a closed-TOP
      * hatch that already admits as a ceiling is never needlessly toggled: trigger (b) fires only for a
      * closed plate that genuinely FAILS the §4 residual rules (a closed-BOTTOM head plate), folding a
-     * {@code SET_OPEN} whose panel must lie parallel to travel ({@link MovementContext#panelParallel}).
+     * {@code SET_OPEN} whose panel must not land on the entry wall ({@link MovementContext#openPanelClears}).
      * Callers do not consult this cell at all when {@code floorTopY ≤ 3} (the exact-fit rule — {@link
      * MovementContext#requireBodyClearToward}); {@code face} is the cardinal entry edge (the vertical family
      * has no standing head cell). Returns the effective descriptor, as {@link #requireAirToward}.
@@ -288,11 +297,11 @@ public final class EditScratch {
         }
         if (ctx.ceilingAdmits(d, floorTopY)) return d; // §4: flush top-band ceiling (closed-top hatch / top slab)
         // §5 TOGGLE-FOR-CLEARANCE trigger (b), head-cell flavor: a toggleable CLOSED plate that failed the
-        // ceiling arm above (a closed-BOTTOM head plate — the head-bisection case) folds a SET_OPEN when the
-        // opened panel lies parallel to travel; along-axis facings fall through to the break fold (§5).
+        // ceiling arm above (a closed-BOTTOM head plate — the head-bisection case) folds a SET_OPEN unless the
+        // opened panel lands on the entry wall; that falls through to the break fold (§5).
         if (face <= 3 && ctx.toggleableClosedTrapdoor(d)) {
             long toggled = NavBlock.withOpenableOpen(d, true);
-            if (MovementContext.panelParallel(toggled, face)) {
+            if (MovementContext.openPanelClears(toggled, face)) {
                 setTrapdoor(x, y, z, true);
                 return toggled;
             }
