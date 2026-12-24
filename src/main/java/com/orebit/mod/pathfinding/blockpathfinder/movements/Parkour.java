@@ -477,6 +477,15 @@ public final class Parkour implements Movement {
      * without stepping off. Tune 0.30–0.40 in-game. (The Phase-4 sweep proved a UNIFORM earlier takeoff can't
      * replace this + Fix 3 without breaking the max-reach + rest-start tiers. The sweep's own writeup,
      * takeoff-timing-sweep.md, is long deleted — that verdict is all that survived of it.)
+     *
+     * <p><b>The jump leaves the ground on the tick this trips</b>: {@code PhaseRunner} advances to the takeoff
+     * phase and drives it in the same tick, before that tick's physics. So this needs no lead for a delay. One
+     * tick of lead was added on 2026-08-26, two days after the runner stopped deferring the drive, and it made
+     * jumps launch from as little as 0.24 — short of the 0.35 that {@link ParkourEnvelope} assumes. A maximum
+     * jump then missed by 0.08 at (321,66,758)→(321,64,763) (flagship, 2026-12-23).
+     *
+     * <p>Position is sampled once per tick, so the launch is at the first sample past this: 0.36 to 0.57 on the
+     * parkour course. That is past the lip but still supported, which ends at 0.8.
      */
     public static final double TAKEOFF_EDGE = 0.35;
 
@@ -544,46 +553,6 @@ public final class Parkour implements Movement {
     /** Fix 3 predictive lookahead multiplier on the along-axis velocity (see {@link #HAZARD_TAKEOFF_LOOKAHEAD}
      *  — the measured trigger→last-grounded latency is ~3 ticks). */
     public static final double HAZARD_TAKEOFF_TICKS = 3.0;
-
-    /**
-     * Ticks of ACTUATION LAG between the takeoff gate firing and the feet actually leaving the ground.
-     * DERIVED, not tuned: the gate is evaluated against the bot's position on tick N, the jump input is
-     * written on tick N, and vanilla applies the impulse on the following move — so the bot travels one
-     * more tick of {@code vAlong} before it is airborne. One tick, by construction.
-     *
-     * <p><b>Why the trigger has to be speed-aware at all</b> (owner ruling 2026-08-26). Measured launch
-     * positions across the parkour suite, as along-axis projection past the takeoff cell's centre:
-     *
-     * <pre>
-     *   launch speed 0.3333 (ice)          proj 0.374
-     *   launch speed 0.3343 (ice)          proj 0.380
-     *   launch speed 0.1146 (ice, at rest) proj 0.396
-     *   launch speed 0.4551 (stone sprint) proj 0.564
-     *   launch speed 0.4557 (stone sprint) proj 0.559
-     *   launch speed 0.4729 (pad takeoff)  proj 0.608
-     * </pre>
-     *
-     * A 0.234-block spread, tracking how fast the bot crosses the trigger — because the lag is a TIME and
-     * the error it produces is a DISTANCE, {@code v * t}. {@link #TAKEOFF_EDGE} is a distance, so shifting
-     * it moves every launch uniformly and cannot compress that spread: tightening it far enough to bring
-     * the sprint launches back to the envelope's assumed takeoff point would put the slow ones ~0.2 EARLY.
-     *
-     * <p>And early is the dangerous direction. {@code ParkourEnvelope.dReqCard} prices reach as
-     * {@code g + 0.2 - TAKEOFF_EDGE_ALONG}, i.e. it ASSUMES the bot covers that much ground before the arc
-     * begins; launching early means the arc must make up the difference, and on a max-gap jump that is the
-     * platform versus the gap. Launching LATE — today's behaviour — is conservative for reach, which is why
-     * nothing has been failing on distance. Its cost is that the bot spends the extra tick standing with
-     * part of its body already over the gap, which over fire or magma is contact.
-     *
-     * <p>Corroboration that one constant was never going to fit: {@link #STAIR_TAKEOFF_EDGE} exists only
-     * because 0.35 did not work for stair takeoffs. A speed-aware trigger may subsume it; that is worth
-     * MEASURING once this lands rather than assuming.
-     *
-     * <p>What this does NOT remove: position is sampled once per tick, so which tick first satisfies the
-     * predicate is still quantised, leaving a sub-tick residual that is also proportional to speed. Expect
-     * the spread to TIGHTEN, not collapse.
-     */
-    public static final double TAKEOFF_LEAD_TICKS = 1.0;
 
     /**
      * A/B switch for the E3 floorGap prefilter on the falling down-scan (INVENTORY §6.4). Mutable static in
@@ -1412,16 +1381,12 @@ public final class Parkour implements Movement {
         // grounding or the re-centre, so the gate and the drive can both consult it without re-arming.
         final Predicate<BotSteering> rawTakeoffTrigger = b -> {
             double proj = ux * (b.x() - (fx + 0.5)) + uz * (b.z() - (fz + 0.5));
-            double vAlong = ux * b.velX() + uz * b.velZ();
             if (b.gapFloorHazardAt(gapX, fy, gapZ)) {
+                double vAlong = ux * b.velX() + uz * b.velZ();
                 return proj + HAZARD_TAKEOFF_TICKS * vAlong >= HAZARD_TAKEOFF_LOOKAHEAD;
             }
-            // ORDINARY takeoff: fire on the tick the bot WILL be past the edge, not the tick after it
-            // already is (see TAKEOFF_LEAD_TICKS). Same lookahead form the hazard arm above has always
-            // used — it was simply gated behind a hazard being DETECTED, so the ordinary launch carried a
-            // speed-proportional lag nobody was measuring.
-            return proj + TAKEOFF_LEAD_TICKS * vAlong
-                    >= (lowHalfStair.test(b) ? STAIR_TAKEOFF_EDGE : TAKEOFF_EDGE);
+            // ORDINARY takeoff: never before the edge, which is the launch point the envelope prices.
+            return proj >= (lowHalfStair.test(b) ? STAIR_TAKEOFF_EDGE : TAKEOFF_EDGE);
         };
 
         // THE FULL "may the runup be LEFT" predicate (owner ruling 2026-08-23). Every condition that makes

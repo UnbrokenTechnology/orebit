@@ -109,6 +109,9 @@ public final class ParkourCourse {
     /** MAGMA: a full-block DAMAGING floor (hurts an entity standing on it) — the takeoff-timing hazard the
      *  planner OVERFLIES and Fix 3 must not let the bot stand on during runup. */
     private static final BlockState MAGMA = Blocks.MAGMA_BLOCK.defaultBlockState();
+    /** FIRE: burns a body inside its cell. Unlike magma it is not a takeoff hazard to the follower
+     *  ({@code gapFloorHazardAt}), so jumps over it use the ordinary takeoff point. */
+    private static final BlockState FIRE = Blocks.FIRE.defaultBlockState();
     /** HONEY: the only vanilla JUMP-SUPPRESSING block (jumpFactor 0.5) — also slow (speedFactor 0.4). The
      *  planner overflies it (slow trigger); Fix 3 keeps the center off it so the launch reads full jumpFactor. */
     private static final BlockState HONEY = Blocks.HONEY_BLOCK.defaultBlockState();
@@ -249,7 +252,7 @@ public final class ParkourCourse {
         //
         // RELAXED 0.97 -> 0.90 on 2026-08-26 (owner ruling), because the tighter value was asserting a
         // quantity we do not actually care about. What matters is whether the bot CLEARS THE GAP, and the
-        // max-gap cards test that directly: with the speed-aware takeoff trigger (Parkour.TAKEOFF_LEAD_TICKS)
+        // max-gap cards test that directly: with the one-tick takeoff lead of that time (removed 2026-12-23)
         // every one of flat3 / rise2 / falld2g4 / falld3g4 / diag2 .rest reached its goal launching at
         // 0.4349 -- the two-tick run-up rung, 95% of the three-tick model. Those are the cards sitting ON
         // the envelope's admitted maximum, so they are the ones that fail first if reach is genuinely short.
@@ -610,6 +613,10 @@ public final class ParkourCourse {
             // tiles disjoint from column 0. Root-causing the dead zone is separate harness work.
             descendCard("hotoffset3", 1, 0, 3, 0, 1, Template.OFFSET, false, BASE_X - STRIDE, BASE_Z);
             descendCard("hotdiag1", 1, 0, 2, 0, 2, Template.REACH, false, BASE_X - STRIDE, BASE_Z + STRIDE);
+            // FIRE GAP (2026-12-23): magmaov's shape with fire in the first gap cell. The ordinary takeoff carries
+            // the bot's centre past the lip, so this pins that it never touches the fire: any HP lost is a FAIL.
+            fireGap("fireov.walkin", Approach.WALKIN, BASE_X - 2 * STRIDE, BASE_Z);
+            fireGap("fireov.rest", Approach.REST, BASE_X - 2 * STRIDE, BASE_Z + STRIDE);
 
             // ==== CLIMBABLE-TRANSIT cards (the 2026-07-31 flagship vine-elevator class) =====================
             // Vanilla reinterprets held inputs when the FEET cell is #climbable: (jumping ||
@@ -971,6 +978,14 @@ public final class ParkourCourse {
                 addHazardGapTrial(name + ".rest", Approach.REST, jdx, 0, 0, Template.REACH, gapState,
                         assertNoDamage, null);
             }
+        }
+
+        /** A flat jump over a burning first gap cell, on an explicit tile; losing any HP is a FAIL. */
+        void fireGap(String name, Approach a, int baseX, int baseZ) {
+            Trial t = new Trial(name, a, 1, 0, 3, 0, 0, Template.REACH, false, baseX, baseZ);
+            t.gapFloor = FIRE;
+            t.assertNoDamage = true;
+            trials.add(t);
         }
 
         /** Honey-in-first-gap-block trial for one tier (walkin). PRECISION landing so a short jump FALLS. The
@@ -1946,6 +1961,10 @@ public final class ParkourCourse {
                 placeState(tr.takeoffX, Y0 + 2, tr.takeoffZ, tr.centrePost);
             }
             if (tr.gapFloor != null) {
+                // Fire needs a floor that keeps it burning.
+                if (tr.gapFloor == FIRE) {
+                    placeState(tr.gapFloorX, Y0 - 1, tr.gapFloorZ, Blocks.NETHERRACK.defaultBlockState());
+                }
                 placeState(tr.gapFloorX, Y0, tr.gapFloorZ, tr.gapFloor);
             }
             // An ARC POST: a 3-high column standing in a MID-GAP cell, so it crosses the flight path rather
