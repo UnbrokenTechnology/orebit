@@ -344,7 +344,7 @@ public final class HierarchicalRegionPlan {
         }
         final BlockPos hd = handDown(1, levels[1]);
         final int tail = sk.size() - 1;
-        return sk.rx(tail) == RegionAddress.regionX(hd.getX(), 0)
+        return tailIn(sk, handDownNode(1, levels[1])) || sk.rx(tail) == RegionAddress.regionX(hd.getX(), 0)
                 && sk.ry(tail) == RegionAddress.regionY(hd.getY(), 0, minY)
                 && sk.rz(tail) == RegionAddress.regionZ(hd.getZ(), 0);
     }
@@ -621,11 +621,15 @@ public final class HierarchicalRegionPlan {
         if (from == null) {
             from = sk.centerOf(tail); // NO_PORTAL tail (§4.1 — start step / center-model fallback)
         }
+        final RegionPathfinder.CoarseNode via = handDownNode(1, levels[1]);
+        if (tailIn(sk, via)) {
+            return Verdict.UNCHANGED; // already there: the parent has to move on first
+        }
         final BlockPos subGoal = handDown(1, levels[1]); // the SLID parent hand-down (§3.1 — recomputed live)
         final RegionPathfinder.RegionTube tube =
                 new RegionPathfinder.RegionTube(levels[1].skeleton, 1, 0, TUBE_MARGIN);
         final RegionPathPlan suffix = RegionPathfinder.planWithin(0, grid, minY, from, subGoal, goal, caps,
-                blacklists[0], mine, tube);
+                blacklists[0], mine, tube, via);
         if (suffix == null || suffix.isEmpty()
                 || suffix.rx(0) != sk.rx(tail) || suffix.ry(0) != sk.ry(tail)
                 || suffix.rz(0) != sk.rz(tail) || suffix.fragmentId(0) != sk.fragmentId(tail)) {
@@ -862,12 +866,14 @@ public final class HierarchicalRegionPlan {
     private int rederiveSuffix(int fromLevel, BlockPos botFloor) {
         final BlockPos botCell = botFloor.above();
         BlockPos subGoal = (fromLevel >= topLevel) ? goal : handDown(fromLevel + 1, levels[fromLevel + 1]);
+        RegionPathfinder.CoarseNode via =
+                (fromLevel >= topLevel) ? null : handDownNode(fromLevel + 1, levels[fromLevel + 1]);
         for (int L = fromLevel; L >= 0; L--) {
             RegionPathfinder.RegionTube tube = (L < topLevel)
                     ? new RegionPathfinder.RegionTube(levels[L + 1].skeleton, L + 1, L, TUBE_MARGIN)
                     : null;
             RegionPathPlan skel = RegionPathfinder.planWithin(L, grid, minY, botCell, subGoal, goal, caps,
-                    blacklists[L], mine, tube);
+                    blacklists[L], mine, tube, via);
             if (skel == null) {
                 return L;
             }
@@ -879,6 +885,7 @@ public final class HierarchicalRegionPlan {
                 l0ExtAttempted = false; // fresh L0 — re-arm the extension latch (§3.2 cadence)
             }
             subGoal = handDown(L, levels[L]);
+            via = handDownNode(L, levels[L]);
         }
         return -1;
     }
@@ -996,6 +1003,33 @@ public final class HierarchicalRegionPlan {
      */
     private BlockPos handDown(int L, LevelPlan lp) {
         final RegionPathPlan sk = lp.skeleton;
+        final int far = handDownStep(L, lp);
+        if (sk.reachedGoalRegion() && far == sk.size() - 1) {
+            return goal;
+        }
+        BlockPos portal = sk.portalCell(far);
+        return portal != null ? portal : sk.centerOf(far);
+    }
+
+    /** The skeleton step {@link #handDown} points into; {@code null} when it hands down the real goal. The point is
+     *  one place in it, and may be one the bot cannot get to while it can get to others (a ladder in one half of an
+     *  open region, the point in the other half). So a finer search is done anywhere in this step. */
+    private RegionPathfinder.CoarseNode handDownNode(int L, LevelPlan lp) {
+        final RegionPathPlan sk = lp.skeleton;
+        final int far = handDownStep(L, lp);
+        if ((sk.reachedGoalRegion() && far == sk.size() - 1) || !sk.isFragmentModel()) {
+            return null;
+        }
+        return new RegionPathfinder.CoarseNode(L, sk.rx(far), sk.ry(far), sk.rz(far), sk.fragmentId(far));
+    }
+
+    private boolean tailIn(RegionPathPlan sk, RegionPathfinder.CoarseNode node) {
+        final int tail = sk.size() - 1;
+        return node != null && node.contains(grid, sk.rx(tail), sk.ry(tail), sk.rz(tail), sk.fragmentId(tail));
+    }
+
+    private int handDownStep(int L, LevelPlan lp) {
+        final RegionPathPlan sk = lp.skeleton;
         int far = windowFar(L, lp);
         // R37/R40 (corner-crossing §4.5): windowFar is purely positional, so it CAN land on a corner-cut
         // chain step — a NO_PORTAL non-place whose centerOf is the middle of the pure-air intermediate the
@@ -1006,11 +1040,7 @@ public final class HierarchicalRegionPlan {
         while (far < sk.size() - 1 && RegionPathfinder.isCornerCut(sk.fragmentId(far))) {
             far++;
         }
-        if (sk.reachedGoalRegion() && far == sk.size() - 1) {
-            return goal;
-        }
-        BlockPos portal = sk.portalCell(far);
-        return portal != null ? portal : sk.centerOf(far);
+        return far;
     }
 
     /**

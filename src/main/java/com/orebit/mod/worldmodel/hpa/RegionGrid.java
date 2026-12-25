@@ -490,6 +490,13 @@ public final class RegionGrid {
         return f;
     }
 
+    /** The fragment of the parent of node {@code (level, rx,ry,rz)} that this node's fragment {@code frag} is part of;
+     *  {@code -1} when that cannot be proven (see {@link InvalidationRollup#containedParentFragment}). */
+    public int parentFragment(int level, int rx, int ry, int rz, int frag) {
+        return InvalidationRollup.containedParentFragment(pyramid, level + 1, RegionAddress.parentRX(rx),
+                RegionAddress.parentRY(ry, level), RegionAddress.parentRZ(rz), rx, ry, rz, frag);
+    }
+
     /** Sink for {@link #goalDigSeeds}: one dig-reachable pocket — its level-0 region {@code (rx,ry,rz)} and kept
      *  fragment id, plus the {@code digCells} of breakable rock between that pocket and the goal cell. */
     @FunctionalInterface

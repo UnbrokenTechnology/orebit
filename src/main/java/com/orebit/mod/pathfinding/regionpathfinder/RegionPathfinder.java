@@ -526,7 +526,7 @@ public final class RegionPathfinder {
 
         return planLevelFragments(0, grid, minY, srx, sry, srz, startFrag,
                 start.getX(), start.getY(), start.getZ(),
-                grx, gry, grz, goalFrag, true, canBreak, canPlace, safeFall, null, fwdMine, digSeeds, null);
+                grx, gry, grz, goalFrag, true, canBreak, canPlace, safeFall, null, fwdMine, digSeeds, null, null);
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -635,6 +635,15 @@ public final class RegionPathfinder {
                                             BlockPos botCell, BlockPos subGoalWorld, BlockPos realGoal,
                                             BotCaps caps, RegionEdgeBlacklist blacklist, RegionMineModel mine,
                                             RegionTube tube) {
+        return planWithin(level, grid, minY, botCell, subGoalWorld, realGoal, caps, blacklist, mine, tube, null);
+    }
+
+    /** As above. A search on the way to the goal is also done at any node of {@code via}; {@code subGoalWorld} then
+     *  only gives the direction. Unused when this search ends at the real goal, or starts in {@code via}. */
+    static RegionPathPlan planWithin(int level, RegionGrid grid, int minY,
+                                     BlockPos botCell, BlockPos subGoalWorld, BlockPos realGoal,
+                                     BotCaps caps, RegionEdgeBlacklist blacklist, RegionMineModel mine,
+                                     RegionTube tube, CoarseNode via) {
         final int sx = RegionAddress.regionX(botCell.getX(), level);
         final int sz = RegionAddress.regionZ(botCell.getZ(), level);
         final int sy = RegionAddress.regionY(botCell.getY(), level, minY);
@@ -674,7 +683,8 @@ public final class RegionPathfinder {
         return planLevelFragments(level, grid, minY, sx, sy, sz, sFrag,
                 botCell.getX(), botCell.getY(), botCell.getZ(),
                 gx, gy, gz, gFrag, reached, caps.canBreak(), caps.canPlace(), caps.safeFallDistance(),
-                blacklist, fwdMine, digSeeds, tube);
+                blacklist, fwdMine, digSeeds, tube,
+                reached || via == null || via.contains(grid, sx, sy, sz, sFrag) ? null : via);
     }
 
     /**
@@ -701,7 +711,7 @@ public final class RegionPathfinder {
                                                       boolean reachedGoalRegion,
                                                       boolean canBreak, boolean canPlace, int safeFall,
                                                       RegionEdgeBlacklist blacklist, RegionMineModel mine,
-                                                      DigSeedSet digSeeds, RegionTube tube) {
+                                                      DigSeedSet digSeeds, RegionTube tube, CoarseNode via) {
         // Bracket the whole search so ensureLeaf/rebuildLeaf/startFragmentByFlood box each chunk key at most once
         // per search instead of once per edge-relaxation (RegionGrid per-search column cache).
         final long colTok = grid.beginColumnCache();
@@ -757,7 +767,8 @@ public final class RegionPathfinder {
 
             final int crx = nodes.x[current], cry = nodes.y[current], crz = nodes.z[current];
             final int fragA = nodes.frag[current];
-            if (crx == grx && cry == gry && crz == grz && fragA == goalFrag) {
+            if ((crx == grx && cry == gry && crz == grz && fragA == goalFrag)
+                    || (via != null && via.contains(grid, crx, cry, crz, fragA))) {
                 if (TRACE) trace("GOAL reached region=" + crx + "," + cry + "," + crz + " frag=" + fragA
                         + " g=" + nodes.g[current]);
                 reachedRow = current;
@@ -1575,6 +1586,27 @@ public final class RegionPathfinder {
             return new RegionBox(
                     Math.min(arx, brx) - pad, Math.min(ary, bry) - pad, Math.min(arz, brz) - pad,
                     Math.max(arx, brx) + pad, Math.max(ary, bry) + pad, Math.max(arz, brz) + pad);
+        }
+    }
+
+    /** One step of a coarser skeleton: a region at {@code level} and one fragment of it. */
+    static final class CoarseNode {
+        private final int level, rx, ry, rz, frag;
+
+        CoarseNode(int level, int rx, int ry, int rz, int frag) {
+            this.level = level;
+            this.rx = rx;
+            this.ry = ry;
+            this.rz = rz;
+            this.frag = frag;
+        }
+
+        /** Whether fragment {@code cFrag} of the region one level finer is part of this one. A region can hold
+         *  separate caves, so lying inside is not enough; what cannot be proven does not count. */
+        boolean contains(RegionGrid grid, int crx, int cry, int crz, int cFrag) {
+            return RegionAddress.parentRX(crx) == rx && RegionAddress.parentRZ(crz) == rz
+                    && RegionAddress.parentRY(cry, level - 1) == ry
+                    && grid.parentFragment(level - 1, crx, cry, crz, cFrag) == frag;
         }
     }
 
