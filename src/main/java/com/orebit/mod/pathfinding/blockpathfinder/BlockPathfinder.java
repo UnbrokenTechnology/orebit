@@ -525,8 +525,6 @@ public final class BlockPathfinder {
     static final int ALL_DIAGONALS = diagonals(2);
     /** The 8 of them that go along all three. */
     private static final int ALL_CORNERS = diagonals(3);
-    private static final int LINE_X = wayBit(-1, 0, 0) | wayBit(1, 0, 0), LINE_Y = wayBit(0, -1, 0) | wayBit(0, 1, 0),
-            LINE_Z = wayBit(0, 0, -1) | wayBit(0, 0, 1);
 
     private static int diagonals(int axes) {
         int m = 0;
@@ -538,13 +536,12 @@ public final class BlockPathfinder {
 
     /**
      * Is a cell whose cheap moves go these {@code ways} inside a volume? The straight directions are not asked for:
-     * a lying-down swimmer has no straight way up. A stance that can be changed in place and only moves along one
-     * axis holds just part of its cell's moves (an upright swimmer: up and down; the lateral ones belong to the
-     * lying-down node), so it never counts as shell on its own.
+     * a lying-down swimmer has no straight way up. Where the stance can be changed in place, {@code ways} are those
+     * of both stances: the cheap moves of an upright swimmer are up and down, the lateral ones belong to the
+     * lying-down node, so neither tells the middle of a lake from a shaft one block wide.
      */
-    static boolean isInterior(int ways, boolean stanceChange) {
-        return (ways & ALL_DIAGONALS) == ALL_DIAGONALS
-                || (stanceChange && ((ways & ~LINE_X) == 0 || (ways & ~LINE_Y) == 0 || (ways & ~LINE_Z) == 0));
+    static boolean isInterior(int ways) {
+        return (ways & ALL_DIAGONALS) == ALL_DIAGONALS;
     }
 
     // The greediness weight is now config (BotCaps.greedyWeight); the Relaxer reads it once into its
@@ -1481,25 +1478,44 @@ public final class BlockPathfinder {
         private Relaxer aiming;             // set while looking for progress instead of ways
         private float fromH, best;
 
-        /** {@link BlockPathfinder#isInterior} for the node, from its real moves. */
+        /** {@link BlockPathfinder#isInterior} for the node's cell, from its real moves in either stance. */
         boolean isInterior(MovementContext ctx, int x, int y, int z, Relaxer relaxer) {
             this.x = x; this.y = y; this.z = z;
             ways = 0; stanceChange = false;
             final float g = relaxer.beginLook(this);
             try {
                 // On land three quick refusals settle it. Up and down past the same corner is something only this move
-                // offers, and without all eight corners only a stance change can make the cell interior.
+                // offers, and without all eight corners only the other stance can make the cell interior.
                 MovementRegistry.DIAGONAL_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
                 if ((ways & ALL_CORNERS) != ALL_CORNERS) {
                     MovementRegistry.START_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
                     MovementRegistry.END_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
                     if (!stanceChange) return false;
+                    final int mode = ctx.mode();
+                    stand(ctx, 1 - mode);
+                    try {
+                        MovementRegistry.DIAGONAL_SPRINT_SWIM.candidates(ctx, x, y, z, relaxer);
+                        if ((ways & ALL_CORNERS) != ALL_CORNERS) return false;
+                        allMoves(ctx, relaxer);
+                    } finally {
+                        stand(ctx, mode);
+                    }
                 }
-                for (int i = 0, n = TIER1.size(); i < n; i++) TIER1.get(i).candidates(ctx, x, y, z, relaxer);
-                return BlockPathfinder.isInterior(ways, stanceChange);
+                if (!BlockPathfinder.isInterior(ways)) allMoves(ctx, relaxer);
+                return BlockPathfinder.isInterior(ways);
             } finally {
                 relaxer.endLook(g);
             }
+        }
+
+        private void allMoves(MovementContext ctx, Relaxer relaxer) {
+            for (int i = 0, n = TIER1.size(); i < n; i++) TIER1.get(i).candidates(ctx, x, y, z, relaxer);
+        }
+
+        private void stand(MovementContext ctx, int mode) {
+            ctx.setMode(mode);
+            ctx.setNode(x, y, z);
+            ctx.setCurrentDoorEdge();
         }
 
         /** {@link Nodes#aim} for the node. */
@@ -1508,7 +1524,7 @@ public final class BlockPathfinder {
             aiming = relaxer; fromH = h; best = 0f;
             final float g = relaxer.beginLook(this);
             try {
-                for (int i = 0, n = TIER1.size(); i < n; i++) TIER1.get(i).candidates(ctx, x, y, z, relaxer);
+                allMoves(ctx, relaxer);
                 return relaxer.aimFor(best);
             } finally {
                 relaxer.endLook(g);

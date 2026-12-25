@@ -18,31 +18,24 @@ class ShellInteriorTest {
 
     @Test
     void openWaterIsInteriorAndItsSurfacesAreNot() {
-        assertTrue(BlockPathfinder.isInterior(box(-1, 1), false));
-        assertFalse(BlockPathfinder.isInterior(box(-1, 0), false), "water surface");
-        assertFalse(BlockPathfinder.isInterior(box(0, 1), false), "bed");
-        assertFalse(BlockPathfinder.isInterior(box(-1, 1) & ~BlockPathfinder.wayBit(1, 1, 0), false), "one way blocked");
+        assertTrue(BlockPathfinder.isInterior(box(-1, 1)));
+        assertFalse(BlockPathfinder.isInterior(box(-1, 0)), "water surface");
+        assertFalse(BlockPathfinder.isInterior(box(0, 1)), "bed");
+        assertFalse(BlockPathfinder.isInterior(box(-1, 1) & ~BlockPathfinder.wayBit(1, 1, 0)), "one way blocked");
     }
 
     @Test
     void theStraightWaysAreNotNeeded() {
         int straightUp = BlockPathfinder.wayBit(0, 1, 0) | BlockPathfinder.wayBit(0, -1, 0);
-        assertTrue(BlockPathfinder.isInterior(box(-1, 1) & ~straightUp, false));
+        assertTrue(BlockPathfinder.isInterior(box(-1, 1) & ~straightUp));
     }
 
     @Test
     void floorsAndSlopesAreShell() {
-        assertFalse(BlockPathfinder.isInterior(box(0, 0), false), "floor");
+        assertFalse(BlockPathfinder.isInterior(box(0, 0)), "floor");
         // Up on one side and down on the other: both ways along every axis, but not inside anything.
         int slope = box(0, 0) & ~BlockPathfinder.wayBit(1, 0, 0) & ~BlockPathfinder.wayBit(-1, 0, 0)
                 | BlockPathfinder.wayBit(1, 1, 0) | BlockPathfinder.wayBit(-1, -1, 0);
-        assertFalse(BlockPathfinder.isInterior(slope, false));
-    }
-
-    @Test
-    void aStanceHoldingPartOfTheCellsMovesIsNotShell() {
-        int upDown = BlockPathfinder.wayBit(0, 1, 0) | BlockPathfinder.wayBit(0, -1, 0);
-        assertTrue(BlockPathfinder.isInterior(upDown, true));
-        assertFalse(BlockPathfinder.isInterior(upDown, false), "a real shaft");
+        assertFalse(BlockPathfinder.isInterior(slope));
     }
 }

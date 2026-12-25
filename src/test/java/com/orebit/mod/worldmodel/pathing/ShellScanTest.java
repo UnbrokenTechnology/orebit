@@ -66,6 +66,26 @@ class ShellScanTest {
         assertTrue(scan <= 1.03f * plain, scan + " vs " + plain);
     }
 
+    /**
+     * The only way down is a water shaft one block wide, a few blocks further from the goal than the start is. An
+     * upright swimmer goes up and down in it as in the middle of a lake; only the lying-down moves tell them apart.
+     */
+    @Test
+    void aWaterShaftOneBlockWideIsNotTheInsideOfALake() {
+        NavGridView g = FloodScenes.build((x, y, z) -> {
+            if (x == 0 && z == 34 && y >= 2 && y <= 20) return FloodScenes.WATER;
+            boolean room = Math.abs(x) <= 2 && z >= 28 && z <= 34 && y >= 21 && y <= 24;
+            boolean cave = x >= 0 && x <= 30 && z >= -20 && z <= 34 && y >= 2 && y <= 5;
+            return room || cave ? FloodScenes.AIR : FloodScenes.STONE;
+        });
+        BlockPos from = new BlockPos(0, 20, 30), to = new BlockPos(30, 1, -20);
+        BlockPathPlan plain = search(g, from, to, FloodScenes.MOVE_CAPS, false);
+        assertNotNull(plain, "without the scan");
+        BlockPathPlan scan = search(g, from, to, FloodScenes.MOVE_CAPS, true);
+        assertNotNull(scan, "with the scan");
+        assertEquals(plain.cost(), scan.cost(), 0.01f);
+    }
+
     @Test
     void noRouteIsLostOnRandomLand() {
         for (int seed = 1; seed <= 30; seed++) {
