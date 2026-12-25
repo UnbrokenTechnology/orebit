@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -73,7 +74,7 @@ final class BotGatherer {
     /** MINE: the ore currently being pursued — chosen from {@link #mineQueue} by the two-A* route-cost compare
      *  ({@link #selectMineTarget}), not simply the nearest. Null → re-select on the next MINE tick. */
     private BlockPos mineTarget;
-    /** MINE: the committed target is ESCALATED to an EXACT (0/0 goal tolerance) approach — set when its
+    /** MINE: the committed target is ESCALATED to an approach that ends ON it — set when its
      *  sight line hit a PROTECTED/unbreakable block (owner 2026-07-29): the planner refuses protected
      *  breaks, so an exact plan to the ore cell is a legal corridor from ANY other side (digging
      *  breakable material as needed), and an exact-search give-up is PROOF the ore is sealed. */
@@ -93,13 +94,6 @@ final class BotGatherer {
     /** Reused mutable cursor for the LOS raycast + exposed-face neighbour reads (no per-check allocation). */
     private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
 
-    /** Drive-arrival tolerance while MINING/COLLECTING: deliberately TIGHTER than the ~1.0 closest a bot can get
-     *  to a solid block's centre, so {@code driveToward} never short-circuits to "arrived" and stops the bot a
-     *  block of stone short — it keeps tunnelling until the real stop condition (a clear {@link #firstOcclusion}
-     *  line in MINE, the drop pickup in COLLECT) is met. Follow/come keep the looser
-     *  {@link BotNavigator#ARRIVE_DIST}/{@link BotNavigator#ARRIVE_Y}. */
-    private static final double MINE_ARRIVE_DIST = 0.6;
-    private static final double MINE_ARRIVE_Y = 0.6;
     /** The 6 face neighbours ({dx,dy,dz}) — for the {@link #hasExposedFace} targeting check. */
     private static final int[][] FACE_OFFSETS =
             {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -307,7 +301,7 @@ final class BotGatherer {
      * MINE: drain {@link #mineQueue} nearest-first. A cell out of reach is approached with the two-tier driver
      * (targeting the ore cell itself, so it tunnels right up to it — fixing the old "stop a few blocks short");
      * once within {@link #MINE_REACH} the bot stands, digs the sight line open if a block still occludes the
-     * ore (the path goal tolerance ends plans adjacent, with no break edit for that last block), and
+     * ore (a drive ends where the ore is in view from the middle of the bot's cell; it may stand off-centre), and
      * timed-mines the target via {@link BotMining} (real drops).
      * Quota counts PICKED-UP items: the inventory delta is accrued ONLY on standing-mine ticks (the sole fresh
      * drops there are the target's), so path-clearing on the approach never counts. An unreachable cell is
@@ -355,8 +349,8 @@ final class BotGatherer {
         // Break ONLY when both within reach AND with line-of-sight — the LOS gate is what stops the bot mining
         // ore through 3 blocks of stone (raw reach alone did). Out of reach keeps driving (tunnelling) closer;
         // within reach but OCCLUDED digs the sight line open itself (see below) — the path tiers can't do it:
-        // their ±1/±2 goal tolerance ends the plan adjacent to the vein with NO break edit for the last block,
-        // so re-driving from here just walks the bot into the wall forever (the stand-at-the-wall bug).
+        // the drive ends in a cell whose MIDDLE has the ore in view, with NO break edit for what blocks the view from
+        // elsewhere in it, so re-driving from here just walks the bot into the wall forever (the stand-at-the-wall bug).
         if (withinReach(cell)) {
             bot.setForward(0.0f);
             // (The break-completed → beginCollect handoff happens at the TOP of this method, before
@@ -390,8 +384,8 @@ final class BotGatherer {
                 return;
             }
             // PROTECTED/unbreakable sight line (owner 2026-07-29): do NOT drop the vein — the ore may
-            // be legally reachable from another side/angle. Escalate this target to an EXACT (0/0)
-            // approach and fall through to the drive below: the planner refuses protected breaks, so
+            // be legally reachable from another side/angle. Escalate this target to an approach
+            // that ends ON it and fall through to the drive below: the planner refuses protected breaks, so
             // its exact plan — ending with the bot's floor ON the ore cell — is a legal corridor from
             // whatever direction works (digging breakable material en route); standing on/over the ore
             // gives a clear own-column sight line and the normal branch above mines it. If even the
@@ -402,15 +396,10 @@ final class BotGatherer {
             }
         }
         gatherLastInvTotal = new BotInventory(bot).totalItemCount(); // exclude approach pickups from Δ
-        // Tight MINE arrival so it tunnels ALL the way to a line-of-sight cell, not 3 blocks short;
-        // an ESCALATED target plans at exact goal tolerance (see mineTargetExact above).
-        boolean arrived = mineTargetExact
-                ? bot.navigator().driveToward(
-                        cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5, cell,
-                        MINE_ARRIVE_DIST, MINE_ARRIVE_Y, 0, 0)
-                : bot.navigator().driveToward(
-                        cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5, cell,
-                        MINE_ARRIVE_DIST, MINE_ARRIVE_Y);
+        // Any cell the ore can be mined from ends the drive; an ESCALATED target (see mineTargetExact above) must
+        // be stood on.
+        final boolean arrived = bot.navigator().driveToward(
+                mineTargetExact ? Destination.onFloor(cell) : Destination.inReachOf(cell, MINE_REACH));
         if (!arrived && bot.navigator().navGaveUp()) {
             // can't reach it — blacklist + drop from the pool, re-select next tick. An escalated
             // give-up is the sealed-vein PROOF — say so instead of silently moving on.
@@ -455,14 +444,20 @@ final class BotGatherer {
         final BotCaps caps = bot.caps();
         final NavGridView grid = new NavGridView(level);
         final BlockPos start = bot.blockPosition().below();
-        final BlockPathPlan pe = BlockPathfinder.findPath(grid, start, nearestExposed, caps);
+        final BlockPathPlan pe = routeTo(grid, start, nearestExposed, caps);
         final boolean pePartial = BlockPathfinder.lastWasPartial();
-        final BlockPathPlan pb = BlockPathfinder.findPath(grid, start, nearestBuried, caps);
+        final BlockPathPlan pb = routeTo(grid, start, nearestBuried, caps);
         final boolean pbPartial = BlockPathfinder.lastWasPartial();
         final float ce = (pe != null && !pePartial) ? pe.cost() : Float.MAX_VALUE;
         final float cb = (pb != null && !pbPartial) ? pb.cost() : Float.MAX_VALUE;
         mineTarget = (ce <= cb) ? nearestExposed : nearestBuried;
         lastChallengeAnchor = bot.navigator().settledFloor(); // fresh target — challenge only after the NEXT settle milestone
+    }
+
+    /** The route to where {@code ore} can be mined from: what the drive to it will be asked for. */
+    private static BlockPathPlan routeTo(NavGridView grid, BlockPos start, BlockPos ore, BotCaps caps) {
+        return BlockPathfinder.findPath(grid, start, ore, caps, null, null, null, BlockPathfinder.MODE_AUTO, null, 0L,
+                null, Destination.inReachOf(ore, MINE_REACH).arrival(grid));
     }
 
     /**
@@ -489,9 +484,9 @@ final class BotGatherer {
         final BotCaps caps = bot.caps();
         final NavGridView grid = new NavGridView(level);
         final BlockPos start = bot.blockPosition().below();
-        final BlockPathPlan pc = BlockPathfinder.findPath(grid, start, challenger, caps);
+        final BlockPathPlan pc = routeTo(grid, start, challenger, caps);
         if (pc == null || BlockPathfinder.lastWasPartial()) return; // unreachable/unPROVEN → keep committed
-        final BlockPathPlan pt = BlockPathfinder.findPath(grid, start, mineTarget, caps);
+        final BlockPathPlan pt = routeTo(grid, start, mineTarget, caps);
         // A PARTIAL committed cost is the truncated prefix (near zero) — score it +inf so a genuinely FOUND
         // challenger can rescue a commit whose search floods (same honesty rule as selectMineTarget).
         final float committed = (pt != null && !BlockPathfinder.lastWasPartial()) ? pt.cost() : Float.MAX_VALUE;
@@ -566,11 +561,8 @@ final class BotGatherer {
             return;
         }
         if (Debug.ENABLED) PathDebugRenderer.highlightCell(level, drop.blockPosition());
-        // Goal tolerance 0/0 (s52 stare-at-the-drop fix): the planner must land ON the item's cell, not
-        // adjacent — the block tier's default ±1/±2 "reached" left plans ending a diagonal away, the driver
-        // declared COMPLETE, and the item sat just outside the vanilla pickup box while the bot stared.
-        bot.navigator().driveToward(drop.getX(), drop.getY(), drop.getZ(), drop.blockPosition().below(),
-                MINE_ARRIVE_DIST, MINE_ARRIVE_Y, 0, 0);
+        // The item's own block (s52 stare-at-the-drop fix): from the next one it can lie outside the pickup box.
+        bot.navigator().driveToward(Destination.block(drop.blockPosition()));
         if (bot.navigator().navGaveUp()) { // provably unreachable (sealed pit, lava pocket) — abandon the drop honestly
             bot.navigator().clearNavGaveUp();
             bot.navigator().clearPlan();
@@ -639,7 +631,7 @@ final class BotGatherer {
             return;
         }
         final BlockPos c = compassTarget;
-        boolean arrived = bot.navigator().driveToward(c.getX() + 0.5, c.getY(), c.getZ() + 0.5, c.below());
+        boolean arrived = bot.navigator().driveToward(Destination.around(c.below()));
         if (arrived || bot.navigator().navGaveUp()) {
             gatherBlacklist.add(compassKey);
             bot.navigator().clearNavGaveUp();
@@ -651,7 +643,7 @@ final class BotGatherer {
     /** RETURN: drive back to where {@code /bot gather} was issued, then STAY. */
     private void gatherReturn(ServerLevel level) {
         BlockPos s = gatherStartPos;
-        boolean arrived = bot.navigator().driveToward(s.getX() + 0.5, s.getY(), s.getZ() + 0.5, s.below());
+        boolean arrived = bot.navigator().driveToward(Destination.block(s));
         if (arrived) {
             bot.chat("back with " + gathered + " " + gatherOutputName + ".");
             bot.setMode(AllyBotEntity.Mode.STAY);
@@ -696,8 +688,8 @@ final class BotGatherer {
      * straight line from the bot's eyes to {@code target}'s centre (the target itself is excluded), or
      * {@code null} when the line is clear. A non-null result is both the "don't break ore <i>through</i> a
      * wall" refusal — {@link #withinReach} alone (raw distance) let it mine 3 blocks of stone away — and the
-     * next block {@link #gatherMine} must dig to OPEN that line (the within-reach-but-occluded case the path
-     * goal tolerance leaves behind). A stepped sample (~4/block) is plenty at reach distance; the scan itself
+     * next block {@link #gatherMine} must dig to OPEN that line (the within-reach-but-occluded case the end of
+     * a drive can leave behind). A stepped sample (~4/block) is plenty at reach distance; the scan itself
      * is allocation-free (a single reused {@link BlockPos.MutableBlockPos}), with one immutable copy made only
      * on a hit; solidity uses the version-portable {@link BlockShapes#isSolidRender} seam, not a fragile
      * direct MC raytrace.

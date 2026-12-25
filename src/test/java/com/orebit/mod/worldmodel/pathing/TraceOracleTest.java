@@ -397,7 +397,9 @@ class TraceOracleTest {
                     BlockPathfinder.TRACE_OUT = w;
                     BlockPathfinder.TRACE = true;
                     try {
-                        plan = search.sevenArg()
+                        plan = search.goal() == PathfinderBenchmark.SETUP_GOAL
+                                ? PathfinderBenchmark.setupSearch(grid, search.cuboid())
+                                : search.sevenArg()
                                 ? BlockPathfinder.findPath(grid, search.start(), search.goal(), search.caps(),
                                         search.confine(), search.cuboid(), null)
                                 : BlockPathfinder.findPath(grid, search.start(), search.goal(), search.caps(),

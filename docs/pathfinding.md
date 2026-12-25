@@ -129,7 +129,8 @@ is still technically in the previous one. Searching for a path to where you alre
 are returns a valid, empty, unwalkable plan, and the bot starves.
 
 The fix is not a hand-tuned approach radius. **The block tier already has a
-definition of "reached"** — within one block horizontally and two vertically — and
+definition of "reached" for these waypoints** — within one block horizontally and two
+vertically (the real destination has to be reached exactly) — and
 the driver simply borrows it: at target-selection time, before any search is
 launched, a target the bot already satisfies by that same test is committed and the
 window slid forward, repeatedly, until the target is genuinely ahead. The search's

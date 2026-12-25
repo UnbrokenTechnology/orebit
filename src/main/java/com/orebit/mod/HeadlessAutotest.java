@@ -39,9 +39,8 @@ import net.minecraft.world.item.Items;
  *
  * <p><b>Success/failure are the BOT'S own signals, not harness heuristics</b> (verify-don't-assume):
  * <ul>
- *   <li><b>PASS</b> — {@code COME} completed: {@code driveToward}'s 3-D arrival test
- *       ({@code BotNavigator.ARRIVE_DIST}/{@code ARRIVE_Y}) flipped the bot to {@link AllyBotEntity.Mode#STAY};
- *       the harness re-verifies the distance as a cross-check.</li>
+ *   <li><b>PASS</b> — {@code COME} completed: standing on the goal block flipped the bot to {@link AllyBotEntity.Mode#STAY};
+ *       the harness checks the block itself again.</li>
  *   <li><b>FAIL fast</b> — {@link BotNavigator#navGaveUp()} (the region tier's terminal give-up),
  *       or the bot died ({@code survival.takesDamage=true} makes that a real outcome).</li>
  *   <li><b>FAIL slow</b> — an overall tick budget. This is TEST INFRASTRUCTURE bounding the harness run,
@@ -211,7 +210,7 @@ public final class HeadlessAutotest {
                 // The same internal call /bot goto makes (GotoCommand -> comeTo): COME once, then STAY. Deferred
                 // by startDelayTicks so the nav grid can build first (else the tick-1 plan floods on unbuilt nav).
                 if (startDelayTicks <= 0) {
-                    bot.comeTo(goal);
+                    bot.goTo(goal);
                     goalIssued = true;
                     OrebitCommon.LOGGER.info("[Orebit/autotest] bot spawned at {} heading to {}",
                             compact(bot.blockPosition()), compact(goal));
@@ -304,7 +303,7 @@ public final class HeadlessAutotest {
                 if (ticks < startDelayTicks) {
                     return;
                 }
-                bot.comeTo(goal);
+                bot.goTo(goal);
                 goalIssued = true;
                 OrebitCommon.LOGGER.info("[Orebit/autotest] goal issued at tick {} (after {}t settle) heading to {}",
                         ticks, startDelayTicks, compact(goal));
@@ -319,10 +318,10 @@ public final class HeadlessAutotest {
                 bestDistXZ = distXZ;
             }
 
-            // COME completes by flipping the bot to STAY (AllyBotEntity.tick's COME arm). Cross-check the
-            // driver's own 3-D arrival tolerance so a spurious STAY can never masquerade as a pass.
+            // COME completes by flipping the bot to STAY (AllyBotEntity.tick's COME arm). Check the block
+            // here as well, so a spurious STAY can never masquerade as a pass.
             if (bot.mode() == AllyBotEntity.Mode.STAY) {
-                boolean arrived = distXZ <= BotNavigator.ARRIVE_DIST && Math.abs(dy) <= BotNavigator.ARRIVE_Y;
+                boolean arrived = bot.standsIn(goal);
                 finish(arrived ? "PASS" : "FAIL", arrived ? "arrived" : "settled short of goal");
                 return;
             }

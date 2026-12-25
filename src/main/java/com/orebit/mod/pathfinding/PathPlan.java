@@ -2,6 +2,7 @@ package com.orebit.mod.pathfinding;
 
 import com.orebit.mod.Debug;
 import com.orebit.mod.NavJourneyStats;
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan;
 import com.orebit.mod.pathfinding.blockpathfinder.StepEdits;
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder;
@@ -250,10 +251,9 @@ public final class PathPlan {
     private final int minY;
     /** The goal's level-0 region coords (so we can test "goal in window" by index). */
     final int goalRX, goalRY, goalRZ;
-    /** The FINAL goal's arrival tolerance — the caller's definition of done (s52). Applied to searches whose
-     *  target IS {@link #goalFloor} and to {@link #withinGoalTolerance}; window-portal targets keep the
-     *  {@link BlockPathfinder#DEFAULT_GOAL_TOL_XZ default}. */
-    private final int goalTolXZ, goalTolY;
+    /** What the caller wants to reach. Decides which cells end a search aimed at {@link #goalFloor}, and when the
+     *  plan is complete; the window targets on the way need only be approached ({@link Arrival#WAYPOINT}). */
+    private final Destination destination;
 
     // ---- skeleton + window state ---------------------------------------------------------------------
     /**
@@ -484,27 +484,12 @@ public final class PathPlan {
                     BotCaps caps, MovementContext.InventoryView inventory, int startMode,
                     EditSnapshot baseline, PlanExecutor executor) {
         this(level, regionGrid, startFloor, goalFloor, caps, inventory, startMode, baseline, executor,
-                BlockPathfinder.DEFAULT_GOAL_TOL_XZ, BlockPathfinder.DEFAULT_GOAL_TOL_Y);
+                Destination.onFloor(goalFloor), null);
     }
 
     /**
-     * As above with an explicit FINAL-goal arrival tolerance ({@code goalTolXZ}/{@code goalTolY}) — the
-     * CALLER's definition of "done" (s52, the reached-vs-done decoupling). {@code (1,2)} is the historical
-     * "get near the cell" (follow, window slides, mining reach); {@code (0,0)} means the plan is complete
-     * only when the bot stands ON the exact goal cell (drop collection — the block tier otherwise ends
-     * plans adjacent and the item sits just outside the pickup box). Applies ONLY to searches aimed at the
-     * real {@code goalFloor} and to {@link #isComplete()}'s tolerance mirror; intermediate window-portal
-     * targets keep the default (a window hop needs no exactness).
-     */
-    public PathPlan(ServerLevel level, RegionGrid regionGrid, BlockPos startFloor, BlockPos goalFloor,
-                    BotCaps caps, MovementContext.InventoryView inventory, int startMode,
-                    EditSnapshot baseline, PlanExecutor executor, int goalTolXZ, int goalTolY) {
-        this(level, regionGrid, startFloor, goalFloor, caps, inventory, startMode, baseline, executor,
-                goalTolXZ, goalTolY, null);
-    }
-
-    /**
-     * As above, additionally attaching a per-journey search-health accumulator {@code stats}
+     * As above towards a {@link Destination} ({@code goalFloor} is its floor cell), additionally attaching a
+     * per-journey search-health accumulator {@code stats}
      * ({@link NavJourneyStats}) — a pure-observation sink the live {@link com.orebit.mod.BotNavigator driver}
      * passes so EVERY windowed block search (the ctor's first one included) and every region-tier flood is
      * aggregated for {@code /bot stats} + the journey-end log line. {@code null} = every headless / test
@@ -512,11 +497,10 @@ public final class PathPlan {
      */
     public PathPlan(ServerLevel level, RegionGrid regionGrid, BlockPos startFloor, BlockPos goalFloor,
                     BotCaps caps, MovementContext.InventoryView inventory, int startMode,
-                    EditSnapshot baseline, PlanExecutor executor, int goalTolXZ, int goalTolY,
+                    EditSnapshot baseline, PlanExecutor executor, Destination destination,
                     NavJourneyStats stats) {
         this.stats = stats;
-        this.goalTolXZ = goalTolXZ;
-        this.goalTolY = goalTolY;
+        this.destination = destination;
         this.baseline = baseline;
         this.executor = executor;
         this.level = level;
@@ -802,9 +786,7 @@ public final class PathPlan {
             pollPending(botFloor, fluidAnchor);
         }
 
-        // Goal tolerance check (the block tier reaches the goal within 1 horizontally, 2 vertically —
-        // mirror that here so the driver completes exactly when the follower's block plan would).
-        if (withinGoalTolerance(botFloor)) {
+        if (atGoal(botFloor)) {
             status = PathStatus.COMPLETE;
             return;
         }
@@ -1544,7 +1526,7 @@ public final class PathPlan {
         final NavGridView grid = new NavGridView(level);
         final BlockPathPlan found = BlockPathfinder.findPath(grid, searchStart, target, caps, null,
                 cuboidCap, inventory, startMode, searchBaseline, 0L, regionFieldFor(target),
-                tolXZFor(target), tolYFor(target));
+                arrivalFor(target));
         if (seeded && found != null) {
             // SYNC PARK (DESIGN-replan-handoff.md §5): a seeded result — sync exactly like async —
             // installs only via the four ordered adoption cases at a settled boundary, never inline
@@ -1740,18 +1722,23 @@ public final class PathPlan {
         // matches the cached field from the last replanBlock and this is a cheap equals hit).
         async.submit(new SearchRequest(level, fromFloor, target, caps, inventory, startMode,
                 cuboidCap, seed, executor.budgetNanos(), regionFieldFor(target),
-                tolXZFor(target), tolYFor(target)), fromFloor, target, preplan, suspect,
+                arrivalFor(target)), fromFloor, target, preplan, suspect,
                 seeded, seededFrom, seamIdx);
     }
 
-    /** The goal-arrival tolerance for a search toward {@code target}: the caller's {@link #goalTolXZ} when
-     *  the target IS the real goal, else the default (window hops need no exactness). */
-    private int tolXZFor(BlockPos target) {
-        return target.equals(goalFloor) ? goalTolXZ : BlockPathfinder.DEFAULT_GOAL_TOL_XZ;
+    /** Which cells end a search towards {@code target}. */
+    private Arrival arrivalFor(BlockPos target) {
+        return target.equals(goalFloor) ? destination.arrival(NavGridView.background(level)) : Arrival.WAYPOINT;
     }
 
-    private int tolYFor(BlockPos target) {
-        return target.equals(goalFloor) ? goalTolY : BlockPathfinder.DEFAULT_GOAL_TOL_Y;
+    /** Which cells end the {@link #currentWindowTarget() current window's} search, for {@code /bot trace}. */
+    public Arrival currentArrival() {
+        return arrivalFor(windowTargetPos);
+    }
+
+    /** What this plan was built to reach. */
+    public Destination destination() {
+        return destination;
     }
 
     /**
@@ -2996,24 +2983,15 @@ public final class PathPlan {
         return -1;
     }
 
-    /**
-     * The FINAL goal's arrival tolerance — the caller's {@link #goalTolXZ}/{@link #goalTolY} (s52), mirrored
-     * from the tolerance the GOAL-target block searches run with, so the driver completes exactly when the
-     * goal-window block plan would. Historical callers get ±1/±2; drop collection runs 0/0.
-     */
-    private boolean withinGoalTolerance(BlockPos floor) {
-        return Math.abs(floor.getX() - goalFloor.getX()) <= goalTolXZ
-                && Math.abs(floor.getZ() - goalFloor.getZ()) <= goalTolXZ
-                && Math.abs(floor.getY() - goalFloor.getY()) <= goalTolY;
+    /** Whether the bot has arrived, by the same rule the searches towards the goal end by. */
+    private boolean atGoal(BlockPos floor) {
+        return destination.accepts(NavGridView.background(level), floor.getX(), floor.getY(), floor.getZ());
     }
 
-    /** The block tier's DEFAULT arrival tolerance (±1 horizontal, ±2 vertical) of an arbitrary target —
-     *  the window-slide commit radius (intermediate window targets always use the default; only the final
-     *  goal carries the caller's tolerance). */
+    /** Whether a window target on the way counts as passed. */
     private static boolean withinTolerance(BlockPos floor, BlockPos target) {
-        return Math.abs(floor.getX() - target.getX()) <= 1
-                && Math.abs(floor.getZ() - target.getZ()) <= 1
-                && Math.abs(floor.getY() - target.getY()) <= 2;
+        return Arrival.WAYPOINT.at(floor.getX(), floor.getY(), floor.getZ(),
+                target.getX(), target.getY(), target.getZ());
     }
 
     /** Chebyshev (max-axis) block distance — the "near the target" test for sliding the window on approach. */

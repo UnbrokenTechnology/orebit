@@ -136,7 +136,7 @@ has no vanilla `setOpen`); `GateCourse` harness in flight, live run pending. `Bo
 place/`mayToggleDoors`, plus the SEARCH knobs `maxNodes`/`greedyWeight`/`boxedInScanRadius` — knobs,
 not movement caps, and deliberately excluded from the sig) + **`realizabilitySig()`/`sigDominates`** — the packed
 caps+tool-tier signature that keys invalidation-memory rows (DESIGN-persisted-invalidation-memory.md
-§3). Flags: `TRACE` off, `PARTIAL_PATH` on, `IRREVERSIBLE_GUARD` on; goal tolerance ±1 XZ / ±2 Y.
+§3). Flags: `TRACE` off, `PARTIAL_PATH` on, `IRREVERSIBLE_GUARD` on; a search ends on the exact goal cell unless its `Arrival` lists others.
 - Files: `pathfinding/blockpathfinder/BlockPathfinder.java`, `MovementContext.java`, `MiningModel.java`,
   `SteerControl.java`, `MovePlan.java`, `PhaseRunner.java`, `BotCaps.java`, `movements/*.java`,
   `cuboid/CuboidExtractor.java`
@@ -235,7 +235,7 @@ discriminator), `RegionShardLoader` (budgeted on-demand page-in, `pathing.region
 ## pathfinding/async + splice — planner pool + plan handoff
 `PlanExecutor` = fixed daemon pool (`pathing.maxThreads`, clamp [1, cores−2]); tick thread `submit`s an
 immutable `SearchRequest` record (level = identity only; workers read NavStore sections via the
-no-fallback view; now carries per-request `budgetNanos` + goal tolerances `goalTolXZ`/`goalTolY`),
+no-fallback view; now carries per-request `budgetNanos` + `Arrival` (which cells end it: exact / a list / near a window target)),
 polls a `PlanHandle` (volatile-done mailbox; `wasRejected` → retry, not blacklist; also `wasPartial`,
 `wasBudgetHit`, `realizedCrossings` — the blame input); per-thread epoch stamps feed `NavReclaim`;
 bounded queue (256), full → completeRejected, never blocks. `SpliceSeam` = seed→accept→adopt handoff

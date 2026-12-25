@@ -1,5 +1,6 @@
 package com.orebit.mod.worldmodel.pathing;
 
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -114,7 +115,7 @@ class SliceStepKindChannelTest {
             BlockPathfinder.MACRO_MOVES = true;
             BlockPathPlan plan = BlockPathfinder.findPath(
                     buildSlimeSlabWorld(true), START, GOAL, BREAK_ONLY, CORRIDOR, CORRIDOR, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             assertNotNull(plan, "the straight shaft is the unique minimum-move route to the exact goal");
             assertEquals(6, countMineDowns(plan), "exact goal tolerance digs the full six-level chain");
 
@@ -158,7 +159,7 @@ class SliceStepKindChannelTest {
             BlockPathfinder.MACRO_MOVES = true;
             BlockPathPlan plan = BlockPathfinder.findPath(
                     buildSlimeSlabWorld(false), START, GOAL, BREAK_ONLY, CORRIDOR, CORRIDOR, null,
-                    BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                    BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
             assertNotNull(plan);
             assertEquals(6, countMineDowns(plan), "same geometry, same six-level chain");
 

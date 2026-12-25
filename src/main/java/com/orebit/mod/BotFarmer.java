@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -64,9 +65,6 @@ final class BotFarmer {
 
     /** Player interaction reach (blocks, eye→block-centre) — the shared work-cell bound. */
     private static final double FARM_REACH = 4.5;
-    /** Tight drive-arrival tolerance while approaching a work cell (the BotGatherer rationale). */
-    private static final double FARM_ARRIVE_DIST = 0.6;
-    private static final double FARM_ARRIVE_Y = 0.6;
     /** Vertical survey band around the anchor (farms are flat-ish; ±4 covers terraces). */
     private static final int SURVEY_DY = 4;
     /** WATCH re-survey debounce (ticks) — paces the idempotent world re-poll (the BotNavigator
@@ -259,15 +257,7 @@ final class BotFarmer {
             bot.setForward(0.0f); // mid-air: it lands within ticks
             return;
         }
-        // The drop's goal FLOOR cell: an item resting on a PARTIAL-height block (farmland 15/16,
-        // slab, carpet) sits INSIDE that block's cell — blockPosition() IS its floor; only an item
-        // whose own cell is air (resting exactly on a full block's top plane) floors one below.
-        // blockPosition().below() unconditionally would aim a buried, impossible goal under
-        // farmland and hold forever (the partial-floor family, diagnosed live).
-        final BlockPos feetCell = sweepDrop.blockPosition();
-        final BlockPos dropFloor = level.getBlockState(feetCell).isAir() ? feetCell.below() : feetCell;
-        final boolean arrived = bot.navigator().driveToward(sweepDrop.getX(), sweepDrop.getY(),
-                sweepDrop.getZ(), dropFloor, FARM_ARRIVE_DIST, FARM_ARRIVE_Y, 0, 0);
+        final boolean arrived = bot.navigator().driveToward(Destination.block(sweepDrop.blockPosition()));
         // Standing ON a live drop with NO free slot = it can never land in us (vanilla only merges
         // into free/partial space; a full inventory would stand here forever) — leave it honestly.
         // With a free slot, standing here is finite: the pickup delay expires and vanilla takes it.
@@ -344,9 +334,7 @@ final class BotFarmer {
             return;
         }
         if (!withinReach(cell)) {
-            final boolean arrived = bot.navigator().driveToward(
-                    cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5, cell,
-                    FARM_ARRIVE_DIST, FARM_ARRIVE_Y);
+            final boolean arrived = bot.navigator().driveToward(Destination.inReachOf(cell, FARM_REACH));
             if (!arrived && bot.navigator().navGaveUp()) {
                 refusedCells.add(cell.asLong());
                 workQueue.pollFirst();

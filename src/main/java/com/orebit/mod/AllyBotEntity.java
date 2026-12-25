@@ -1,5 +1,7 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
+import com.orebit.mod.pathfinding.Destination;
 import com.mojang.authlib.GameProfile;
 import com.orebit.mod.pathfinding.PathPlan;
 import com.orebit.mod.pathfinding.regionpathfinder.HierarchicalRegionPlan;
@@ -236,19 +238,18 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
      */
     public enum Mode { FOLLOW, STAY, COME, GATHER, CRAFT, FARM, BUILD, ROAM }
 
+    /** How far from its owner (blocks, sideways) the bot may stop when it comes or follows. */
+    public static final double BESIDE_DIST = 2.5;
+
     private Mode mode = Mode.FOLLOW;
     private BlockPos comeTarget;    // fixed summon cell (owner's feet block at /bot come time)
-    // The current COME drive's arrival/planner tolerance. come/follow keep the loose no-overlap default;
-    // goto passes an EXACT tolerance (see comeTo overload) so the bot reaches the precise block.
-    private double comeArriveDist = BotNavigator.ARRIVE_DIST;
-    private double comeArriveY = BotNavigator.ARRIVE_Y;
-    private int comeGoalTol = BlockPathfinder.DEFAULT_GOAL_TOL_XZ;
+    private Destination comeDestination; // what counts as having come: one block, or beside the caller
     /** Arrival-settle anchor (owner-ratified 2026-08-19, DESIGN-servo-normalization.md §2.6): the
      *  completed plan's FINAL waypoint cell, armed at the COME→STAY arrival flip and driven by
      *  {@link #holdPosition} so the bot rests on that cell's CENTRE ("stand EXACTLY there" — e.g. keeping
      *  a mob spawner active from exact afk coordinates) instead of parking wherever it first clipped the
-     *  arrival radius. Deliberately NOT {@link #comeTarget}: under come-loose tolerance the plan ends
-     *  NEAR that cell and the bot must not stand ON it. {@code null} — a command-STAY or a planless
+     *  arrival radius. Deliberately NOT {@link #comeTarget}: a bot that comes ends BESIDE that
+     *  cell and must not stand ON it. {@code null} — a command-STAY or a planless
      *  arrival — keeps the plain hold. Cleared on every mode change / new command (the same reset paths
      *  as {@code comeTarget}). */
     private BlockPos settleAnchor;
@@ -436,30 +437,36 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
     public void setMode(Mode mode) {
         this.mode = mode;
         this.comeTarget = null;
+        this.comeDestination = null;
         this.settleAnchor = null;   // any mode change disarms the arrival settle (the arrival site re-arms)
         navigator.clearPlan();
         portalFollower.resetPortalSeek(); // a fresh command restarts (and re-announces) any cross-dimension seek
     }
 
-    /** {@code /bot come}: path once to {@code summonCell} (the caller's feet block), then hold there. */
+    /** {@code /bot come}: path once to a place beside whoever stands at {@code summonCell} (their feet block), then
+     *  hold there. */
     public void comeTo(BlockPos summonCell) {
-        this.mode = Mode.COME;
-        this.comeTarget = summonCell.immutable();
-        this.settleAnchor = null;   // a fresh summon disarms any previous arrival's settle
-        this.comeArriveDist = BotNavigator.ARRIVE_DIST;
-        this.comeArriveY = BotNavigator.ARRIVE_Y;
-        this.comeGoalTol = BlockPathfinder.DEFAULT_GOAL_TOL_XZ;
-        navigator.clearPlan();
-        portalFollower.resetPortalSeek();
+        come(summonCell, Destination.near(summonCell, BESIDE_DIST));
     }
 
-    /** Come to a cell with an explicit arrival tolerance. {@code goto} passes an EXACT tolerance so the bot
-     *  reaches the precise block; {@code come}/follow keep the loose no-overlap default. */
-    public void comeTo(BlockPos summonCell, double arriveDist, double arriveY, int goalTol) {
-        comeTo(summonCell);                 // reuse the existing setup (mode, target, clearPlan, resetPortalSeek)
-        this.comeArriveDist = arriveDist;
-        this.comeArriveY = arriveY;
-        this.comeGoalTol = goalTol;
+    /** {@code /bot goto}: path once to exactly this feet block, then hold there. */
+    public void goTo(BlockPos feet) {
+        come(feet, Destination.block(feet));
+    }
+
+    /** Whether the bot stands in feet block {@code feet}: how the harnesses check that {@link #goTo} did its job. */
+    boolean standsIn(BlockPos feet) {
+        final BlockPos at = blockPosition();
+        return at.getX() == feet.getX() && at.getZ() == feet.getZ() && Math.abs(getY() - feet.getY()) <= 0.75;
+    }
+
+    private void come(BlockPos target, Destination destination) {
+        this.mode = Mode.COME;
+        this.comeTarget = target.immutable();
+        this.comeDestination = destination;
+        this.settleAnchor = null;   // a fresh summon disarms any previous arrival's settle
+        navigator.clearPlan();
+        portalFollower.resetPortalSeek();
     }
 
     /**
@@ -679,17 +686,14 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
                     // while the owner is elsewhere the bot follows them through a portal instead of pathing to
                     // a cell that means nothing in this level.
                     if (portalFollower.followThroughPortal()) break;
-                    double tx = comeTarget.getX() + 0.5, ty = comeTarget.getY(), tz = comeTarget.getZ() + 0.5;
-                    if (navigator.driveToward(tx, ty, tz, comeTarget.below(),
-                            comeArriveDist, comeArriveY, comeGoalTol, comeGoalTol)) {
+                    if (navigator.driveToward(comeDestination)) {
                         setMode(Mode.STAY); // arrived — then arm the settle AFTER the mode flip clears it:
                         settleAnchor = navigator.arrivedPlanEnd(); // rest on the plan's final cell (§2.6)
                     }
                 }
                 default -> { // FOLLOW
                     if (!portalFollower.followThroughPortal()) {
-                        navigator.driveToward(owner.getX(), owner.getY(), owner.getZ(),
-                                owner.blockPosition().below());
+                        navigator.driveToward(Destination.near(owner.blockPosition(), BESIDE_DIST));
                     }
                 }
             }
@@ -901,12 +905,12 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
      * thread) — run once and review offline. Falls back to a raw cornerless trace (clearly labelled) only when
      * HPA* produces no window (no built ground at the start).
      */
-    public String traceTo(BlockPos goalFloor) {
-        return traceTo(this.blockPosition().below(), goalFloor);
+    public String traceTo(Destination to) {
+        return traceTo(this.blockPosition().below(), to);
     }
 
     /**
-     * As {@link #traceTo(BlockPos)} but seeded from an EXPLICIT start floor cell — the
+     * As {@link #traceTo(Destination)} but seeded from an EXPLICIT start floor cell — the
      * {@code /bot trace <from> <to>} form (owner request 2026-08-04).
      *
      * <p><b>Why a synthetic start is needed.</b> The default start is wherever the bot physically is, which
@@ -920,7 +924,7 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
      * failure, which the dump header reports. The resulting plan describes that CELL, not the bot's pose —
      * it answers "which candidate does the search relax here", not "what would the bot do right now".
      */
-    public String traceTo(BlockPos startFloor, BlockPos goalFloor) {
+    public String traceTo(BlockPos startFloor, Destination to) {
         setMode(Mode.STAY); // stop the per-tick replan/flood; the trace is a standalone one-shot search
         ServerLevel level = (ServerLevel) Worlds.of(this);
         final BotCaps caps = caps(); // snapshot the configured caps once for this whole trace
@@ -928,13 +932,18 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
 
         // Build the two-tier plan exactly as /bot come does (TRACE off → the HPA* leaf-cost searches stay out
         // of the dump); the first window's target + corridor are what we then trace.
+        final NavGridView goalGrid = NavGridView.background(level);
+        final BlockPos goalFloor = to.floor(goalGrid);
+        Arrival arrival = to.arrival(goalGrid);
         BlockPos target = null;
         RegionBound corridor = null;
         String skeletonDump = null;
         try {
-            PathPlan plan = new PathPlan(level, RegionGrid.of(level), startFloor, goalFloor, caps, inv);
+            PathPlan plan = new PathPlan(level, RegionGrid.of(level), startFloor, goalFloor, caps, inv,
+                    BlockPathfinder.MODE_AUTO, null, null, to, null);
             target = plan.currentWindowTarget();
             corridor = plan.currentCorridor();
+            if (target != null) arrival = plan.currentArrival();
             skeletonDump = plan.describeSkeleton(); // the HPA region plan that produced this window target
         } catch (Throwable t) {
             return "trace FAILED: two-tier plan threw " + t;
@@ -966,14 +975,14 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
         }
 
         int baseExp = traceOneRun(new java.io.File("orebit-trace.txt"), level, startFloor, goalFloor,
-                searchGoal, haveWindow, corridor, caps, inv, skeletonDump, false, null);
+                searchGoal, haveWindow, corridor, caps, inv, skeletonDump, false, null, arrival);
         if (baseExp < 0) {
             return "trace FAILED: I/O error on baseline run";
         }
         String msg = "baseline=" + baseExp + " expansions → orebit-trace.txt";
         if (field != null) {
             int regExp = traceOneRun(new java.io.File("orebit-trace-region.txt"), level, startFloor, goalFloor,
-                    searchGoal, haveWindow, corridor, caps, inv, skeletonDump, true, field);
+                    searchGoal, haveWindow, corridor, caps, inv, skeletonDump, true, field, arrival);
             msg += (regExp >= 0)
                     ? "   |   region-heuristic=" + regExp + " expansions → orebit-trace-region.txt"
                             + String.format("  (field pillar=%.2f/blk vs stand-in 2.29)", place.pillarPerBlock())
@@ -989,7 +998,7 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
     private int traceOneRun(java.io.File file, ServerLevel level, BlockPos startFloor, BlockPos goalFloor,
                             BlockPos searchGoal, boolean haveWindow, RegionBound corridor, BotCaps caps,
                             MovementContext.InventoryView inv, String skeletonDump, boolean regionMode,
-                            RegionCostField field) {
+                            RegionCostField field, Arrival arrival) {
         boolean savedTiming = BlockPathfinder.LOG_TIMING;
         try (java.io.BufferedWriter w = new java.io.BufferedWriter(new java.io.FileWriter(file))) {
             w.write("Orebit A* trace  start=" + startFloor + "  goal=" + goalFloor
@@ -1011,9 +1020,9 @@ public class AllyBotEntity extends FakePlayerEntity implements BotSteering {
             RegionCostField useField = regionMode ? field : null; // A/B: baseline run passes null (plain octile)
             BlockPathPlan plan = haveWindow
                     ? BlockPathfinder.findPath(new NavGridView(level), startFloor, searchGoal, caps, null, corridor,
-                            inv, BlockPathfinder.MODE_AUTO, null, useField)
+                            inv, BlockPathfinder.MODE_AUTO, null, 0L, useField, arrival)
                     : BlockPathfinder.findPath(new NavGridView(level), startFloor, goalFloor, caps, null, null,
-                            inv, BlockPathfinder.MODE_AUTO, null, useField);
+                            inv, BlockPathfinder.MODE_AUTO, null, 0L, useField, arrival);
             BlockPathfinder.TRACE = false;
             int exp = BlockPathfinder.lastExpansions();
             w.write("\nRESULT: " + (plan == null ? "FAIL (null)" : plan.size() + "wp cost=" + plan.cost())

@@ -48,8 +48,8 @@ import net.minecraft.world.phys.Vec3;
  *       pocket must be its region's ONLY non-solid fragment (hence the solid-filled cube) or the seed resolves
  *       to an exterior fragment and never seals.</li>
  *   <li><b>open</b> — an ordinary stone platform a short walk away; the goal is a cell on it, reachable over
- *       open ground. PASS = the bot arrives (mode flips to {@link AllyBotEntity.Mode#STAY} within the driver's
- *       3-D arrival tolerance).</li>
+ *       open ground. PASS = the bot arrives (mode flips to {@link AllyBotEntity.Mode#STAY} on
+ *       the goal block).</li>
  * </ul>
  * Overall {@code result=PASS} iff both scenarios pass. Both goals sit near spawn so their chunks load and
  * nav-build (Gate&nbsp;1 of the proactive scan: the goal's L0 region must be BUILT), and each leg waits on the
@@ -288,7 +288,7 @@ public final class BoxedInCourse {
                     return;
                 }
                 settling = false;
-                bot.comeTo(g);
+                bot.goTo(g);
                 OrebitCommon.LOGGER.info("[Orebit/boxedin] scenario {} goto issued at settle {}t (nav ready)",
                         index, settleTicks);
                 return;
@@ -299,7 +299,7 @@ public final class BoxedInCourse {
             boolean gaveUp = bot.navigator().navGaveUp();
             boolean boxedIn = bot.navigator().boxedInProven();
             boolean atStay = bot.mode() == AllyBotEntity.Mode.STAY;
-            boolean arrived = atStay && arrivedAt(g);
+            boolean arrived = atStay && bot.standsIn(g);
 
             if (leg == Leg.TOMB) {
                 // A sealed goal must give up HONESTLY (proven boxed-in), never arrive.
@@ -339,7 +339,7 @@ public final class BoxedInCourse {
                 // few times before calling it a real failure.
                 if (attemptTicks <= NAV_RETRY_WINDOW && navRetries < MAX_NAV_RETRY) {
                     navRetries++;
-                    bot.comeTo(g);
+                    bot.goTo(g);
                     return;
                 }
                 recordOpen("FAIL", "nav gave up on an open goal"
@@ -372,15 +372,6 @@ public final class BoxedInCourse {
             } else {
                 finish("all scenarios complete");
             }
-        }
-
-        /** 3-D arrival test at feet cell {@code g}, mirroring {@link BotNavigator#ARRIVE_DIST}/{@code ARRIVE_Y}. */
-        boolean arrivedAt(BlockPos g) {
-            double dx = g.getX() + 0.5 - bot.getX();
-            double dy = g.getY() - bot.getY();
-            double dz = g.getZ() + 0.5 - bot.getZ();
-            return Math.sqrt(dx * dx + dz * dz) <= BotNavigator.ARRIVE_DIST
-                    && Math.abs(dy) <= BotNavigator.ARRIVE_Y;
         }
 
         boolean navReadyAround(BlockPos cell) {

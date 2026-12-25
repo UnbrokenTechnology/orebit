@@ -1,5 +1,6 @@
 package com.orebit.mod;
 
+import com.orebit.mod.pathfinding.Destination;
 import com.orebit.mod.platform.Worlds;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NetherPortalIndex;
@@ -19,7 +20,7 @@ final class BotPortalFollower {
     private final AllyBotEntity bot;
 
     /** Horizontal distance (blocks) from the portal cell centre at which pathing hands off to the ENTER
-     *  terminal state (face the portal + walk straight in). Slightly under {@link BotNavigator#ARRIVE_DIST}
+     *  terminal state (face the portal + walk straight in). Slightly under {@link AllyBotEntity#BESIDE_DIST}
      *  so the handoff also fires when {@link BotNavigator#driveToward} declares arrival first (its 2.5-block
      *  tolerance stops the bot adjacent to the portal, never inside it — hence a dedicated terminal state). */
     private static final double PORTAL_ENTER_DIST = 2.0;
@@ -113,15 +114,14 @@ final class BotPortalFollower {
             }
         }
 
-        // Path to the portal. isGoal tolerance (±1 xz / ±2 y) and ARRIVE_DIST both stop the bot ADJACENT
-        // to the portal, so arrival (or proximity) switches to the dedicated ENTER state below.
-        boolean arrived = bot.navigator().driveToward(portalTarget.getX() + 0.5, portalTarget.getY(),
-                portalTarget.getZ() + 0.5, portalTarget.below());
+        // Path to a place beside the portal; being there, or near enough, switches to the ENTER state below.
+        boolean arrived = bot.navigator().driveToward(
+                Destination.near(portalTarget, AllyBotEntity.BESIDE_DIST));
         double dx = portalTarget.getX() + 0.5 - bot.getX();
         double dy = portalTarget.getY() - bot.getY();
         double dz = portalTarget.getZ() + 0.5 - bot.getZ();
         if (arrived || (dx * dx + dz * dz <= PORTAL_ENTER_DIST * PORTAL_ENTER_DIST
-                && Math.abs(dy) <= BotNavigator.ARRIVE_Y)) {
+                && Math.abs(dy) <= AllyBotEntity.BESIDE_DIST)) {
             enteringPortal = true;
             portalEnterTicks = 0;
             bot.navigator().clearPlan(); // ENTER suppresses replan/steer (like the STAY hold): face + walk-in only

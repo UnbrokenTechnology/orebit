@@ -1,5 +1,6 @@
 package com.orebit.mod.worldmodel.pathing;
 
+import com.orebit.mod.pathfinding.blockpathfinder.Arrival;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -500,7 +501,7 @@ public class TightSpacesTest {
                 try {
                     BlockPathfinder.MACRO_MOVES = k == 1;
                     p = BlockPathfinder.findPath(g, a, b, CAPS[c], null, new RegionBound(-8, 72, 0, 63, -8, 72), null,
-                            BlockPathfinder.MODE_AUTO, null, 0L, null, 0, 0);
+                            BlockPathfinder.MODE_AUTO, null, 0L, null, Arrival.EXACT);
                 } finally {
                     BlockPathfinder.MACRO_MOVES = old;
                 }

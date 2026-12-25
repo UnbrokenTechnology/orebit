@@ -149,10 +149,10 @@ class ShellScanTest {
         assertEquals(new BlockPos(13, 3, 8), from);
         assertEquals(new BlockPos(1, 8, -16), to);
         NavGridView g = FloodScenes.build(world);
-        assertEquals(138.0f, search(g, from, to, FloodScenes.MOVE_CAPS, false).cost(), 1f);
+        assertEquals(141.6f, search(g, from, to, FloodScenes.MOVE_CAPS, false).cost(), 1f);
         BlockPathPlan scan = search(g, from, to, FloodScenes.MOVE_CAPS, true);
         assertNotNull(scan);
-        assertTrue(scan.cost() < 260f, "cost " + scan.cost());
+        assertTrue(scan.cost() < 264f, "cost " + scan.cost());
     }
 
     private static void compare(NavGridView g, BlockPos from, BlockPos to, BotCaps caps, String what) {

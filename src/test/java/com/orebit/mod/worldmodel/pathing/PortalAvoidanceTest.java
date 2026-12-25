@@ -2,6 +2,7 @@ package com.orebit.mod.worldmodel.pathing;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.orebit.mod.Debug;
+import com.orebit.mod.pathfinding.Destination;
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathPlan;
 import com.orebit.mod.pathfinding.blockpathfinder.BlockPathfinder;
 import com.orebit.mod.pathfinding.blockpathfinder.BotCaps;
@@ -37,10 +39,8 @@ import net.minecraft.world.level.chunk.Strategy;
  * straight through — the contrast proves the PORTAL, not the geometry, caused the detour.
  *
  * <p><b>Follower-approach regime.</b> Making portal cells non-passable must NOT starve
- * {@code BotPortalFollower}: it goals the A* at {@code portalTarget.below()} and relies on the ±1 xz / ±2 y
- * goal tolerance to stop ADJACENT to the portal (then a manual walk-in ENTERs). {@link
- * #followerApproachStillReachesTheToleranceBoxBesideANetherPortal} pins that the search to that goal still
- * succeeds, ending in the tolerance box without ever standing with feet in the portal.
+ * {@code BotPortalFollower}: it drives to any cell beside the portal (then a manual walk-in ENTERs). {@link
+ * #theFollowersApproachEndsBesideANetherPortal} pins that such a cell is found and that the portal cell is not one.
  *
  * <p>Lives in this package to reach {@link NavGridView}'s package-private synthetic constructor.
  */
@@ -113,28 +113,24 @@ class PortalAvoidanceTest {
         assertFalse(anyAtZ(plan, 8), "the bot has no reason to take the z=8 detour when the cell is air");
     }
 
-    // ---- Follower-approach regime: the A* goal at portalTarget.below() still reaches the tolerance box ----
+    // ---- Follower-approach regime: beside the portal is where the follower's drive ends ----------------
 
     @Test
-    void followerApproachStillReachesTheToleranceBoxBesideANetherPortal() {
-        // The follower's bottom portal cell (the seek target) and the A* goal floor it drives to. Standing ON
-        // the goal floor would put the bot's feet IN the portal (non-passable now), but the ±1 xz / ±2 y goal
-        // tolerance lets the search stop on an adjacent standable floor — exactly where the ENTER walk-in
-        // takes over. This is the proof the avoidance doesn't starve the follower's approach.
+    void theFollowersApproachEndsBesideANetherPortal() {
         BlockPos portalTarget = new BlockPos(8, 1, 6);   // bottom NETHER_PORTAL cell of the column
-        BlockPos goalFloor = portalTarget.below();       // == what BotPortalFollower passes to A*
+        NavGridView grid = buildApproach();
+        Destination beside = Destination.near(portalTarget, 2.5); // what BotPortalFollower drives to
 
-        BlockPathPlan plan = BlockPathfinder.findPath(buildApproach(), START, goalFloor, WALK);
+        BlockPathPlan plan = BlockPathfinder.findPath(grid, START, beside.floor(grid), WALK, null, null, null,
+                BlockPathfinder.MODE_AUTO, null, 0L, null, beside.arrival(grid));
 
-        assertNotNull(plan, "the approach must succeed — the search stops adjacent to the portal");
+        assertNotNull(plan, "there is floor to stand on next to the portal");
         BlockPos last = plan.waypoint(plan.size() - 1);
-        // Within the search's default ±1 xz / ±2 y tolerance of the goal STAND position (goalFloor.above()).
-        assertTrue(Math.abs(last.getX() - portalTarget.getX()) <= 1
-                        && Math.abs(last.getZ() - portalTarget.getZ()) <= 1
-                        && Math.abs(last.getY() - portalTarget.getY()) <= 2,
-                "the plan must end within the goal tolerance box beside the portal; ended at " + last);
+        assertTrue(beside.accepts(grid, last.getX(), last.getY() - 1, last.getZ()), "ended at " + last);
         assertFalse(contains(plan, portalTarget.getX(), portalTarget.getY(), portalTarget.getZ()),
                 "the approach must NOT require the bot to stand with its feet in the portal cell");
+        assertNull(BlockPathfinder.findPath(grid, START, portalTarget.below(), WALK),
+                "the portal cell itself is no place to stand");
     }
 
     // ---- assertions / grid builders -------------------------------------------------------------------
