@@ -41,10 +41,11 @@ import com.orebit.mod.worldmodel.hpa.RegionGrid;
  * reached slot ALSO records the fragment's <b>goalward exit opening</b> (the crossing cell toward its Dijkstra
  * parent — the goal-rooted flood makes the parent the goalward neighbour) and the <b>onward cost</b> (that
  * neighbour's own cost-to-goal, {@code g} of the parent). {@link #costAt} then returns, for a specific cell:
- * <pre>  octile(cell → exitOpening) · WALK_PER_BLOCK  +  onward     (region units)</pre>
- * a per-cell lower bound that (a) reproduces the plain block octile at the goal fragment ({@code exit = goal,
- * onward = 0}), (b) reads {@code ≈ onward} at the exit cell itself, and (c) grows with distance from the exit —
- * the gradient the constant term lost. It stays a {@code max}-combinable lower bound in the block heuristic.
+ * <pre>  octile3(cell → goal)  +  max(0, onward − octile3(exitOpening → goal))     (region units)</pre>
+ * the straight distance to the goal plus the detour the region route makes. It (a) is the block search's own
+ * octile at the goal fragment ({@code exit = goal, onward = 0}), (b) reads {@code ≈ onward} at the exit cell
+ * itself, and (c) falls towards the goal — the gradient the constant term lost. The block heuristic takes the
+ * {@code max} of it and the plain octile.
  *
  * <p>Layout: parallel flat arrays indexed {@code regionIndex·MAX_FRAGMENTS + frag}, where
  * {@code regionIndex = (iy·dimZ + iz)·dimX + ix} over the box, so a region's fragment slots are contiguous.
@@ -73,9 +74,6 @@ public final class RegionCostField {
 
     /** Fragment slots per region cell (mirrors {@link RegionFragments#MAX_FRAGMENTS}). */
     private static final int MAX_FRAGMENTS = RegionFragments.MAX_FRAGMENTS;
-
-    /** √2, the octile diagonal factor for the intra-region distance-to-exit term (mirrors {@link RegionPathfinder}). */
-    private static final float SQRT2 = 1.4142135f;
 
     private final int minRx, minRy, minRz;
     private final int dimX, dimY, dimZ;
@@ -286,8 +284,8 @@ public final class RegionCostField {
      * was never reached (or the cell sits in no kept fragment); a region without a slab reads its
      * precomputed cheapest reached slot directly — for ≤1 reached slot that answer is identical to the old
      * nearest-centroid-then-fallback resolution, without the per-read centroid math. The returned value is
-     * the {@link #record recorded} slot's {@code onward} cost PLUS the octile distance from the cell to that
-     * slot's goalward exit opening — the intra-region gradient, in region units.
+     * the {@link #record recorded} slot's {@code onward} cost less the exit's own straight distance to the
+     * goal (the detour), PLUS the straight distance from the cell to the goal, in region units.
      *
      * <p>When no settled slot resolves — the region lies outside the field's box, or the (possibly
      * fat-skeleton-terminated) Dijkstra never settled any of its fragments — the query returns the
@@ -300,22 +298,27 @@ public final class RegionCostField {
         if (ri < 0) return floorAt(rx, ry, rz);
         int slot = resolveSlot(ri, wx, wy, wz);
         if (slot < 0) return floorAt(rx, ry, rz);
-        // Merged gradient (owner-ratified — the origin short-path wander fix). The value is the octile straight
+        // Merged gradient (owner-ratified — the origin short-path wander fix). The value is the straight distance
         // to the GOAL — which carries the local DIRECTION toward the goal, never toward the region's portal —
-        // plus this region's DETOUR PENALTY: how much longer the real topological route from the region's
-        // goalward exit is than the straight line, {@code onward − octile(exit→goal)} (≥ 0, since {@code onward}
-        // is the real cost and octile a lower bound). So an open on-route region reads ≈ plain octile-to-goal
-        // (a clean straight gradient), while a cave/dead-end region reads HIGH (large penalty) and is
-        // deprioritised — flood-prevention without a boundary-anchored pull.
+        // plus this region's DETOUR PENALTY: how much longer the topological route from the region's goalward exit
+        // is than the straight line, {@code onward − distance(exit→goal)}, never below 0. So an open on-route
+        // region reads ≈ the plain distance to the goal (a clean straight gradient), while a cave/dead-end region
+        // reads HIGH (large penalty) and is deprioritised — flood-prevention without a boundary-anchored pull.
         //
-        // = octile(cell→goal) + onward − octile(exit→goal). ADMISSIBLE: by the triangle inequality
-        // octile(cell→goal) ≤ octile(cell→exit) + octile(exit→goal), so this ≤ octile(cell→exit) + onward, the
-        // true via-exit cost. The OLD form was exactly that upper bound (octile(cell→exit) + onward), which
-        // anchored the gradient on the portal (shared-face centre) and OVERESTIMATED the straight cost — so
-        // max(octile, field) steered the greedy block search to the portal (the (-9,-60,-1) wander) or up
-        // toward a portal at a higher Y (the spurious 2-block pillar).
-        float octGoal = octileToExit(wx - goalX, wy - goalY, wz - goalZ);
-        float detour = onward[slot] - octileToExit(exitX[slot] - goalX, exitY[slot] - goalY, exitZ[slot] - goalZ);
+        // By the triangle inequality this is ≤ distance(cell→exit) + onward, the cost via the exit. The OLD form
+        // was exactly that upper bound, which anchored the gradient on the portal (shared-face centre) and
+        // OVERESTIMATED the straight cost — so max(octile, field) steered the greedy block search to the portal
+        // (the (-9,-60,-1) wander) or up toward a portal at a higher Y (the spurious 2-block pillar).
+        //
+        // The distance is the block search's own formula ({@link RegionPathfinder#octile3}). The two estimates are
+        // combined by max, so with different formulas the search switches between them for no reason on the ground.
+        // It is NOT a lower bound: climbing is free while walking (Ascend costs what Traverse costs), so stairs 20
+        // across and 20 up cost 20 blocks and this says 28. Measured 2026-12-24 on 1,500 worlds: across + up (40)
+        // makes digging look good beside open air; the larger of the two (20) lets the search drift sideways through
+        // rock at no charge and takes more steps, in this tier alone or in both.
+        float octGoal = RegionPathfinder.octile3(wx - goalX, wy - goalY, wz - goalZ);
+        float detour = onward[slot]
+                - RegionPathfinder.octile3(exitX[slot] - goalX, exitY[slot] - goalY, exitZ[slot] - goalZ);
         return detour > 0f ? octGoal + detour : octGoal;
     }
 
@@ -370,17 +373,6 @@ public final class RegionCostField {
         int ri = regionIndex(rx, ry, rz);
         if (ri < 0 || frag < 0 || frag >= MAX_FRAGMENTS) return UNREACHED;
         return cost[ri * MAX_FRAGMENTS + frag];
-    }
-
-    /**
-     * Octile distance (region units, {@code WALK_PER_BLOCK = 1}/block) from a cell to a goalward exit opening:
-     * a 2D horizontal octile plus {@code |dy|}. A pure lower bound on intra-region travel — the block heuristic
-     * {@code max}es it against the plain block octile, so the exact vertical weighting is not critical here.
-     */
-    private static float octileToExit(int dx, int dy, int dz) {
-        int ax = Math.abs(dx), az = Math.abs(dz);
-        int lo = Math.min(ax, az), hi = Math.max(ax, az);
-        return hi + (SQRT2 - 1f) * lo + Math.abs(dy);
     }
 
     /** The region-slot base index (region cost row), or {@code -1} if the region lies outside the box. */

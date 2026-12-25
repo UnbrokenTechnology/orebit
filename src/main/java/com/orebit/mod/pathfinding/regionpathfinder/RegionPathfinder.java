@@ -3038,13 +3038,14 @@ public final class RegionPathfinder {
      * <b>3-D</b> octile distance ({@code (hi−mid) + √2·(mid−lo) + √3·lo}) — the 26-connected metric, the same
      * shape the block tier's own heuristic uses ({@code H_STRAIGHT} / {@code H_FACE} / {@code H_CORNER}).
      *
-     * <p>Used for <b>swimming</b> only (owner ruling, 2026-08-02). Water is a normalized <i>sphere</i> of
+     * <p>As a <b>price</b> it is for swimming only (owner ruling, 2026-08-02); {@link RegionCostField#costAt} also
+     * measures with it, as an estimate that has to agree with the block search's. Water is a normalized <i>sphere</i> of
      * motion: a swimmer travels at one speed in ANY direction, so no axis rides along free and all three
      * combine like the two horizontal axes of a walk do. That is the opposite of walking, which is a
      * normalized CIRCLE plus free vertical mobility (a jump/fall costs no horizontal momentum) and therefore
      * combines by {@code max} — see {@link #walkCost}.
      */
-    private static float octile3(int dx, int dy, int dz) {
+    static float octile3(int dx, int dy, int dz) {
         int a = Math.abs(dx), b = Math.abs(dy), c = Math.abs(dz), t;
         if (a > b) { t = a; a = b; b = t; }   // sort ascending: a <= b <= c
         if (b > c) { t = b; b = c; c = t; }

@@ -1660,7 +1660,7 @@ public final class BlockPathfinder {
             if (regionField != null) {
                 float rc = regionField.costAt(x, y + 1, z); // the cell the body is in; (x,y,z) is its floor
                 if (rc < com.orebit.mod.pathfinding.regionpathfinder.RegionCostField.UNREACHED) {
-                    // rc is this cell's intra-region gradient value — octile(cell→goalward exit) + onward — in
+                    // rc is this cell's intra-region gradient value (octile to the goal plus the region route's detour) in
                     // region per-block units (WALK_PER_BLOCK = 1/block); ×H_STRAIGHT (Traverse.FLAT_COST) → block
                     // ticks, ×hWeight to stay commensurate with the greedy-weighted octile. max() keeps the tighter,
                     // topology-aware lower bound, so a sky cell whose region loops back to the goal reads HIGH and

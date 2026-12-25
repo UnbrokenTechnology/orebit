@@ -77,6 +77,21 @@ class RegionFieldFlatGroundTest {
         }
     }
 
+    /** With no detour the field reads what the block search's own octile does: 1, root 2, root 3 per step of 1, 2, 3 axes. */
+    @Test
+    void theFieldMeasuresDistanceAsTheBlockSearchDoes() {
+        BlockPos goal = new BlockPos(2, 32, 2);
+        RegionCostField field = field(flat(32), new BlockPos(12, 32, 12), goal, inventory(MiningModel.Tier.IRON));
+        int[][] away = {{7, 0, 0}, {0, 7, 0}, {7, 7, 0}, {5, 0, 5}, {4, 4, 4}, {9, 5, 2}, {3, 8, 6}};
+        for (int[] d : away) {
+            int[] s = d.clone();
+            java.util.Arrays.sort(s);
+            double octile = s[0] * Math.sqrt(3) + (s[1] - s[0]) * Math.sqrt(2) + s[2] - s[1];
+            assertEquals(octile, field.costAt(goal.getX() + d[0], goal.getY() + 1 + d[1], goal.getZ() + d[2]), 0.001,
+                    java.util.Arrays.toString(d));
+        }
+    }
+
     private static BlockPathPlan search(ConcurrentHashMap<Long, NavSection[]> world, BlockPos from, BlockPos to,
                                         MovementContext.InventoryView inv, RegionCostField field, String what) {
         BlockPathPlan plan = BlockPathfinder.findPath(new NavGridView(0, world), from, to, BotCaps.BREAK_PLACE, null, null,

@@ -230,7 +230,8 @@ is [below](#planning-off-the-tick). The load-bearing pieces:
   points straight at a goal behind a wall and floods the open volume hunting a way
   through. So the block heuristic also consults the region tier: a goal-rooted flood
   over the coarse graph yields a **cost-to-goal estimate per region**, and the search
-  takes the *larger* of it and the straight-line distance. A cell whose region loops
+  takes the *larger* of it and the straight-line distance (both measured the same way,
+  so they only differ where the region route makes a detour). A cell whose region loops
   back to the goal now reads high and is deprioritised instead of flooded — and a
   *buried* goal (an ore in no air pocket at all) is reached by seeding that flood from
   the pockets that can dig to it. The flood itself stops as soon as it has priced the
