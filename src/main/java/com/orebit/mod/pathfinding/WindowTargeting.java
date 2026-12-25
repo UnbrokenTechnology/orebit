@@ -75,7 +75,8 @@ final class WindowTargeting {
      * {@link NavBlock#isBreakable breakable} solid and the bot can break (raw {@link PathPlan.TargetKind#DIG} —
      * the block A* digs to it, preserving the far step's routing information rather than degrading to a near
      * snap; unbreakable/protected solids keep the snap — no search can ever mine to those); otherwise we
-     * {@link #snapInFootprint snap} to a real standable cell within the portal's footprint bbox. Whether a
+     * {@link #snapInFootprint snap} to a real standable cell within the portal's footprint bbox, or to a climbable
+     * one if there is no ground: a bot can be on a rung as well as on a floor. Whether a
      * mid-air cell is acceptable is {@link #airTargetOk caps + direction}-aware (a place-capable bot climbing
      * upward may target air; everyone else needs standable ground). For a <b>center-model</b> skeleton (coarse
      * branch) or when no window step yields a cell, the far region's center projected to a standable floor.
@@ -137,7 +138,7 @@ final class WindowTargeting {
                     return new Result(p, i, PathPlan.TargetKind.DIG);
                 }
                 final boolean airOK = airTargetOk(skeleton, i);
-                if (isUsableTarget(grid, p, airOK)) {
+                if (isUsableTarget(grid, p, airOK) || climbableAt(grid, p.getX(), p.getY(), p.getZ())) {
                     // The stored centroid is itself a usable target — best case. A SWIMMABLE centroid's Y is
                     // re-derived toward the bot's feet within its own column (P6 — see rederiveSwimTargetY);
                     // every non-water centroid passes through untouched (the helper returns p itself).
@@ -167,10 +168,10 @@ final class WindowTargeting {
                 }
                 // Not usable (buried in rock, or a mid-air cell we can't / shouldn't stand at): recover a real
                 // cell by scanning ONLY this portal's footprint bbox (§S4) — clamped to the fragment opening,
-                // so it's fast and never snaps into a different fragment. Require a STANDABLE cell unless an
+                // so it's fast and never snaps into a different fragment. Require a STANDABLE or climbable cell unless an
                 // airborne target is acceptable here (airOK ⇒ place-capable + climbing on, §thought-3).
                 if (snappedFallback == null) {
-                    BlockPos snapped = snapInFootprint(grid, skeleton, i, p, !airOK);
+                    BlockPos snapped = snapInFootprint(grid, skeleton, i, p, true, !airOK);
                     if (snapped != null) {
                         snappedFallback = snapped;
                         snappedStep = i;
@@ -216,7 +217,7 @@ final class WindowTargeting {
                 if (isUsableTarget(grid, p, false)) { // standable / unbuilt (no air target mid-fall)
                     return new Result(p, i, PathPlan.TargetKind.EXTENDED);
                 }
-                final BlockPos snapped = snapInFootprint(grid, skeleton, i, p, true); // require the standable landing floor
+                final BlockPos snapped = snapInFootprint(grid, skeleton, i, p, false, true); // a landing: a fall never ends on a rung
                 if (snapped != null) {
                     return new Result(snapped, i, PathPlan.TargetKind.EXTENDED);
                 }
@@ -359,13 +360,14 @@ final class WindowTargeting {
      * the portal's footprint bbox</b> — the two in-face axes clamped to the stored footprint (so we never snap
      * into a different fragment, and it's far fewer cells than the whole 16³ region), while the perpendicular
      * axis scans the full region height so an air opening's standable floor BELOW it is found. Returns the cell
-     * nearest the centroid that is a standable floor with headroom; when {@code !requireStandable} (an airborne
-     * target is allowed here) it falls back to the nearest passable cell. {@code null} when the bbox holds no
+     * nearest the centroid that is a standable floor with headroom; without one, and if {@code climbables}, the
+     * nearest climbable cell; without that, and when {@code !requireFooting} (an airborne
+     * target is allowed here), the nearest passable cell. {@code null} when the bbox holds no
      * such cell (the caller then tries a nearer step, else the center projection). Cold path, one bbox scan per
      * unusable target on replan.
      */
     private BlockPos snapInFootprint(NavGridView grid, RegionPathPlan skeleton, int step, BlockPos near,
-                                     boolean requireStandable) {
+                                     boolean climbables, boolean requireFooting) {
         final int s = RegionAddress.LEAF_SIZE;
         final int x0 = skeleton.rx(step) << RegionAddress.LEAF_BITS;
         final int y0 = minY + (skeleton.ry(step) << RegionAddress.LEAF_BITS);
@@ -396,14 +398,21 @@ final class WindowTargeting {
             case 1: xMin = x0 + uMin; xMax = x0 + uMax; zMin = z0 + vMin; zMax = z0 + vMax; break; // ±Y (perp Y)
             default: xMin = x0 + uMin; xMax = x0 + uMax; yMin = y0 + vMin; yMax = y0 + vMax; break; // ±Z (perp Z)
         }
-        final int nx = near.getX(), ny = near.getY(), nz = near.getZ();
-        int bx = 0, by = 0, bz = 0;
-        long bestStand = Long.MAX_VALUE;
-        BlockPos bestPass = null;
-        long bestPassD = Long.MAX_VALUE;
         // The floor under the region's bottom cells is the region below's top layer; standing on this region's own
         // top layer puts the body in the region above.
-        for (int y = yMin == y0 ? y0 - 1 : yMin; y <= yMax; y++) {
+        return nearestPlace(grid, xMin, xMax, yMin, yMax, zMin, zMax, yMin == y0, y0 + s - 1, near, climbables,
+                requireFooting);
+    }
+
+    /** The {@link #snapInFootprint} scan over an explicit box: {@code floorBelow} also looks for ground one below the
+     *  box, and ground in layer {@code topY} does not count. */
+    static BlockPos nearestPlace(NavGridView grid, int xMin, int xMax, int yMin, int yMax, int zMin, int zMax,
+                                 boolean floorBelow, int topY, BlockPos near, boolean climbables,
+                                 boolean requireFooting) {
+        final int nx = near.getX(), ny = near.getY(), nz = near.getZ();
+        BlockPos stand = null, climb = null, pass = null;
+        long standD = Long.MAX_VALUE, climbD = Long.MAX_VALUE, passD = Long.MAX_VALUE;
+        for (int y = floorBelow ? yMin - 1 : yMin; y <= yMax; y++) {
             for (int z = zMin; z <= zMax; z++) {
                 for (int x = xMin; x <= xMax; x++) {
                     if (!grid.built(x, y, z)) {
@@ -412,19 +421,27 @@ final class WindowTargeting {
                     final long d = sq(x - nx) + sq(y - ny) + sq(z - nz);
                     final long desc = grid.descriptorAt(x, y, z);
                     if (NavBlock.isStandable(desc) && NavBlock.isPassable(grid.descriptorAt(x, y + 1, z))) {
-                        if (d < bestStand && y != y0 + s - 1) {
-                            bestStand = d; bx = x; by = y; bz = z;
+                        if (d < standD && y != topY) {
+                            standD = d;
+                            stand = new BlockPos(x, y, z);
                         }
-                    } else if (!requireStandable && y >= yMin && NavBlock.isPassable(desc) && d < bestPassD) {
-                        bestPassD = d; bestPass = new BlockPos(x, y, z);
+                    } else if (y >= yMin) {
+                        if (climbables && d < climbD && NavBlock.isClimbable(desc)) {
+                            climbD = d;
+                            climb = new BlockPos(x, y, z);
+                        } else if (!requireFooting && d < passD && NavBlock.isPassable(desc)) {
+                            passD = d;
+                            pass = new BlockPos(x, y, z);
+                        }
                     }
                 }
             }
         }
-        if (bestStand != Long.MAX_VALUE) {
-            return new BlockPos(bx, by, bz);
-        }
-        return requireStandable ? null : bestPass;
+        return stand != null ? stand : climb != null ? climb : pass;
+    }
+
+    private static boolean climbableAt(NavGridView grid, int x, int y, int z) {
+        return grid.built(x, y, z) && NavBlock.isClimbable(grid.descriptorAt(x, y, z));
     }
 
     /**

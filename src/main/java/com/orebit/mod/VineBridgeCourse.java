@@ -841,6 +841,13 @@ public final class VineBridgeCourse {
                 // best-effort
             }
             server.halt(false);
+            // Leftover worker threads would keep the JVM alive after the shutdown.
+            Thread exiter = new Thread(() -> {
+                server.halt(true);
+                System.exit(0);
+            }, "orebit-vinebridge-exit");
+            exiter.setDaemon(true);
+            exiter.start();
         }
     }
 }
