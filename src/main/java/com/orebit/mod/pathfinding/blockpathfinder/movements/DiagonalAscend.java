@@ -90,6 +90,7 @@ public final class DiagonalAscend implements Movement {
         if (ctx.reducesJump(startDesc)) return;    // honey-block floor: the jump apex clears nothing
         final int srcFlags = ctx.nodeFloorFlags();
         if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off
+        if (ctx.ladderAtHead()) return;
         if (!ctx.solidFooting(startDesc, ctx.nodeFeetDesc())) return;  // R1: no jump launches from climbable stances
         // Takeoff head-clearance (y+3) as a REFUSAL, not Ascend's requireAir fold (O2): proven by the
         // source HEADROOM_JUMP bit, else by the node's own JUMP_CLEAR bit (Ascend.JUMP_CLEAR_TAKEOFF —
