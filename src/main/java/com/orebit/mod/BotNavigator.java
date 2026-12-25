@@ -147,6 +147,7 @@ final class BotNavigator {
     /** The truncated terminal the current pause episode is holding at ({@code -1} = no episode). */
     private int seamPauseSeam = -1;
     private boolean loggedHasPath;  // dedupe the path/no-path diagnostic so it logs only on change
+    private PathPlan leftGoalLogged; // the finished plan whose goal the bot was reported to have left (log once per plan)
     private boolean loggedPlanError; // log a two-tier replan exception only once (then degrade silently)
     /** The completed plan's FINAL waypoint (the feet cell the plan actually ended on), captured on the
      *  arrival tick BEFORE {@link #clearPlan} drops the plan — the arrival-settle anchor the mode
@@ -571,6 +572,7 @@ final class BotNavigator {
     void clearPlan() {
         if (pathPlan != null) pathPlan.cancelPending(); // stop caring about any in-flight background search
         this.pathPlan = null;
+        this.leftGoalLogged = null;
         this.path = null;
         this.lastBlockPlanRef = null;
         this.activePlanStep = -1;
@@ -1123,6 +1125,13 @@ final class BotNavigator {
         return NavBlock.hasCollision(d) && NavBlock.topY(d) >= 16 && NavBlock.openable(d) == 0;
     }
 
+    /** Whether the bot is in flowing water, which carries it along unless it keeps swimming against it. */
+    private boolean inCurrent(NavGridView grid) {
+        final BlockPos feet = bot.blockPosition();
+        final long d = grid.descriptorAt(feet.getX(), feet.getY(), feet.getZ());
+        return bot.isInWater() && NavBlock.isWaterloggedNow(d) && !NavBlock.isFluidSource(d);
+    }
+
     /** Whether the bot is on a cell {@code to} accepts. Afloat, the bob carries the feet across a block border and
      *  back, so there the cells within three quarters of a block up or down count as well. */
     private boolean isAt(Destination to, NavGridView grid) {
@@ -1275,13 +1284,24 @@ final class BotNavigator {
         // replan) let near-equal-cost region routes flip-flop, so the bot oscillated mid-route ("start one
         // route, change its mind, take another, go back"). [Coarse S5 note: a >LEVEL0 skeleton may need region
         // refinement of its FAR, unresolved tail as the bot approaches — never the committed near end.]
+        //
+        // A FINISHED plan with the bot not at its destination is renewed for two reasons only: the goal has moved
+        // inside its region since (a chased item nudged one block over), or flowing water carried the bot off, which
+        // no servo could have prevented. Any other way off the goal (sliding past it on ice) is a movement bug, and
+        // walking back would hide it: hold, and say so.
+        final boolean finishedElsewhere = pathPlan != null && pathPlan.isComplete() && !atGoal;
         boolean newRegionGoal = pathPlan == null || !pathPlan.sameGoalRegion(goalFloor)
                 || !pathPlan.destination().sameKind(to)
-                // A finished plan with the bot not at the destination: the goal has moved inside its region since (a
-                // chased item nudged one block over), or something pushed the bot off it. Nothing else would.
-                || (pathPlan.isComplete() && !atGoal)
+                || (finishedElsewhere && (!goalFloor.equals(pathPlan.goalFloor()) || inCurrent(goalGrid)))
                 // The same block, but its chunk has loaded since and the floor turns out to be a slab.
                 || (pathPlan.destination().sameAs(to) && !goalFloor.equals(pathPlan.goalFloor()));
+        if (finishedElsewhere && !newRegionGoal && pathPlan != leftGoalLogged) {
+            leftGoalLogged = pathPlan;
+            OrebitCommon.LOGGER.warn("[Orebit] LEFT THE GOAL after finishing the plan: want {} (floor {}), am at "
+                    + "({}, {}, {}) grounded={} inWater={} last move {}. Holding.", to, AllyBotEntity.compact(goalFloor),
+                    String.format("%.3f", bot.getX()), String.format("%.3f", bot.getY()),
+                    String.format("%.3f", bot.getZ()), bot.grounded(), bot.isInWater(), bot.lastSteerMove);
+        }
         // A BLOCKED status does NOT force a full rebuild: the cascade (HPA-CASCADE.md §6) repairs a blocked hop
         // in place — escalating up its level stack in repairStep — without discarding the whole nested plan. A
         // full rebuild fires only on no-plan or a new goal region.
