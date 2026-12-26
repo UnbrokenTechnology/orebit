@@ -32,7 +32,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.cuboid.NavGridCuboidsView;
  * cell ({@code y+2}) is the old head, already clear because any search node has verified body clearance.
  *
  * <p><b>Trapdoors (DESIGN-trapdoors.md §5).</b> The overhead clearance cells ride {@link
- * EditScratch#requireAirVertical}: an OPEN hatch's wall panel passes free (§4 — clear for the 0.6 shaft),
+ * EditScratch#requireAirOverhead}: an OPEN hatch's wall panel passes free (§4 — clear for the 0.6 shaft),
  * and a toggleable CLOSED hatch (either half — a closed plate's blocked face is always vertical) folds a
  * {@code SET_OPEN} instead of a break, so a bot pillars up through its own hatch. The SET rides the
  * step's edits, so later pops in the chain read the toggled state through the path diff (pillar pops
@@ -146,7 +146,7 @@ public final class Pillar implements Movement {
             // opened panel hugs a wall, clear for the 0.6 shaft; either half — its blocked face is always
             // vertical). Break-fold otherwise, exactly as before. The SET rides this step's edits, so the
             // NEXT pillar pop stands on its own toggled state (pillar pops stand on their own edits).
-            e.requireAirVertical(x, y + 3, z);
+            e.requireAirOverhead(x, y + 3, z);
             if (e.valid()) out.accept(x, ny, z, COST + e.extraCost(), e);
             return;
         }
@@ -190,8 +190,8 @@ public final class Pillar implements Movement {
         // certified and may be solid. So check both explicitly (break-fold if the bot may break). For J==1
         // the feet cell y+2 is the old head, already clear by the node body-clearance invariant, so this
         // requireAir folds nothing → byte-for-byte parity with the micro head-only check.
-        e.requireAirVertical(x, y + j + 1, z); // feet at landing (new cell for J>1; old head for J==1)
-        e.requireAirVertical(x, y + j + 2, z); // head at landing (a capping hatch is toggled open — §5)
+        e.requireAirOverhead(x, y + j + 1, z); // feet at landing (new cell for J>1; old head for J==1)
+        e.requireAirOverhead(x, y + j + 2, z); // head at landing (a capping hatch is toggled open — §5)
         if (!e.valid()) {
             // The full-J landing pokes into a non-uniform ceiling. Don't drop the move (that would forbid
             // even a 1-step pillar and break vertical reachability) — fall back to the micro single step,
@@ -199,7 +199,7 @@ public final class Pillar implements Movement {
             // itself blocked, exactly as the micro move would).
             e = ctx.edits().reset();
             e.requireFloor(x, ny, z);
-            e.requireAirVertical(x, y + 3, z);
+            e.requireAirOverhead(x, y + 3, z);
             if (e.valid()) out.accept(x, ny, z, COST + e.extraCost(), e);
             return;
         }
@@ -325,13 +325,15 @@ public final class Pillar implements Movement {
         // state. coast = q/(1-q) is read from the live medium, so ground, air and fluid share one law.
         // On grounded takeoffs this is strictly tighter than the old pair (it prices the carry instead of
         // merely thresholding it), so the 2026-08-24 (936,51,871) conviction stays covered.
+        // The hold and the gate look at the cells the body rises through: a ladder or an open trapdoor there leaves
+        // less room than the plain column centre is accurate to, and the head would hit its lower edge.
         plan.phase("settle")
-                .drive((b, v) -> SteerControl.columnHold(b, fx + 0.5, fz + 0.5))
-                .advanceWhen(b -> SteerControl.columnSettled(b, fx + 0.5, fz + 0.5));
+                .drive((b, v) -> SteerControl.shaftHold(b, fx, fy + 1, fy + 3, fz))
+                .advanceWhen(b -> SteerControl.shaftSettled(b, fx, fy + 1, fy + 3, fz));
         plan.phase("jump")
                 .need(MovePlan.Need.AIR, fx, fy + 3, fz)
                 .drive((b, v) -> {
-                    SteerControl.columnHold(b, fx + 0.5, fz + 0.5);
+                    SteerControl.shaftHold(b, fx, fy + 1, fy + 3, fz);
                     b.setJumping(true);
                     // Armed once off the ground, DISARMED while still on it. A plain one-way arm is not
                     // enough here: after a fall-back, resetWhen sends the cursor to SETTLE, and if the bot
@@ -345,11 +347,11 @@ public final class Pillar implements Movement {
         // PLACE: airborne over the vacated cell — place the footing there; advance once it's solid.
         plan.phase("place")
                 .need(MovePlan.Need.FOOTING, fx, fy + 1, fz)
-                .drive((b, v) -> SteerControl.columnHold(b, fx + 0.5, fz + 0.5))
+                .drive((b, v) -> SteerControl.shaftHold(b, fx, fy + 1, fy + 3, fz))
                 .advanceWhen(b -> b.solidAt(fx, fy + 1, fz));
         // LAND: settle straight down onto the new footing; complete once standing on it.
         plan.phase("land")
-                .drive((b, v) -> SteerControl.columnHold(b, fx + 0.5, fz + 0.5))
+                .drive((b, v) -> SteerControl.shaftHold(b, fx, fy + 1, fy + 3, fz))
                 .done(b -> b.grounded() && b.footY() == landedFeetBlockY);
         return plan;
     }

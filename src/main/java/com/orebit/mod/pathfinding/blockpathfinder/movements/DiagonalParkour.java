@@ -183,6 +183,7 @@ public final class DiagonalParkour implements Movement {
         // F's NavFlags word (resident): the cobweb prefilter, the JUMP headroom proof and the occ bucket.
         int srcFlags = ctx.nodeFloorFlags();
         if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off velocity
+        if (ctx.ladderAtHead()) return;
         if (!ctx.solidFooting(floorDesc, ctx.nodeFeetDesc())) return; // solid ground only — a vine/ladder/scaffolding takeoff is a
         // CLIMBING state (no horizontal launch), not a ground jump (cardinal Parkour's exact gate).
 

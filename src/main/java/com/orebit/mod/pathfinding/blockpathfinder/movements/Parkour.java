@@ -591,6 +591,7 @@ public final class Parkour implements Movement {
         // F's NavFlags word (resident): the cobweb prefilter, the JUMP headroom proof and the occ bucket.
         int srcFlags = ctx.nodeFloorFlags();
         if (ctx.noJumpFromBody(srcFlags, ctx.nodeFeetDesc(), ctx.nodeHeadDesc())) return; // cobweb body cell: the stuck multiplier kills take-off velocity
+        if (ctx.ladderAtHead()) return;
         if (!ctx.solidFooting(floorDesc, ctx.nodeFeetDesc())) return; // a jump launches only from solid ground — a vine/ladder/
         // scaffolding takeoff cell is a CLIMBING state (no 0.42 horizontal launch; input only ejects), not a
         // ground jump. A climb node is MODE_STANDING and floorSurface reports the full-block sentinel, so

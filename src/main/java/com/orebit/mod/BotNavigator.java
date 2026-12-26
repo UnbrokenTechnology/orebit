@@ -1115,14 +1115,16 @@ final class BotNavigator {
 
     /** Whether the cell now classifies as a definite full-height wall: built, collision-solid, full-or-
      *  taller top ({@code topY ≥ 16} — stone 16, fence/wall 24; slabs/carpet stay below and are not
-     *  "definite"), and not an openable (a door in any state is the Need machinery's, never breakage).
+     *  "definite"), and not an openable (a door in any state is the Need machinery's, never breakage) or a ladder
+     *  (a plate on one wall the search walks past; one across the way is the Need machinery's too).
      *  Unbuilt reads AIR → no verdict. */
     private static boolean cellNowWalled(NavGridView grid, int x, int y, int z) {
         if (!grid.built(x, y, z)) {
             return false;
         }
         final long d = grid.descriptorAt(x, y, z);
-        return NavBlock.hasCollision(d) && NavBlock.topY(d) >= 16 && NavBlock.openable(d) == 0;
+        return NavBlock.hasCollision(d) && NavBlock.topY(d) >= 16 && NavBlock.openable(d) == 0
+                && !NavBlock.isLadder(d);
     }
 
     /** Whether the bot is in flowing water, which carries it along unless it keeps swimming against it. */

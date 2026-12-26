@@ -228,6 +228,7 @@ public final class EditScratch {
         // Trapdoor arms (§4–§5) — behind the door tests (a cell is one openable kind; the common blocked cell
         // is neither and pays only the almost-always-false bit tests).
         if (ctx.trapdoorEntryClear(d, face)) return d; // open panel parallel to travel → free passage
+        if (ctx.ladderEntryClear(d, face)) return d;   // a ladder is the same plate
         if (ctx.trapdoorSetClears(d, face)) {
             boolean target = ctx.doorToggledOpen(d); // shared open bit 43 — the openable toggled state
             long toggled = NavBlock.withOpenableOpen(d, target);
@@ -286,6 +287,7 @@ public final class EditScratch {
             return NavBlock.withOpenableOpen(d, target);
         }
         if (ctx.trapdoorEntryClear(d, face)) return d;
+        if (ctx.ladderEntryClear(d, face)) return d;
         if (ctx.trapdoorSetClears(d, face)) {
             boolean target = ctx.doorToggledOpen(d);
             long toggled = NavBlock.withOpenableOpen(d, target);
@@ -378,6 +380,18 @@ public final class EditScratch {
         }
         foldBreakOrFail(x, y, z, d, stanceMult, flags);
         return valid ? MovementContext.AIR_DESC : d;
+    }
+
+    /**
+     * {@link #requireAirVertical} for a cell the body rises INTO ({@code Pillar}'s head cell): a ladder there stays, the
+     * body goes up beside its plate. Not for the way down ({@code MineDown}): a bot standing on a ladder's top edge
+     * does not drop past it, that is {@code Climb}'s sink-in.
+     */
+    public long requireAirOverhead(int x, int y, int z) {
+        if (!valid) return MovementContext.AIR_DESC;
+        long d = ctx.descriptorAt(x, y, z);
+        if (ctx.ladderEntryClear(d, NavBlock.FACE_DOWN)) return d;
+        return requireAirVertical(x, y, z, 0f, d);
     }
 
     /**
