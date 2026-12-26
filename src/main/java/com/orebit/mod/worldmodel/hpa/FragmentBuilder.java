@@ -164,7 +164,8 @@ public final class FragmentBuilder {
             out.setKind(RegionFragments.KIND_SOLID);
             return;
         }
-        if (standCount == 0 && solidCount == 0 && (waterCount == 0 || waterCount == passCount)) {
+        if (standCount == 0 && solidCount == 0 && (waterCount == 0 || waterCount == passCount)
+                && !anyClimbable(climbable, cells)) { // a rung or vine is a place to be, which no uniform kind can say
             out.setKind(waterCount == 0 ? RegionFragments.KIND_AIR : RegionFragments.KIND_WATER);
             out.setGroundBelow(waterCount == 0 && floorBelow != null);
             return;
@@ -327,11 +328,17 @@ public final class FragmentBuilder {
      */
     public static int fragmentContaining(boolean[] passable, boolean[] standable, boolean[] water,
                                          int G, int seedCell) {
+        return fragmentContaining(passable, standable, water, null, G, seedCell);
+    }
+
+    /** As above with the SAME climbable mask the stored record was built from ({@code null} = no climbables). */
+    public static int fragmentContaining(boolean[] passable, boolean[] standable, boolean[] water,
+                                         boolean[] climbable, int G, int seedCell) {
         final int cells = G * G * G;
         if (seedCell < 0 || seedCell >= cells || !passable[seedCell]) {
             return -1;
         }
-        if (trulyUniform(passable, standable, water, cells)) {
+        if (trulyUniform(passable, standable, water, climbable, cells)) {
             return -1; // build() emitted a uniform record — no fragment ids exist
         }
 
@@ -384,16 +391,26 @@ public final class FragmentBuilder {
 
     /**
      * Mirrors {@link #build}'s truly-uniform fast-path predicate (§5.5 amended) from raw masks: floorless
-     * (no standable cell), no solid content (every cell passable), and a uniform medium (all-dry or
-     * all-water). Early-exit scan — cold-path cost, cheaper than the flood it replaces when true.
+     * (no standable cell), nothing to climb, no solid content (every cell passable), and a uniform medium (all-dry
+     * or all-water). Early-exit scan — cold-path cost, cheaper than the flood it replaces when true.
      */
-    private static boolean trulyUniform(boolean[] passable, boolean[] standable, boolean[] water, int cells) {
+    private static boolean trulyUniform(boolean[] passable, boolean[] standable, boolean[] water,
+                                        boolean[] climbable, int cells) {
         int waterCount = 0;
         for (int i = 0; i < cells; i++) {
             if (standable[i] || !passable[i]) return false; // floor or solid content ⇒ fragment path
+            if (climbable != null && climbable[i]) return false; // a rung is footing ⇒ fragment path
             if (water != null && water[i]) waterCount++;
         }
         return waterCount == 0 || waterCount == cells;      // uniform medium (all-dry or all-water)
+    }
+
+    private static boolean anyClimbable(boolean[] climbable, int cells) {
+        if (climbable == null) return false;
+        for (int i = 0; i < cells; i++) {
+            if (climbable[i]) return true;
+        }
+        return false;
     }
 
     /**
@@ -419,9 +436,15 @@ public final class FragmentBuilder {
      * @param out       caller-owned slab of at least {@code G³} cells, fully overwritten
      */
     public static void labelAll(boolean[] passable, boolean[] standable, boolean[] water, int G, byte[] out) {
+        labelAll(passable, standable, water, null, G, out);
+    }
+
+    /** As above with the SAME climbable mask the stored record was built from ({@code null} = no climbables). */
+    public static void labelAll(boolean[] passable, boolean[] standable, boolean[] water, boolean[] climbable,
+                                int G, byte[] out) {
         final int cells = G * G * G;
         Arrays.fill(out, 0, cells, (byte) -1);
-        if (trulyUniform(passable, standable, water, cells)) {
+        if (trulyUniform(passable, standable, water, climbable, cells)) {
             return; // build() emitted a uniform record — fragmentContaining answers -1 everywhere
         }
 

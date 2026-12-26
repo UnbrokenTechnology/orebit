@@ -63,8 +63,8 @@ public final class FragmentLeafComputer {
     /** Climbable mask (ladder / scaffolding / the vine family) — the THIRD footing kind beside water and a
      *  standable floor below (owner ruling 2026-08-21; see {@code FragmentBuilder.build}'s climbable
      *  overload). Without it a floorless climbable column types as pure air, i.e. a one-way DOWN chute, and
-     *  the region tier will not route UP it. Consumed only by {@link #computeLeaf} (the typeS source);
-     *  {@link #fragmentContaining} needs no climbable mask — it labels components, not types. */
+     *  the region tier will not route UP it. {@link #computeLeaf} types with it; {@link #fragmentContaining} and
+     *  {@link #labelFragments} only need it to tell an all-air region from one with something to climb. */
     private static final ThreadLocal<boolean[]> CLIMBABLE = ThreadLocal.withInitial(() -> new boolean[CELLS]);
 
     /** Flat cell index for local coords (0..15 each) — the {@code G == 16} form of {@link FragmentBuilder}'s. */
@@ -156,8 +156,9 @@ public final class FragmentLeafComputer {
         final boolean[] standable = STANDABLE.get();
         final boolean[] passable = PASSABLE.get();
         final boolean[] water = WATER.get();
-        fillMasks(section, standable, passable, water);
-        return FragmentBuilder.fragmentContaining(passable, standable, water, LEAF, idx(lx, ly, lz));
+        final boolean[] climbable = CLIMBABLE.get();
+        fillMasks(section, standable, passable, water, climbable);
+        return FragmentBuilder.fragmentContaining(passable, standable, water, climbable, LEAF, idx(lx, ly, lz));
     }
 
     /** Which columns have a standable top block in {@code under}; {@code null} when none has. */
@@ -175,8 +176,9 @@ public final class FragmentLeafComputer {
         return any ? floor : null;
     }
 
-    /** Fill the three thread-local masks from a section's resident navtypes (the shared wrapper scan). */
-    private static void fillMasks(NavSection section, boolean[] standable, boolean[] passable, boolean[] water) {
+    /** Fill the four thread-local masks from a section's resident navtypes (the shared wrapper scan). */
+    private static void fillMasks(NavSection section, boolean[] standable, boolean[] passable, boolean[] water,
+                                  boolean[] climbable) {
         for (int y = 0; y < LEAF; y++) {
             for (int z = 0; z < LEAF; z++) {
                 for (int x = 0; x < LEAF; x++) {
@@ -188,6 +190,7 @@ public final class FragmentLeafComputer {
                     standable[i] = NavBlock.isStandable(desc);
                     passable[i] = pa;
                     water[i] = pa && NavBlock.fluid(desc) == FLUID_WATER;
+                    climbable[i] = NavBlock.isClimbable(desc);
                 }
             }
         }
@@ -209,7 +212,8 @@ public final class FragmentLeafComputer {
         final boolean[] standable = STANDABLE.get();
         final boolean[] passable = PASSABLE.get();
         final boolean[] water = WATER.get();
-        fillMasks(section, standable, passable, water);
-        FragmentBuilder.labelAll(passable, standable, water, LEAF, out);
+        final boolean[] climbable = CLIMBABLE.get();
+        fillMasks(section, standable, passable, water, climbable);
+        FragmentBuilder.labelAll(passable, standable, water, climbable, LEAF, out);
     }
 }

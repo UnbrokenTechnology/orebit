@@ -337,6 +337,13 @@ public final class LadderShaftCourse {
                 // best-effort
             }
             server.halt(false);
+            // Leftover worker threads would keep the JVM alive after the shutdown.
+            Thread exiter = new Thread(() -> {
+                server.halt(true);
+                System.exit(0);
+            }, "orebit-ladder-exit");
+            exiter.setDaemon(true);
+            exiter.start();
         }
     }
 }
