@@ -98,6 +98,19 @@ class RoutePositionTest {
         assertTrue(h.onBotMoved(at(5), true)); assertNotSame(r, h.l0Skeleton());
     }
 
+    @Test void pastTheWindowOnTheBlockPath_theRouteIsPlannedFromThere() {
+        HierarchicalRegionPlan h = plan(200); RegionPathPlan r = h.l0Skeleton(); assertTrue(h.topLevel() >= 1);
+        assertTrue(h.onBotMoved(at(100), true), "past the end of the window, still inside the route"); assertNotSame(r, h.l0Skeleton());
+        assertFalse(h.onBotMoved(at(100), true), "and only once");
+    }
+
+    @Test void pastTheWindow_alsoOnARouteThatReachesTheGoal() {
+        HierarchicalRegionPlan h = plan(200);
+        int x = 10; for (; !h.l0Skeleton().reachedGoalRegion() && x < 100; x++) h.onBotMoved(at(x), true);
+        RegionPathPlan r = h.l0Skeleton(); assertTrue(r.reachedGoalRegion()); assertTrue(h.committedAt(0) + 4 < r.size() - 1, "the goal is still outside the window at x=" + x);
+        assertTrue(h.onBotMoved(at(180), true)); assertNotSame(r, h.l0Skeleton());
+    }
+
     @Test void anExtendedRoute_keepsEachStepsOwnNumbers() {
         HierarchicalRegionPlan h = plan(120); RegionPathPlan r = h.l0Skeleton(); RouteMaps m = new RouteMaps(); m.show(r, 0, 1, grid);
         assertEquals(RouteMaps.THIS, m.at(r, 1, 12, Y + 1, 7)); assertEquals(RouteMaps.OTHER, m.at(r, 0, 12, Y + 1, 7));

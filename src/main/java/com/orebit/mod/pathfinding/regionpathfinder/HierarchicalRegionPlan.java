@@ -163,6 +163,7 @@ public final class HierarchicalRegionPlan {
     /** What {@link #fineRoutePassed} was last asked for. */
     private long passedRegion = Long.MIN_VALUE;
     private int passedAt;
+    private int passedFine;
 
     private HierarchicalRegionPlan(RegionGrid grid, int minY, BlockPos goal, BotCaps caps, RegionMineModel mine,
                                    MovementContext.InventoryView inventory, RouteMaps maps) {
@@ -677,24 +678,25 @@ public final class HierarchicalRegionPlan {
     }
 
     /**
-     * Whether the bot, off the L0 route, stands in a later L1 step than the one that route ends in: the rest of it only
+     * Whether the bot, off the L0 route, stands in a later L1 step than the one its window ends in: following it only
      * leads back. Both are judged by (region, fragment), and what cannot be proven is not passed. The L1 position moves
-     * along with it. Asked once per region the bot enters and per L1 position, the only things that can change the answer.
+     * along with it. Asked once per region the bot enters and per position, the only things that can change the answer.
      */
     private boolean fineRoutePassed(int bx, int by, int bz) {
         final RegionPathPlan sk = levels[0].skeleton;
-        if (topLevel < 1 || sk.reachedGoalRegion() || !sk.isFragmentModel()) {
+        final int tail = windowFar(0, levels[0]);
+        if (topLevel < 1 || !sk.isFragmentModel() || (tail == sk.size() - 1 && sk.reachedGoalRegion())) {
             return false;
         }
         final long region = RegionAddress.packLevelKey(RegionAddress.regionX(bx, 0), RegionAddress.regionY(by, 0, minY),
                 RegionAddress.regionZ(bz, 0));
         final LevelPlan up = levels[1];
-        if (region == passedRegion && up.committedIndex == passedAt) {
+        if (region == passedRegion && up.committedIndex == passedAt && levels[0].committedIndex == passedFine) {
             return false;
         }
         passedRegion = region;
         passedAt = up.committedIndex;
-        final int tail = sk.size() - 1;
+        passedFine = levels[0].committedIndex;
         if (sk.fragmentId(tail) >= RegionFragments.MAX_FRAGMENTS) {
             return false;
         }

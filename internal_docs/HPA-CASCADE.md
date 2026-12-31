@@ -80,7 +80,7 @@ window the bot exited is re-planned; the top level slides/collapses — effectiv
   (`reachedFine` — the end of a tunnel, an aim just over a border). In no step (a tunnel, a fragment off
   the route) it holds; off the route AND off the block plan, the route is planned again. Each coarser
   level's position follows from the L0 one (`advanceFromBelow`). If the bot, off the L0 route, is in a later
-  L1 step than the one that route ends in, L1 moves up and L0 is planned again (`fineRoutePassed`).
+  L1 step than the one its window ends in, L1 moves up and L0 is planned again (`fineRoutePassed`).
   Digging renumbers fragments, so each step is read from its map in `RouteMaps`, cut when the step comes into
   the 5-step window: 2 bits a cell, one fixed 5 KB buffer per BOT, handed from plan to plan. A step in a
   region the bot dug in before it came into the window can carry an outdated number (rare; costs a detour).
