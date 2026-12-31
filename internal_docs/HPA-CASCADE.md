@@ -75,9 +75,15 @@ window the bot exited is re-planned; the top level slides/collapses — effectiv
   for the caps-connected component the bot stands in (the ravine rim-vs-floor problem); (b) a blame whose
   TO is the virtual goal V — see the V-row rule in the section below. Null-inventory plans (headless,
   `/bot trace`, tests) never record at all (`recordToMemory` — §3.3 of the persisted-invalidation design).
-  The cascade's committed-advance is **fragment-aware nearest-first** (INV-2, byte-identical under
-  rolling): the bot's floor is matched to the nearest forward skeleton step, (region, fragment)-gated at
-  L0 with a region-only fallback, feeding the `exhausted` test and the hand-down.
+  **The bot has one position on the L0 route** (INV-2, nearest-first), owned here and read by `PathPlan`:
+  the nearest forward step whose (region, fragment) holds the bot, or whose aim the block tier stands at
+  (`reachedFine` — the end of a tunnel, an aim just over a border). In no step (a tunnel, a fragment off
+  the route) it holds; off the route AND off the block plan, the route is planned again. Each coarser
+  level's position follows from the L0 one (`advanceFromBelow`). If the bot, off the L0 route, is in a later
+  L1 step than the one its window ends in, L1 moves up and L0 is planned again (`fineRoutePassed`).
+  Digging renumbers fragments, so each step is read from its map in `RouteMaps`, cut when the step comes into
+  the 5-step window: 2 bits a cell, one fixed 5 KB buffer per BOT, handed from plan to plan. A step in a
+  region the bot dug in before it came into the window can carry an outdated number (rare; costs a detour).
 - §7 collapse on approach + top-level sliding. §8 cap-safety.
 - §9 integration per file (controller owns the stack; `PathPlan` keeps block driving).
 - §10 state & data structures (house style — flat arrays, no per-tick alloc).

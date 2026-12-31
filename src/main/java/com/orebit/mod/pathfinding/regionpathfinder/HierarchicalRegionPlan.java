@@ -42,9 +42,8 @@ import net.minecraft.core.BlockPos;
  * <h2>House style (HPA-CASCADE.md §10, §14)</h2>
  * The {@code LevelPlan[]} is a fixed array (≤ {@link RegionAddress#MAX_COARSE_LEVEL}+1), reused across goals. The
  * per-tick {@link #onBotMoved} fast path (still inside every window) does {@code region(bot,L)} integer math
- * per level (≤7) plus at most ONE alloc-free level-0 fragment resolution ({@link #botFragmentL0}, lazily, only
- * when a level-0 region match exists) and allocates nothing; a re-plan runs at most a small suffix of windowed searches (reusing
- * {@link RegionPathfinder}'s {@code ThreadLocal} search state — the cascade is sequential) and allocates only the
+ * per level (≤7) plus a few lookups in the bot's {@link RouteMaps} and allocates nothing; a
+ * re-plan runs at most a small suffix of windowed searches (reusing {@link RegionPathfinder}'s {@code ThreadLocal} search state — the cascade is sequential) and allocates only the
  * replaced immutable {@link RegionPathPlan} arrays + a couple of sub-goal {@link BlockPos}.
  */
 public final class HierarchicalRegionPlan {
@@ -157,9 +156,19 @@ public final class HierarchicalRegionPlan {
      *  §7 degraded interim (increment A: degrade immediately, no escalation — that is increment C). */
     private int degradedSettles;
 
+    /** Which cells were in each step of the L0 window when it came into view; the bot's, see {@link RouteMaps}. */
+    private final RouteMaps maps;
+    /** The floor cell the bot stood on when the block tier last reported a step reached. */
+    private long reachedFrom = Long.MIN_VALUE;
+    /** What {@link #fineRoutePassed} was last asked for. */
+    private long passedRegion = Long.MIN_VALUE;
+    private int passedAt;
+    private int passedFine;
+
     private HierarchicalRegionPlan(RegionGrid grid, int minY, BlockPos goal, BotCaps caps, RegionMineModel mine,
-                                   MovementContext.InventoryView inventory) {
+                                   MovementContext.InventoryView inventory, RouteMaps maps) {
         this.grid = grid;
+        this.maps = maps;
         this.minY = minY;
         this.goal = goal.above(); // callers pass floor cells; the region tier works on the cell the body is in
         this.caps = caps;
@@ -241,7 +250,7 @@ public final class HierarchicalRegionPlan {
      */
     public static HierarchicalRegionPlan build(RegionGrid grid, int minY, BlockPos botFloor, BlockPos goal,
                                                BotCaps caps, RegionMineModel mine) {
-        return build(grid, minY, botFloor, goal, caps, mine, null);
+        return build(grid, minY, botFloor, goal, caps, mine, null, new RouteMaps());
     }
 
     /**
@@ -257,7 +266,15 @@ public final class HierarchicalRegionPlan {
     public static HierarchicalRegionPlan build(RegionGrid grid, int minY, BlockPos botFloor, BlockPos goal,
                                                BotCaps caps, RegionMineModel mine,
                                                MovementContext.InventoryView inventory) {
-        HierarchicalRegionPlan h = new HierarchicalRegionPlan(grid, minY, goal, caps, mine, inventory);
+        return build(grid, minY, botFloor, goal, caps, mine, inventory, new RouteMaps());
+    }
+
+    /** As above, with the bot's own {@code maps}, taken over from the plan this one replaces: that one must not be
+     *  used again. */
+    public static HierarchicalRegionPlan build(RegionGrid grid, int minY, BlockPos botFloor, BlockPos goal,
+                                               BotCaps caps, RegionMineModel mine,
+                                               MovementContext.InventoryView inventory, RouteMaps maps) {
+        HierarchicalRegionPlan h = new HierarchicalRegionPlan(grid, minY, goal, caps, mine, inventory, maps);
         h.rebuild(botFloor);
         return h;
     }
@@ -344,7 +361,7 @@ public final class HierarchicalRegionPlan {
         }
         final BlockPos hd = handDown(1, levels[1]);
         final int tail = sk.size() - 1;
-        return sk.rx(tail) == RegionAddress.regionX(hd.getX(), 0)
+        return tailIn(sk, handDownNode(1, levels[1])) || sk.rx(tail) == RegionAddress.regionX(hd.getX(), 0)
                 && sk.ry(tail) == RegionAddress.regionY(hd.getY(), 0, minY)
                 && sk.rz(tail) == RegionAddress.regionZ(hd.getZ(), 0);
     }
@@ -383,8 +400,10 @@ public final class HierarchicalRegionPlan {
 
     /**
      * The rolling-skeleton form of the per-tick hook (DESIGN-rolling-skeleton.md §3/§4.3, §13 increment A).
-     * The commit pass is byte-identical (INV-2 — nearest-first, fragment-gated at L0); what rolling changes
-     * is derived from it: at levels {@code ≤} {@link #ROLLING_MAX_LEVEL} the window-far is
+     * The commit pass is nearest-first (INV-2). The bot has ONE position on the level-0 route ({@link #advanceFine},
+     * {@link #reachedFine}), which the block tier reads too, and each coarser level follows from it
+     * ({@link #advanceFromBelow}). What rolling changes is derived from it: at levels
+     * {@code ≤} {@link #ROLLING_MAX_LEVEL} the window-far is
      * {@code committedIndex + WINDOW_CELLS} ({@link #windowFar} — the slide, §3.1), and when the L0 window-far
      * clamps at a non-final skeleton's tail, a synchronous 1-hop suffix search extends it toward the L1
      * hand-down ({@link #maybeExtendL0} — the extension, §4; sync per D6/INV-6, tick-thread-confined).
@@ -405,11 +424,17 @@ public final class HierarchicalRegionPlan {
         boolean exitedExhausted = false; // the exit cause at `exited`: true = window exhausted (committed>=far),
                                          // false = deviated (off-window AND off-plan) — for the re-derive log demux
         boolean rollingAdvanced = false; // any L0/L1 committed advance this settle (the §3.2 extension cadence)
+        final int fineBefore = levels[0].committedIndex;
+        final int fineFar = windowFar(0, levels[0]);
+        advanceFine(bx, by, bz);
         for (int L = topLevel; L >= 0; L--) {
             final LevelPlan lp = levels[L];
             final RegionPathPlan sk = lp.skeleton;
-            final int far = windowFar(L, lp);
-            final int committedBefore = lp.committedIndex;
+            final int committedBefore = L == 0 ? fineBefore : lp.committedIndex;
+            if (L > 0) {
+                advanceFromBelow(L);
+            }
+            final int far = L == 0 ? fineFar : windowFar(L, lp);
             final int brx = RegionAddress.regionX(bx, L);
             final int bry = RegionAddress.regionY(by, L, minY);
             final int brz = RegionAddress.regionZ(bz, L);
@@ -420,7 +445,8 @@ public final class HierarchicalRegionPlan {
             // NEAREST-FIRST, not furthest-first (the s54 per-tick replan livelock, both halves): commit is
             // PROGRESS, and progress accrues INCREMENTALLY as the bot walks the skeleton — each new step it
             // enters is matched and committed in turn. A skeleton may legitimately contain the SAME matching
-            // identity at two indices: at L0 the same (region, fragment) under two ENTRY kinds (the region A*
+            // identity at two indices: at L0 (advanceFine) the same (region, fragment) under two ENTRY
+            // kinds (the region A*
             // node key is (fragment, entry) — an interior start plus a portal re-entry, the cliff-detour
             // shape), at any level the same region via two fragments (the two-pocket cliff region), and at
             // coarse levels any region revisit (the scan there is region-only). Matching the FURTHEST copy
@@ -431,34 +457,20 @@ public final class HierarchicalRegionPlan {
             // progress is never lost: by the time the bot genuinely reaches a revisit copy, committedIndex has
             // already advanced past the earlier copy step-by-step, so the far copy is the nearest match then.
             //
-            // At LEVEL 0 with a fragment-model skeleton the match is additionally FRAGMENT-GATED: node
-            // identity there is (region, fragment), and a region-only match is not occupancy (bot in the
-            // bottom pocket, step through the top pocket). A step advances only when its fragmentId equals the
-            // bot's resolved fragment ({@link #botFragmentL0}; -1 = unresolvable never matches, and a
-            // {@link RegionPathfinder#VIRTUAL_GOAL_FRAG} step can never match a real bot fragment — a virtual
-            // step has no occupiable identity to stand in). `inWindow` stays REGION-scale (the deviation test
-            // is spatial; that semantic is unchanged).
+            // LEVEL 0 was matched above, by (region, fragment) in each step's own numbers (RouteMaps): a region-only
+            // match is not occupancy (bot in the bottom pocket, step through the top pocket). A tunnel is in no
+            // fragment, so the position holds there until the bot steps out of it.
             //
             // COARSE levels (L >= 1) stay region-only deliberately: resolving which COARSE fragment a bot
             // inside a multi-fragment coarse cell occupies needs the cost-field labels (there is no backing
             // section to flood at coarse scale — see RegionGrid.startFragmentByFlood's level-0-only contract);
             // a per-approach coarse identity is an open item documented in HANDOFF. Nearest-first alone
             // already removes the coarse false-far-commit.
-            final boolean fragGate = L == 0 && sk.isFragmentModel();
-            int botFrag = Integer.MIN_VALUE; // lazily resolved on the first level-0 region match
-            boolean inWindow = false;
-            for (int i = lp.committedIndex; i <= far; i++) {
+            boolean inWindow = L == 0 && inFineWindow(bx, by, bz, far);
+            for (int i = lp.committedIndex; L > 0 && i <= far; i++) {
                 if (sk.rx(i) == brx && sk.ry(i) == bry && sk.rz(i) == brz) {
                     inWindow = true;
-                    if (fragGate) {
-                        if (botFrag == Integer.MIN_VALUE) {
-                            botFrag = botFragmentL0(brx, bry, brz, bx, by, bz);
-                        }
-                        if (sk.fragmentId(i) != botFrag) {
-                            continue; // region-only match — not the bot's node; keep scanning later steps
-                        }
-                    }
-                    if (i > lp.committedIndex) lp.committedIndex = i;
+                    lp.committedIndex = i;
                     break;
                 }
             }
@@ -481,7 +493,8 @@ public final class HierarchicalRegionPlan {
             }
             final boolean reachedEnd = sk.reachedGoalRegion() && far == sk.size() - 1;
             final boolean exhausted = !reachedEnd && lp.committedIndex >= far;
-            final boolean deviated = !inWindow && !onRoute;
+            // Standing at a step's aim is on the route, even one block short of that step's region.
+            final boolean deviated = !inWindow && !onRoute && botFloor.asLong() != reachedFrom;
             // REVEAL: a step this plan priced with the optimistic unbuilt model has since been BUILT, so the
             // assumption it rests on is now checkable — re-derive against what we actually know. Gated on the
             // level's cursor having advanced THIS tick (a region crossing): crossing is what loads chunks, and
@@ -514,6 +527,10 @@ public final class HierarchicalRegionPlan {
             // next pass may retry with the changed inputs. No timer, event-driven only.
             l0ExtAttempted = false;
             levels[0].degraded = false;
+        }
+        if (exited == -1 && fineRoutePassed(bx, by, bz) && rederiveSuffix(0, botFloor) < 0) { // no route: keep the old
+            logRederive("fine-route-passed", 0, false, onRoute, Verdict.SWAPPED, botFloor);
+            return Verdict.SWAPPED;
         }
         if (exited == -1) {
             // Still within every window. The one rolling addition (§3.2): if the L0 window-far now clamps at
@@ -580,6 +597,137 @@ public final class HierarchicalRegionPlan {
                 botFloor.getX(), botFloor.getY(), botFloor.getZ());
     }
 
+    // ---------------------------------------------------------------------------------------------------
+    // The bot's position on the route
+    // ---------------------------------------------------------------------------------------------------
+
+    /** The window moved: map the steps it now shows. */
+    private void mapWindow() {
+        maps.show(levels[0].skeleton, levels[0].committedIndex, windowFar(0, levels[0]), grid);
+    }
+
+    /** Move the position on the L0 route to the first step at or past it whose fragment holds the bot. In none of them
+     *  (a tunnel, a fragment off the route) it stays put. */
+    private void advanceFine(int bx, int by, int bz) {
+        final LevelPlan lp = levels[0];
+        final RegionPathPlan sk = lp.skeleton;
+        final int far = windowFar(0, lp);
+        for (int i = lp.committedIndex; i <= far; i++) {
+            if (inRegion(sk, i, bx, by, bz) && maps.at(sk, i, bx, by - minY, bz) == RouteMaps.THIS) {
+                if (i > lp.committedIndex) {
+                    lp.committedIndex = i;
+                    mapWindow();
+                }
+                return;
+            }
+        }
+    }
+
+    /**
+     * The block tier stands where it aimed in step {@code i}, which counts as having reached it: the end of a tunnel is
+     * in no fragment, and an aim just over a border is reached from this side of it.
+     */
+    public void reachedFine(int i, BlockPos botFloor) {
+        final LevelPlan lp = levels[0];
+        if (failed || i <= lp.committedIndex || i >= lp.skeleton.size()) {
+            return;
+        }
+        lp.committedIndex = i;
+        mapWindow();
+        lp.degraded = false;
+        l0ExtAttempted = false; // the position moved: the route may be extended again
+        reachedFrom = botFloor.asLong();
+    }
+
+    /** Level {@code L}'s position follows from the L0 one: the first step at or past it whose region holds that step. */
+    private void advanceFromBelow(int L) {
+        final RegionPathPlan fine = levels[0].skeleton;
+        final int at = levels[0].committedIndex;
+        int x = fine.rx(at), y = fine.ry(at), z = fine.rz(at);
+        for (int k = 0; k < L; k++) {
+            x = RegionAddress.parentRX(x);
+            y = RegionAddress.parentRY(y, k);
+            z = RegionAddress.parentRZ(z);
+        }
+        final LevelPlan lp = levels[L];
+        final int far = windowFar(L, lp);
+        for (int i = lp.committedIndex; i <= far; i++) {
+            if (lp.skeleton.rx(i) == x && lp.skeleton.ry(i) == y && lp.skeleton.rz(i) == z) {
+                lp.committedIndex = i;
+                return;
+            }
+        }
+    }
+
+    /** False when the bot is provably in no step of the L0 window: outside their regions, or in one of them but in a
+     *  fragment that is not on the route. A tunnel is in no fragment, which proves nothing. */
+    private boolean inFineWindow(int bx, int by, int bz, int far) {
+        final RegionPathPlan sk = levels[0].skeleton;
+        for (int i = levels[0].committedIndex; i <= far; i++) {
+            if (inRegion(sk, i, bx, by, bz) && (maps.at(sk, i, bx, by - minY, bz) != RouteMaps.OTHER
+                    || sk.fragmentId(i) >= RegionFragments.MAX_FRAGMENTS)) { // the goal itself: no fragment to be in
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean inRegion(RegionPathPlan sk, int i, int bx, int by, int bz) {
+        return sk.rx(i) == RegionAddress.regionX(bx, 0) && sk.ry(i) == RegionAddress.regionY(by, 0, minY)
+                && sk.rz(i) == RegionAddress.regionZ(bz, 0);
+    }
+
+    /**
+     * Whether the bot, off the L0 route, stands in a later L1 step than the one its window ends in: following it only
+     * leads back. Both are judged by (region, fragment), and what cannot be proven is not passed. The L1 position moves
+     * along with it. Asked once per region the bot enters and per position, the only things that can change the answer.
+     */
+    private boolean fineRoutePassed(int bx, int by, int bz) {
+        final RegionPathPlan sk = levels[0].skeleton;
+        final int tail = windowFar(0, levels[0]);
+        if (topLevel < 1 || !sk.isFragmentModel() || (tail == sk.size() - 1 && sk.reachedGoalRegion())) {
+            return false;
+        }
+        final long region = RegionAddress.packLevelKey(RegionAddress.regionX(bx, 0), RegionAddress.regionY(by, 0, minY),
+                RegionAddress.regionZ(bz, 0));
+        final LevelPlan up = levels[1];
+        if (region == passedRegion && up.committedIndex == passedAt && levels[0].committedIndex == passedFine) {
+            return false;
+        }
+        passedRegion = region;
+        passedAt = up.committedIndex;
+        passedFine = levels[0].committedIndex;
+        if (sk.fragmentId(tail) >= RegionFragments.MAX_FRAGMENTS) {
+            return false;
+        }
+        final int rx = sk.rx(tail), ry = sk.ry(tail), rz = sk.rz(tail);
+        final int end = lastStepIn(up.skeleton, RegionAddress.parentRX(rx), RegionAddress.parentRY(ry, 0),
+                RegionAddress.parentRZ(rz), grid.parentFragment(0, rx, ry, rz, sk.fragmentId(tail)));
+        final int far = windowFar(1, up);
+        if (end < 0 || end >= far) {
+            return false;
+        }
+        final int ux = RegionAddress.regionX(bx, 1), uy = RegionAddress.regionY(by, 1, minY), uz = RegionAddress.regionZ(bz, 1);
+        final int frag = grid.containedFragment(1, ux, uy, uz, bx, by, bz);
+        for (int i = end + 1; frag >= 0 && i <= far; i++) {
+            if (up.skeleton.rx(i) == ux && up.skeleton.ry(i) == uy && up.skeleton.rz(i) == uz
+                    && up.skeleton.fragmentId(i) == frag) {
+                up.committedIndex = Math.max(up.committedIndex, i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int lastStepIn(RegionPathPlan sk, int rx, int ry, int rz, int frag) {
+        for (int i = frag < 0 ? -1 : sk.size() - 1; i >= 0; i--) {
+            if (sk.rx(i) == rx && sk.ry(i) == ry && sk.rz(i) == rz && sk.fragmentId(i) == frag) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /**
      * The L0 <b>extension pass</b> (DESIGN-rolling-skeleton.md §3.2, §4, §13 increment A), run only when the
      * bot is inside every level's window: when a NON-FINAL L0 skeleton's window-far clamps at its tail
@@ -621,11 +769,15 @@ public final class HierarchicalRegionPlan {
         if (from == null) {
             from = sk.centerOf(tail); // NO_PORTAL tail (§4.1 — start step / center-model fallback)
         }
+        final RegionPathfinder.CoarseNode via = handDownNode(1, levels[1]);
+        if (tailIn(sk, via)) {
+            return Verdict.UNCHANGED; // already there: the parent has to move on first
+        }
         final BlockPos subGoal = handDown(1, levels[1]); // the SLID parent hand-down (§3.1 — recomputed live)
         final RegionPathfinder.RegionTube tube =
                 new RegionPathfinder.RegionTube(levels[1].skeleton, 1, 0, TUBE_MARGIN);
         final RegionPathPlan suffix = RegionPathfinder.planWithin(0, grid, minY, from, subGoal, goal, caps,
-                blacklists[0], mine, tube);
+                blacklists[0], mine, tube, via);
         if (suffix == null || suffix.isEmpty()
                 || suffix.rx(0) != sk.rx(tail) || suffix.ry(0) != sk.ry(tail)
                 || suffix.rz(0) != sk.rz(tail) || suffix.fragmentId(0) != sk.fragmentId(tail)) {
@@ -652,6 +804,8 @@ public final class HierarchicalRegionPlan {
         lp.skeleton = RegionPathPlan.splice(sk, drop, suffix);
         snapshotOptimism(0, lp); // the splice RENUMBERS every step — re-cut, never shift, the unbuilt marks
         lp.committedIndex -= drop; // shift, never reset (INV-1)
+        maps.drop(drop);
+        mapWindow();
         lp.degraded = false;
         lastExtendShift = drop;
         if (Debug.ENABLED) {
@@ -862,12 +1016,14 @@ public final class HierarchicalRegionPlan {
     private int rederiveSuffix(int fromLevel, BlockPos botFloor) {
         final BlockPos botCell = botFloor.above();
         BlockPos subGoal = (fromLevel >= topLevel) ? goal : handDown(fromLevel + 1, levels[fromLevel + 1]);
+        RegionPathfinder.CoarseNode via =
+                (fromLevel >= topLevel) ? null : handDownNode(fromLevel + 1, levels[fromLevel + 1]);
         for (int L = fromLevel; L >= 0; L--) {
             RegionPathfinder.RegionTube tube = (L < topLevel)
                     ? new RegionPathfinder.RegionTube(levels[L + 1].skeleton, L + 1, L, TUBE_MARGIN)
                     : null;
             RegionPathPlan skel = RegionPathfinder.planWithin(L, grid, minY, botCell, subGoal, goal, caps,
-                    blacklists[L], mine, tube);
+                    blacklists[L], mine, tube, via);
             if (skel == null) {
                 return L;
             }
@@ -876,9 +1032,12 @@ public final class HierarchicalRegionPlan {
             levels[L].committedIndex = 0;
             levels[L].degraded = false; // a fresh skeleton clears the §7 degraded interim (rolling, §7)
             if (L == 0) {
+                maps.clear();
+                mapWindow();
                 l0ExtAttempted = false; // fresh L0 — re-arm the extension latch (§3.2 cadence)
             }
             subGoal = handDown(L, levels[L]);
+            via = handDownNode(L, levels[L]);
         }
         return -1;
     }
@@ -996,6 +1155,33 @@ public final class HierarchicalRegionPlan {
      */
     private BlockPos handDown(int L, LevelPlan lp) {
         final RegionPathPlan sk = lp.skeleton;
+        final int far = handDownStep(L, lp);
+        if (sk.reachedGoalRegion() && far == sk.size() - 1) {
+            return goal;
+        }
+        BlockPos portal = sk.portalCell(far);
+        return portal != null ? portal : sk.centerOf(far);
+    }
+
+    /** The skeleton step {@link #handDown} points into; {@code null} when it hands down the real goal. The point is
+     *  one place in it, and may be one the bot cannot get to while it can get to others (a ladder in one half of an
+     *  open region, the point in the other half). So a finer search is done anywhere in this step. */
+    private RegionPathfinder.CoarseNode handDownNode(int L, LevelPlan lp) {
+        final RegionPathPlan sk = lp.skeleton;
+        final int far = handDownStep(L, lp);
+        if ((sk.reachedGoalRegion() && far == sk.size() - 1) || !sk.isFragmentModel()) {
+            return null;
+        }
+        return new RegionPathfinder.CoarseNode(L, sk.rx(far), sk.ry(far), sk.rz(far), sk.fragmentId(far));
+    }
+
+    private boolean tailIn(RegionPathPlan sk, RegionPathfinder.CoarseNode node) {
+        final int tail = sk.size() - 1;
+        return node != null && node.contains(grid, sk.rx(tail), sk.ry(tail), sk.rz(tail), sk.fragmentId(tail));
+    }
+
+    private int handDownStep(int L, LevelPlan lp) {
+        final RegionPathPlan sk = lp.skeleton;
         int far = windowFar(L, lp);
         // R37/R40 (corner-crossing §4.5): windowFar is purely positional, so it CAN land on a corner-cut
         // chain step — a NO_PORTAL non-place whose centerOf is the middle of the pure-air intermediate the
@@ -1006,46 +1192,7 @@ public final class HierarchicalRegionPlan {
         while (far < sk.size() - 1 && RegionPathfinder.isCornerCut(sk.fragmentId(far))) {
             far++;
         }
-        if (sk.reachedGoalRegion() && far == sk.size() - 1) {
-            return goal;
-        }
-        BlockPos portal = sk.portalCell(far);
-        return portal != null ? portal : sk.centerOf(far);
-    }
-
-    /**
-     * Resolve which level-0 fragment of region {@code (brx,bry,brz)} the bot at {@code floor} occupies — the
-     * commit-advance identity for the {@link #onBotMoved} fragment gate. Returns a kept fragment id
-     * ({@code 0..}{@link RegionFragments#MAX_FRAGMENTS}{@code −1} — NEVER a sentinel, which is what keeps
-     * the fragment gate from ever advancing onto a corner-cut step, R41), or {@code -1} when membership
-     * cannot be resolved unambiguously (then NO skeleton step
-     * matches — declining to advance is the safe fallback: advancing is only an optimization, and the window
-     * slide is also driven by block-plan progress at the driver).
-     *
-     * <ul>
-     *   <li><b>Unbuilt / uniform / collapsed / single-fragment</b> record: the node has exactly ONE fragment
-     *       identity — the synthetic (or only kept) fragment {@code 0}, the same id the planner interns for
-     *       skeleton steps through such nodes. A region match there is unambiguous by construction, preserving
-     *       the pre-fix advance byte-for-byte (this is every node of a record-only headless grid, and the
-     *       common built-terrain case).</li>
-     *   <li><b>Multi-fragment</b> record: EXACT containment only, via the planner's own flood-from-bot signal
-     *       ({@link RegionGrid#startFragmentByFlood}) from the cell the body is in. An inconclusive flood returns
-     *       {@code -1}: between REAL sibling fragments we refuse to guess (the nearest-centroid guess is
-     *       exactly the mis-assignment {@code RegionPathfinder.startFragment}'s javadoc documents), because a
-     *       wrong guess re-arms the false far-commit this gate exists to remove.</li>
-     * </ul>
-     *
-     * <p>Alloc-free (the flood runs over {@link com.orebit.mod.worldmodel.hpa.FragmentLeafComputer}'s
-     * thread-local masks); called at most once per {@link #onBotMoved} (lazily, only when a level-0 region
-     * match exists), on the tick thread — the {@code PathPlan.botFragmentAt} per-tick idiom.
-     */
-    private int botFragmentL0(int brx, int bry, int brz, int bx, int by, int bz) {
-        grid.ensureLeaf(brx, bry, brz);
-        final RegionFragments rf = grid.fragmentRecord(0, brx, bry, brz);
-        if (rf == null || rf.isUniform() || rf.fragmentCount() <= 1) {
-            return 0; // one fragment identity (synthetic or the only kept one) — unambiguous
-        }
-        return grid.startFragmentByFlood(brx, bry, brz, bx, by, bz); // exact containment, or -1 = unresolved (no advance)
+        return far;
     }
 
     /** The cap-safe top level for the bot→goal span (HPA-CASCADE.md §7 collapse/slide; {@link RegionAddress#MAX_COARSE_LEVEL} ceiling). */

@@ -388,7 +388,7 @@ public final class RegionGrid {
      * ids are only stable while the passable mask is unchanged — {@link FragmentLeafComputer#fragmentContaining}
      * reproduces {@code build}'s flood over the SAME mask, so an edit that rebuilds the leaf may REASSIGN them.
      * A driver that re-floods live would therefore drift out of agreement with its own skeleton; a driver
-     * holding a slab cut at window-commit time stays consistent with it by construction, and a bot that digs
+     * holding what a step looked like when it came into its window (RouteMaps) stays consistent with it, and a bot that digs
      * two fragments together still reads the pre-dig label of the cell it arrives in — which is precisely the
      * "the fragments are now joined, slide the window" trigger.
      *
@@ -488,6 +488,13 @@ public final class RegionGrid {
             return -1;
         }
         return f;
+    }
+
+    /** The parent fragment that fragment {@code frag} of node {@code (level, rx,ry,rz)} is part of, or {@code -1} when
+     *  that cannot be proven ({@link #containedFragment}). */
+    public int parentFragment(int level, int rx, int ry, int rz, int frag) {
+        return InvalidationRollup.containedParentFragment(pyramid, level + 1, RegionAddress.parentRX(rx),
+                RegionAddress.parentRY(ry, level), RegionAddress.parentRZ(rz), rx, ry, rz, frag);
     }
 
     /** Sink for {@link #goalDigSeeds}: one dig-reachable pocket — its level-0 region {@code (rx,ry,rz)} and kept
