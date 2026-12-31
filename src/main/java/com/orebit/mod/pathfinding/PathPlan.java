@@ -23,9 +23,9 @@ import com.orebit.mod.pathfinding.regionpathfinder.RegionMineModel;
 import com.orebit.mod.pathfinding.regionpathfinder.RegionPathPlan;
 import com.orebit.mod.pathfinding.regionpathfinder.RegionPathfinder;
 import com.orebit.mod.pathfinding.regionpathfinder.RegionPlaceModel;
+import com.orebit.mod.pathfinding.regionpathfinder.RouteMaps;
 import com.orebit.mod.platform.LevelBounds;
 import com.orebit.mod.worldmodel.hpa.RegionAddress;
-import com.orebit.mod.worldmodel.hpa.RegionFragments;
 import com.orebit.mod.worldmodel.hpa.RegionGrid;
 import com.orebit.mod.worldmodel.pathing.NavGridUpdater;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
@@ -80,11 +80,11 @@ import net.minecraft.server.level.ServerLevel;
  *   <li><b>Window target</b> ({@link WindowTargeting#target}): the far step's {@link RegionPathPlan#portalCell portal
  *       cell} — a real occupiable cell — instead of a {@code center → projectToStandableFloor} projection that
  *       would land on buried/mid-air cells in carved terrain (the §6 "buried target" bug).</li>
- *   <li><b>Commit key</b> ({@link #forwardIndexOf}): the bot's current skeleton step is matched on
- *       {@code (region, fragment)} (its fragment resolved alloc-free via {@link RegionPathfinder#fragmentOf}),
- *       so an <i>intra-region mine edge</i> (two skeleton steps sharing a region but not a fragment) is
- *       distinguished and committed when the bot reaches the new fragment — there is no boundary thrash within
- *       a single-region dig, so that case bypasses the inter-region wiggle hysteresis.</li>
+ *   <li><b>Commit key</b>: the bot's step is the cascade's position on the route
+ *       ({@link HierarchicalRegionPlan#committedAt}), found by {@code (region, fragment)}, so an <i>intra-region mine
+ *       edge</i> (two skeleton steps sharing a region but not a fragment) is distinguished and committed when the bot
+ *       reaches the new fragment — there is no boundary thrash within a single-region dig, so that case bypasses the
+ *       inter-region wiggle hysteresis.</li>
  * </ul>
  *
  * <h2>House style (HPA-IMPLEMENTATION.md §14)</h2>
@@ -271,7 +271,8 @@ public final class PathPlan {
     final HierarchicalRegionPlan hier;
     /** Index into the skeleton of the window's leading (start) region. */
     int windowStart;
-    /** Furthest skeleton index the bot has committed to (HPA-IMPLEMENTATION.md §9, the wiggle anchor). */
+    /** The step the window was last slid to (HPA-IMPLEMENTATION.md §9, the wiggle anchor). Where the bot IS on the route is
+     *  {@link HierarchicalRegionPlan#committedAt}; this follows it once the plan in hand allows a new search. */
     int committedIndex;
 
     /** Diagnostic ONLY (debug builds): the last (from -> to) pair whose forward slide the wiggle guard
@@ -280,34 +281,6 @@ public final class PathPlan {
     private int lastRefusedFrom = -1;
     private int lastRefusedTo = -1;
 
-    // ---- window fragment-label slabs (the commit key's membership source) ----------------------------
-    /** Max distinct level-0 regions a window's slabs cover; a window is a handful of steps. */
-    private static final int SLAB_MAX = 12;
-    /** Cells per level-0 leaf slab (16³), indexed {@code ly<<8 | lz<<4 | lx}. */
-    private static final int SLAB_CELLS = 16 * 16 * 16;
-    /** Sentinel: the region has a single fragment identity — every cell answers {@code 0}, no flood cut. */
-    private static final byte[] SLAB_UNIFORM = new byte[0];
-    /** Sentinel: the section was not resident when the slab was cut — membership is unprovable, answer -1. */
-    private static final byte[] SLAB_UNKNOWN = new byte[0];
-    private final long[] slabKeys = new long[SLAB_MAX];
-    private final byte[][] slabVals = new byte[SLAB_MAX][];
-    /** Per-slot pooled 4096-cell slabs, reused across cuts so a re-cut allocates nothing after warm-up. */
-    private final byte[][] slabPool = new byte[SLAB_MAX][];
-    private int slabCount;
-    /** The (skeleton identity, window) the slabs were cut for — the self-validating cache key. */
-    private RegionPathPlan slabSkeleton;
-    private int slabWindowStart = Integer.MIN_VALUE;
-    private int slabWindowLast = Integer.MIN_VALUE;
-
-    /** Diagnostic ONLY: whether the last {@link #forwardIndexOf} scan saw a step in the bot's REGION whose
-     *  fragment did not match and therefore REFUSED it. Never read by logic — it exists so the slide logs
-     *  distinguish "the bot is nowhere on the route" from "the bot is in a region the route visits, but in
-     *  the wrong pocket of it" (the latter is the interesting one: a stale skeleton id, or a genuine dip into
-     *  an unplanned fragment). */
-    private boolean lastMatchRegionOnly;
-
-    // (The nearest-centroid scratch buffers that lived here are gone with the centroid commit key itself —
-    //  membership now comes from the window's label slabs above, which need no per-call scratch.)
     /** Reused 2-long scratch for the cascade's blocked-hop repair ({@link #repairBlocked}); no per-repair alloc. */
     private final long[] repairHopScratch = new long[2];
 
@@ -499,6 +472,15 @@ public final class PathPlan {
                     BotCaps caps, MovementContext.InventoryView inventory, int startMode,
                     EditSnapshot baseline, PlanExecutor executor, Destination destination,
                     NavJourneyStats stats) {
+        this(level, regionGrid, startFloor, goalFloor, caps, inventory, startMode, baseline, executor, destination,
+                stats, new RouteMaps());
+    }
+
+    /** As above, with the bot's own route maps, taken over from the plan this one replaces. */
+    public PathPlan(ServerLevel level, RegionGrid regionGrid, BlockPos startFloor, BlockPos goalFloor,
+                    BotCaps caps, MovementContext.InventoryView inventory, int startMode,
+                    EditSnapshot baseline, PlanExecutor executor, Destination destination,
+                    NavJourneyStats stats, RouteMaps maps) {
         this.stats = stats;
         this.destination = destination;
         this.baseline = baseline;
@@ -539,7 +521,7 @@ public final class PathPlan {
 
         // The inventory snapshot rides along so the cascade's #5 crossing-memory sig is the EFFECTIVE sig of
         // the searches this plan runs (and so null-inv plans — headless/trace/tests — never record, §3.3).
-        this.hier = HierarchicalRegionPlan.build(regionGrid, minY, startFloor, goalFloor, caps, mine, inventory);
+        this.hier = HierarchicalRegionPlan.build(regionGrid, minY, startFloor, goalFloor, caps, mine, inventory, maps);
         this.skeleton = hier.l0Skeleton();
         this.windowStart = 0;
         this.committedIndex = 0;
@@ -826,14 +808,8 @@ public final class PathPlan {
         // within the block tier's own ±1/±2 goal tolerance is committed+slid at target-selection time —
         // the search's own arrival radius, no separate spatial hysteresis constant. s52.)
 
-        // Fragment model (HPA-FRAGMENTS.md §S4): the bot's current skeleton step is matched on
-        // (region, fragment), so resolve which fragment of its region the bot occupies (alloc-free). Center-
-        // model plans (flag off / coarse branch) skip this entirely and behave exactly as before.
-        final boolean fragModel = skeleton.isFragmentModel();
-        final int botFrag = fragModel ? windowFragmentAt(botFloor) : 0;
-
         final int last = windowLast();
-        final int curRegion = forwardIndexOf(botFloor, botFrag, committedIndex, last);
+        final int curRegion = hier.committedAt(0); // the bot's one position on the route; stepCascade just updated it
 
         if (curRegion > committedIndex) {
             // An intra-region MINE edge (the new step shares the committed step's REGION but is a different
@@ -841,7 +817,7 @@ public final class PathPlan {
             // fragment: there is no boundary thrash within a single-region dig, so the inter-region wiggle
             // hysteresis does not apply. Inter-region steps still gate on the wiggle/commit test exactly as the
             // center model does. (For a center-model plan sameRegionDig is always false ⇒ pure committed().)
-            final boolean sameRegionDig = fragModel
+            final boolean sameRegionDig = skeleton.isFragmentModel()
                     && skeleton.rx(curRegion) == skeleton.rx(committedIndex)
                     && skeleton.ry(curRegion) == skeleton.ry(committedIndex)
                     && skeleton.rz(curRegion) == skeleton.rz(committedIndex);
@@ -859,12 +835,9 @@ public final class PathPlan {
                     final boolean goalInWindow = skeleton.reachedGoalRegion() && last == skeleton.size() - 1;
                     OrebitCommon.LOGGER.info(
                             "[Orebit] block re-search: site=forward-slide commit {}->{} goalInWindow={} "
-                                    + "planWasPartial={} sameRegionDig={} regionOnlyRefused={}bot=({},{},{}) "
-                                    + "botKey={} span={}",
+                                    + "planWasPartial={} sameRegionDig={} bot=({},{},{}) span={}",
                             committedIndex, curRegion, goalInWindow, lastPlanPartial, sameRegionDig,
-                            lastMatchRegionOnly,
                             botFloor.getX(), botFloor.getY(), botFloor.getZ(),
-                            SkeletonDump.botKey(minY, botFloor, botFrag),
                             SkeletonDump.stepSpan(this, committedIndex, curRegion));
                 }
                 committedIndex = curRegion;
@@ -881,12 +854,11 @@ public final class PathPlan {
                 lastRefusedFrom = committedIndex;
                 lastRefusedTo = curRegion;
                 OrebitCommon.LOGGER.info(
-                        "[Orebit] forward-slide REFUSED {}->{} wiggleOk={} sameRegionDig={} regionOnlyRefused={}"
-                                + "planWasPartial={} bot=({},{},{}) botKey={} span={}",
-                        committedIndex, curRegion, wiggleOk, sameRegionDig, lastMatchRegionOnly,
+                        "[Orebit] forward-slide REFUSED {}->{} wiggleOk={} sameRegionDig={} "
+                                + "planWasPartial={} bot=({},{},{}) span={}",
+                        committedIndex, curRegion, wiggleOk, sameRegionDig,
                         lastPlanPartial,
                         botFloor.getX(), botFloor.getY(), botFloor.getZ(),
-                        SkeletonDump.botKey(minY, botFloor, botFrag),
                         SkeletonDump.stepSpan(this, committedIndex, curRegion));
             }
         }
@@ -1428,6 +1400,7 @@ public final class PathPlan {
         while (!choice.pos.equals(goalFloor) && choice.step > committedIndex
                 && withinTolerance(botFloor, choice.pos)) {
             committedIndex = choice.step;
+            hier.reachedFine(choice.step, botFloor);
             windowStart = choice.step;
             choice = targeting.target(skeleton, windowStart, windowLast(), botFloor);
         }
@@ -2811,160 +2784,6 @@ public final class PathPlan {
     // ---------------------------------------------------------------------------------------------------
     // Region mapping helpers (pure RegionAddress integer math)
     // ---------------------------------------------------------------------------------------------------
-
-    /**
-     * The skeleton index in {@code [lo, hi]} whose {@code (region[, fragment])} the bot occupies, or
-     * {@code committedIndex} (unchanged) if none match — a forward-only search (the bot only advances).
-     *
-     * <p>Center-model plan: matches on level-0 region coords and returns the first such index (the original
-     * behaviour, byte-for-byte). Fragment-model plan (HPA-FRAGMENTS.md §S4): requires the step whose
-     * {@code (region, fragment)} BOTH equal the bot's, so two steps sharing a region but not a fragment (an
-     * intra-region mine edge) are distinguished.
-     *
-     * <p><b>No region-only fallback</b> (owner ruling 2026-08-13). A step matching only on region is REFUSED:
-     * fragments are disconnected components, so committing there declares the bot to be at a node it cannot
-     * reach without digging, and {@code committedIndex} is monotone — the misidentification is permanent.
-     * Holding is safe and self-correcting: the window target is a fragment FACE, so a bot taking a cheaper
-     * block-tier route through an unplanned pocket must eventually enter a fragment the skeleton names, and
-     * the slide happens then. Dips into unplanned fragments are expected and fine — the block tier prices
-     * terrain better than the region tier does, and near a region seam stepping one cell into the next region
-     * to walk around a puddle beats swimming through it. This matches the CASCADE's matcher
-     * ({@code HierarchicalRegionPlan}), which already refuses region-only matches; the two commit matchers
-     * now agree. Measured motivation: three commits in the flagship run advanced through this fallback with
-     * the bot provably in a different fragment than the step it committed to.
-     *
-     * <p>RESIDUAL (watch the {@code regionOnlyRefused=true} logs): the skeleton's fragment ids are snapshotted
-     * at search time, so an edit that MERGES two fragments can leave a step naming an id that no longer
-     * denotes the same set. Under the old fallback that mismatch slid anyway; now it holds. If a run shows
-     * the window ceasing to slide while the bot makes real progress, suspect stale ids, not this rule.
-     */
-    private int forwardIndexOf(BlockPos floor, int botFrag, int lo, int hi) {
-        final int frx = RegionAddress.regionX(floor.getX(), 0);
-        final int fry = RegionAddress.regionY(floor.getY() + 1, 0, minY);
-        final int frz = RegionAddress.regionZ(floor.getZ(), 0);
-        final boolean fragModel = skeleton.isFragmentModel();
-        lastMatchRegionOnly = false;
-        for (int i = lo; i <= hi; i++) {
-            if (skeleton.rx(i) == frx && skeleton.ry(i) == fry && skeleton.rz(i) == frz) {
-                if (!fragModel || skeleton.fragmentId(i) == botFrag) {
-                    return i; // exact (region[, fragment]) match
-                }
-                lastMatchRegionOnly = true; // diagnostic: a region-only match we deliberately refused
-            }
-        }
-        return committedIndex; // no node of the route holds the bot — do NOT advance
-    }
-
-    /**
-     * The bot's fragment <b>as the current window's skeleton labels it</b> — the fragment-model commit key
-     * (HPA-FRAGMENTS.md §S4). {@code -1} when the bot's region is not one the window visits, or its cell has
-     * no label there; {@link #forwardIndexOf} then matches nothing and the cursor holds.
-     *
-     * <p><b>Snapshot slabs, not a live probe</b> (owner ruling 2026-08-13). Membership is read from per-region
-     * label slabs cut when the window was committed ({@link #ensureWindowSlabs}), not by re-flooding the live
-     * world each tick. Three things fall out of that, and the first two were the actual bugs:
-     *
-     * <ul>
-     *   <li><b>Exact, never a guess.</b> The predecessor asked {@link RegionPathfinder#fragmentOf} for the
-     *       fragment whose CENTROID is nearest. A bot low in a tall winding fragment is nearer a small
-     *       sibling pocket's centroid than its own fragment's face-averaged centroid, so the driver reported
-     *       a fragment the bot was not in and the matcher committed through its region-only fallback into a
-     *       DISCONNECTED sub-region. Measured: the last three commits before the (208,-8,58) wedge all did
-     *       this ({@code botKey=(12,3,3:1)} against {@code S7(12,3,3:0)}).
-     *   <li><b>Stable across edits.</b> Fragment ids are only stable while the passable mask is unchanged —
-     *       {@link com.orebit.mod.worldmodel.hpa.FragmentBuilder#fragmentContaining} reproduces {@code build}'s
-     *       flood over the SAME mask, so an edit that rebuilds the leaf may REASSIGN them. The skeleton's
-     *       per-step ids are themselves a snapshot from when the region search ran, so a live probe drifts out
-     *       of agreement with the very skeleton it is matching against. A slab cut with the window agrees with
-     *       it by construction.
-     *   <li><b>It IS the intra-region dig trigger.</b> When the bot digs two fragments together they become
-     *       one component, and a live re-flood would report the merged id — losing the distinction the plan is
-     *       built on. The slab still carries the pre-dig labels, so a bot tunnelling out of fragment A into a
-     *       cell that WAS fragment B reads {@code B} and the window slides. Cells that were solid at cut time
-     *       (the tunnel itself) read {@code -1}: not in any fragment, so no spurious slide while mid-dig.
-     * </ul>
-     *
-     * <p>Cost is one flood per distinct window region per window, then an array read per tick — replacing a
-     * full 16³ re-flood on every settled tick. Cells are addressed exactly as
-     * {@code RegionGrid.labelRegionFragments} documents, at the cell the body is in ({@code floor} + 1), as
-     * {@code containedFragment} does.
-     */
-    private int windowFragmentAt(BlockPos floor) {
-        ensureWindowSlabs();
-        final long key = regionSlabKey(RegionAddress.regionX(floor.getX(), 0),
-                RegionAddress.regionY(floor.getY() + 1, 0, minY),
-                RegionAddress.regionZ(floor.getZ(), 0));
-        for (int i = 0; i < slabCount; i++) {
-            if (slabKeys[i] != key) {
-                continue;
-            }
-            final byte[] v = slabVals[i];
-            if (v == SLAB_UNIFORM) {
-                return 0; // one fragment identity — every cell of the region is it
-            }
-            if (v == SLAB_UNKNOWN) {
-                return -1; // section not resident when the slab was cut — prove nothing, advance nothing
-            }
-            final int lx = floor.getX() & 15, lz = floor.getZ() & 15;
-            return v[((floor.getY() + 1 - minY) & 15) << 8 | (lz << 4) | lx];
-        }
-        return -1; // the bot is in a region this window never visits — nothing to match
-    }
-
-    /**
-     * Cut one fragment-label slab per DISTINCT level-0 region of the current window, if the window (or the
-     * skeleton object) changed since the last cut. Steps sharing a region share a slab — an intra-region mine
-     * edge puts two steps in one region and they differ only by fragment id, which the slab already
-     * distinguishes — so this floods once per region, not once per step.
-     *
-     * <p>Self-validating on {@code (skeleton identity, windowStart, windowLast)} rather than an explicit
-     * invalidate call at every mutation site, so a new commit/slide/extension path cannot forget to
-     * invalidate. O(1) when nothing moved.
-     */
-    private void ensureWindowSlabs() {
-        final int last = windowLast();
-        if (slabSkeleton == skeleton && slabWindowStart == windowStart && slabWindowLast == last) {
-            return;
-        }
-        slabSkeleton = skeleton;
-        slabWindowStart = windowStart;
-        slabWindowLast = last;
-        slabCount = 0;
-        if (skeleton == null || !skeleton.isFragmentModel()) {
-            return;
-        }
-        for (int i = Math.max(0, windowStart); i <= last && slabCount < SLAB_MAX; i++) {
-            final int rx = skeleton.rx(i), ry = skeleton.ry(i), rz = skeleton.rz(i);
-            final long key = regionSlabKey(rx, ry, rz);
-            boolean seen = false;
-            for (int j = 0; j < slabCount; j++) {
-                if (slabKeys[j] == key) { seen = true; break; }
-            }
-            if (seen) {
-                continue;
-            }
-            regionGrid.ensureLeaf(rx, ry, rz);
-            final RegionFragments rf = regionGrid.fragmentRecord(0, rx, ry, rz);
-            byte[] v;
-            if (rf == null || rf.isUniform() || rf.fragmentCount() <= 1) {
-                v = SLAB_UNIFORM; // no flood needed: a single identity answers every cell
-            } else {
-                byte[] slab = slabPool[slabCount];
-                if (slab == null) {
-                    slab = slabPool[slabCount] = new byte[SLAB_CELLS];
-                }
-                v = regionGrid.labelRegionFragments(rx, ry, rz, slab) ? slab : SLAB_UNKNOWN;
-            }
-            slabKeys[slabCount] = key;
-            slabVals[slabCount] = v;
-            slabCount++;
-        }
-    }
-
-    /** Pack a level-0 region address into a slab-cache key (21 bits per axis, well past the ±30M world). */
-    private static long regionSlabKey(int rx, int ry, int rz) {
-        return ((rx & 0x1FFFFFL) << 42) | ((ry & 0x1FFFFFL) << 21) | (rz & 0x1FFFFFL);
-    }
 
     /**
      * The skeleton index in {@code [lo, hi]} whose level-0 region coords equal {@code pos}'s region, or

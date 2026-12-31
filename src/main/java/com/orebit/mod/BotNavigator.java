@@ -20,6 +20,7 @@ import com.orebit.mod.pathfinding.blockpathfinder.SteerView;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.DiagonalParkour;
 import com.orebit.mod.pathfinding.blockpathfinder.movements.Parkour;
 import com.orebit.mod.pathfinding.regionpathfinder.RegionPathPlan;
+import com.orebit.mod.pathfinding.regionpathfinder.RouteMaps;
 import com.orebit.mod.config.Config;
 import com.orebit.mod.config.ConfigLoader;
 import com.orebit.mod.platform.BotInventory;
@@ -111,6 +112,8 @@ final class BotNavigator {
      * unchanged — it walks whatever {@link #path} the driver currently exposes.
      */
     private PathPlan pathPlan;
+    /** Handed from each plan to the next, so a new goal allocates none. */
+    private final RouteMaps routeMaps = new RouteMaps();
     /**
      * Identity of the {@link BlockPathPlan} {@link #path} currently points at. When the driver advances its
      * sliding window it swaps in a NEW {@link BlockPathPlan} instance; we detect that by reference identity
@@ -1717,7 +1720,7 @@ final class BotNavigator {
             final RegionPathPlan sk = pathPlan.skeletonPlan();
             final String hop = (sk == null || step < 0 || step >= sk.size())
                     ? "?"
-                    // frag is HALF THE COMMIT KEY (PathPlan.forwardIndexOf matches on (region, fragment)), so a
+                    // frag is HALF THE COMMIT KEY (HierarchicalRegionPlan.advanceFine matches on (region, fragment)), so a
                     // hop line without it cannot distinguish two skeleton steps that share a region — an
                     // intra-region MINE edge. Printing region alone is how a sequence spanning a re-derive was
                     // once misread as a within-skeleton loop. Print what the cursor actually keys on.
@@ -1763,7 +1766,7 @@ final class BotNavigator {
             PlanExecutor executor = ConfigLoader.config().asyncPathing() ? PlanExecutor.instance() : null;
             this.pathPlan = new PathPlan(level, RegionGrid.of(level), startFloor, goalFloor, bot.caps(),
                     bot.inventoryFeasibility(), bot.currentStartMode(), null, executor,
-                    destination, journeyStats); // last arg: NAVSTATS telemetry sink (pure observation)
+                    destination, journeyStats, routeMaps); // journeyStats: NAVSTATS telemetry sink (pure observation)
             this.path = pathPlan.currentBlockPlan();
         } catch (Throwable t) {
             if (!loggedPlanError) {

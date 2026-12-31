@@ -3,7 +3,6 @@ package com.orebit.mod.pathfinding;
 import com.orebit.mod.OrebitCommon;
 import com.orebit.mod.pathfinding.blockpathfinder.StepEdits;
 import com.orebit.mod.pathfinding.regionpathfinder.RegionPathPlan;
-import com.orebit.mod.worldmodel.hpa.RegionAddress;
 import com.orebit.mod.worldmodel.hpa.RegionFragments;
 import com.orebit.mod.worldmodel.navblock.NavBlock;
 import com.orebit.mod.worldmodel.pathing.NavGridView;
@@ -22,25 +21,12 @@ final class SkeletonDump {
     }
 
     /**
-     * The bot's own <b>commit key</b> — {@code (rx,ry,rz:frag)} — in the same notation the skeleton steps are
-     * printed in, so a slide line can be read as a straight key comparison instead of a coordinate conversion
-     * done by hand. {@code frag} is the caller's already-resolved {@code botFragmentAt} value (a
-     * nearest-CENTROID membership signal, deliberately not re-derived here).
-     */
-    static String botKey(int minY, BlockPos floor, int frag) {
-        return "(" + RegionAddress.regionX(floor.getX(), 0)
-                + "," + RegionAddress.regionY(floor.getY() + 1, 0, minY)
-                + "," + RegionAddress.regionZ(floor.getZ(), 0)
-                + ":" + frag + ")";
-    }
-
-    /**
      * The skeleton steps in {@code [lo, hi]} as {@code S<i>(rx,ry,rz:frag)}, for the forward-slide logs.
      *
      * <p><b>Why the whole span and not just the endpoints.</b> A multi-step slide has two very different
      * causes that the endpoints alone cannot separate: the bot really crossed several regions, or the
      * intervening steps SHARE the committed step's region and differ only by fragment (an intra-region MINE
-     * edge). {@link PathPlan#forwardIndexOf} returns the FIRST exact {@code (region, fragment)} match, so in
+     * edge). The cascade's position takes the FIRST exact {@code (region, fragment)} match, so in
      * the second case one fragment re-resolution advances the cursor several steps without the bot leaving
      * its region — and that path bypasses the wiggle guard entirely ({@code sameRegionDig}). Printing the
      * span makes the two cases distinguishable at a glance.

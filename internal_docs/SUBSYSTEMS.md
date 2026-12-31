@@ -182,7 +182,7 @@ than air") into the passable mask and into `goalDigSeeds`' goal resolution; deli
 unrealizable hops absorbed by the blacklist + capsSig invalidations (`standable[]`/typing
 untouched; block tier still has no bare-ladder top-entry, so top-down bare shafts region-connect
 then blacklist-absorb).
-- Files: `pathfinding/regionpathfinder/RegionPathfinder.java`, `HierarchicalRegionPlan.java`,
+- Files: `pathfinding/regionpathfinder/RegionPathfinder.java`, `HierarchicalRegionPlan.java`, `RouteMaps.java`,
   `RegionPathPlan.java`, `RegionMineModel.java`, `RegionPlaceModel.java`, `RegionCostField.java`,
   `worldmodel/hpa/RegionGrid.java`, `FragmentBuilder.java`, `HpaMaintenance.java`
 - Entry: `PathPlan` construction/reroute (`stepCascade`); `HpaMaintenance.register` from
