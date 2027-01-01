@@ -490,6 +490,10 @@ public final class SteerControl {
      * now covers every medium with no special cases.
      */
     public static boolean columnSettled(BotSteering b, double ax, double az) {
+        return columnSettled(b, ax, az, COLUMN_DEADBAND);
+    }
+
+    private static boolean columnSettled(BotSteering b, double ax, double az, double tolerance) {
         final double dx = ax - b.x(), dz = az - b.z();
         final double offset = Math.sqrt(dx * dx + dz * dz);
         final double vx = b.velX(), vz = b.velZ();
@@ -497,7 +501,61 @@ public final class SteerControl {
         final double q = mediumDragQ(b);
         // Coast is 1/(1-q), NOT q/(1-q) — corrected 2026-09-01, see AIR_COAST/GROUND_COAST for the
         // measurement. The old form under-predicted the remaining travel by 45% on stone.
-        return offset + speed * (1.0 / (1.0 - q)) <= COLUMN_DEADBAND;
+        return offset + speed * (1.0 / (1.0 - q)) <= tolerance;
+    }
+
+    /** {@link #aimShaft}'s answer: the anchor's x and z, and how far from it the body still fits. Tick-thread only. */
+    private static final double[] SHAFT = new double[3];
+
+    /**
+     * Where a body going straight up through the cells {@code y0..y1} of a column has to be: in the middle of what the
+     * ladders and open trapdoors in them leave free, at most as far off as it still fits. The sizes come from the
+     * blocks ({@link BotSteering#clearSpan}), as in {@link #recenterClearOf}. A column without any gives its centre and
+     * {@link #COLUMN_DEADBAND}.
+     */
+    private static void aimShaft(BotSteering b, int x, int y0, int y1, int z) {
+        double xLo = x, xHi = x + 1.0, zLo = z, zHi = z + 1.0;
+        for (int y = y0; y <= y1; y++) {
+            b.clearSpan(x, y, z, SPAN);
+            xLo = Math.max(xLo, SPAN[0]);
+            xHi = Math.min(xHi, SPAN[1]);
+            zLo = Math.max(zLo, SPAN[2]);
+            zHi = Math.min(zHi, SPAN[3]);
+        }
+        double room = 0.5 * Math.min(xHi - xLo, zHi - zLo) - BotSteering.BODY_RADIUS;
+        boolean fits = room > 0.0;
+        SHAFT[0] = fits ? 0.5 * (xLo + xHi) : x + 0.5;
+        SHAFT[1] = fits ? 0.5 * (zLo + zHi) : z + 0.5;
+        SHAFT[2] = fits ? Math.min(COLUMN_DEADBAND, room) : COLUMN_DEADBAND;
+    }
+
+    /**
+     * {@link #columnHold} for a body that goes up through the cells {@code y0..y1}: past a ladder's plate the cell's
+     * centre is only 0.0125 clear of it, far less than that hold is accurate to. The servo rests once the speed it
+     * still wants is below its dead-band, and it wants {@link #SERVO_CROSS_GAIN} per block of offset, so the dead-band
+     * shrinks with the room there is.
+     */
+    public static void shaftHold(BotSteering b, int x, int y0, int y1, int z) {
+        aimShaft(b, x, y0, y1, z);
+        if (b.inWater() || b.inLava()) {
+            waterAnchoredDrive(b, "column", "column:dead", SHAFT[0], SHAFT[1]);
+            return;
+        }
+        final double dx = SHAFT[0] - b.x(), dz = SHAFT[1] - b.z();
+        anchoredServo(b, "column", "column:dead", SHAFT[0], SHAFT[1], SERVO_CROSS_CAP, SERVO_CROSS_GAIN, dx, dz,
+                      Math.min(SERVO_DEADBAND, SERVO_CROSS_GAIN * SHAFT[2]));
+    }
+
+    /** Whether a ladder or an open trapdoor in the cells {@code y0..y1} leaves a body less room than a plain column. */
+    public static boolean shaftNarrow(BotSteering b, int x, int y0, int y1, int z) {
+        aimShaft(b, x, y0, y1, z);
+        return SHAFT[2] < COLUMN_DEADBAND;
+    }
+
+    /** {@link #columnSettled} for {@link #shaftHold}: the body comes to rest where it fits past what is above it. */
+    public static boolean shaftSettled(BotSteering b, int x, int y0, int y1, int z) {
+        aimShaft(b, x, y0, y1, z);
+        return columnSettled(b, SHAFT[0], SHAFT[1], SHAFT[2]);
     }
 
     /**
@@ -1154,6 +1212,12 @@ public final class SteerControl {
     static void anchoredServo(BotSteering b, String tagName, String tagDead,
                               double ax, double az, double cap, double gainP,
                               double faceX, double faceZ) {
+        anchoredServo(b, tagName, tagDead, ax, az, cap, gainP, faceX, faceZ, SERVO_DEADBAND);
+    }
+
+    private static void anchoredServo(BotSteering b, String tagName, String tagDead,
+                                      double ax, double az, double cap, double gainP,
+                                      double faceX, double faceZ, double deadband) {
         // The cascade: anchor → desired velocity (capped proportional pull) → velocity error. Pure math up
         // to the tag stamp — no input write and no return precedes it.
         double dx = ax - b.x(), dz = az - b.z();
@@ -1164,7 +1228,7 @@ public final class SteerControl {
             dvx = (dx / dist) * sp;
             dvz = (dz / dist) * sp;
         }
-        actuate(b, tagName, tagDead, dvx - b.velX(), dvz - b.velZ(), faceX, faceZ);
+        actuate(b, tagName, tagDead, dvx - b.velX(), dvz - b.velZ(), faceX, faceZ, deadband);
     }
 
     /**
@@ -1275,9 +1339,14 @@ public final class SteerControl {
 
     private static void actuate(BotSteering b, String tagName, String tagDead,
                                 double errx, double errz, double faceX, double faceZ) {
+        actuate(b, tagName, tagDead, errx, errz, faceX, faceZ, SERVO_DEADBAND);
+    }
+
+    private static void actuate(BotSteering b, String tagName, String tagDead,
+                                double errx, double errz, double faceX, double faceZ, double deadband) {
         double emag = Math.sqrt(errx * errx + errz * errz);
 
-        boolean dead = emag < SERVO_DEADBAND;
+        boolean dead = emag < deadband;
         tag(dead ? tagDead : tagName);                 // §4: unconditional, before any early-out
 
         // ---- THE INPUT IS SOLVED, NOT APPROXIMATED (owner ruling 2026-08-26) ----------------------------

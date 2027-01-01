@@ -999,6 +999,30 @@ public final class MovementContext {
     }
 
     /**
+     * Whether the body can share the ladder cell {@code d} when it comes in across {@code face} (the encoding of
+     * {@link #trapdoorEntryClear}). A ladder is the same 3/16 plate on one wall as an open trapdoor: it stops only
+     * what crosses that wall. Whether the bot is centred well enough to get past the plate is the servo's business.
+     *
+     * <p>No check of the cells above and below is needed. Everything the search lets the body share a cell with is
+     * such a plate (ladder, open trapdoor, open door) and is 3/16 deep, so even two on opposite walls, one at the feet
+     * and one at the head, leave 10/16 for a body of 9.6/16. A deeper block (a cocoa pod, say) must NOT be let in
+     * this way: two of those do close the cell between them ({@code WallPlateFitTest}).
+     *
+     * <p>Falls are not included ({@link #bodyPassable}): a fast fall can catch the plate's top edge.
+     */
+    public boolean ladderEntryClear(long d, int face) {
+        return NavBlock.isLadder(d) && NavBlock.fluid(d) == 0 && ((NavBlock.ladderFacing(d) + 2) & 3) != face;
+    }
+
+    /**
+     * Whether a running or diagonal jump from the popped node would rise into a ladder. The climbable takes over as soon
+     * as the feet reach it and ends the flight, so those jumps are refused.
+     */
+    public boolean ladderAtHead() {
+        return NavBlock.isLadder(nodeHeadDesc);
+    }
+
+    /**
      * Whether a blocked trapdoor cell {@code d} should fold a cheap OPEN/CLOSE SET to clear a crossing across
      * {@code face} — the trapdoor twin of {@link #doorSetClears} (DESIGN-trapdoors.md §5). True iff {@code
      * doors.toggle} is on (the owner-ratified single family key governs trapdoors too), the cell is a

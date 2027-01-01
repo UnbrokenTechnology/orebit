@@ -391,6 +391,13 @@ class PrefixIntegrityTest {
     }
 
     @Test
+    void aLadderIsNeverBreakage() {
+        // The search walks through rung cells; calling one a wall drops the plan on every edit nearby, forever.
+        assertEquals(-1, firstBad(walkPlan(), 0, grid(s -> s.set(2, 1, 0, Blocks.LADDER.defaultBlockState()))));
+        assertEquals(-1, firstBad(walkPlan(), 0, grid(s -> s.set(2, 2, 0, Blocks.LADDER.defaultBlockState()))));
+    }
+
+    @Test
     void aPartialHeightIntrusionIsNotDefiniteBreakage() {
         // A bottom slab in the feet cell (topY 8 < 16) is a judgement call, not a definite wall — skip.
         NavGridView g = grid(s -> s.set(2, 1, 0, Blocks.OAK_SLAB.defaultBlockState()));

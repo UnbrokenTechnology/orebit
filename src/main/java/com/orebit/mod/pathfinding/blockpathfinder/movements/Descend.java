@@ -125,7 +125,8 @@ public final class Descend implements Movement {
                 int feetPacked = ctx.ringFloorPacked(i);
                 feetD = ctx.descriptorFrom(nx, y, nz, feetPacked);
                 if (!ctx.passable(feetD) && !NavBlock.isDoor(feetD) && !NavBlock.isTrapdoor(feetD)
-                        && !NavBlock.isGate(feetD)) {
+                        && !NavBlock.isGate(feetD)
+                        && !ctx.ladderEntryClear(feetD, MovementContext.ordinalOf(-d[0], -d[1]))) {
                     // A blocked, non-openable new-feet cell must be BROKEN; the fold chain has no other arm
                     // for it. Unbreakable under these caps (walk-only / place-only bot, an owner-PROTECTED or
                     // bedrock cell, over the hardness cap) => requireAirToward would invalidate the candidate

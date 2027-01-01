@@ -139,6 +139,12 @@ swing *across* the travel direction refuses instead — no toggle chain plans a
 crossing the panel itself would block. Iron trapdoors are never hand-toggled and are
 routed around (or mined, where policy allows).
 
+**Ladders** are the same 3/16 plate as an open trapdoor, so the bot shares a cell with one: it
+walks past it, or pillars up beside it, unless the plate hangs on the wall it has to cross. Two
+plates on opposite walls still leave 10/16 for a body 9.6/16 wide. Deeper blocks (a cocoa pod,
+say) count as walls, because two of those *do* close the way. Falls and running jumps stay out
+of ladder cells: the climbable ends a jump, and a fast fall can catch the plate's top edge.
+
 **Fence gates** ride the same machinery: a closed gate is a whole-cell blocker — a
 tall narrow post the bot can never stand on, and one that cannot be waterlogged —
 so a crossing folds the same 6-tick open SET, gated by the same `doors.toggle`.
@@ -296,8 +302,8 @@ confuse that lateral grab with the **jump-grab** below, a different rung at a di
 price.) Ascent is
 20 ÷ 2.35 ≈ **8.51 ticks/block** (vanilla's +0.2/tick climb velocity); descent is
 20 ÷ 3.0 ≈ **6.67** (the −0.15/tick fall clamp — you just hold on). Edit-free by
-design: Climb never places ladders, and mining one *out of the way* belongs to the
-break-folding moves. Execution is pure vanilla physics — on a climbable, holding jump
+design: Climb never places ladders, and a ladder is only mined when it hangs *across* the way
+(a bot walks and pillars past one on any other wall, see above). Execution is pure vanilla physics — on a climbable, holding jump
 climbs and doing nothing slides down, so the steering just re-centres on the column
 and holds jump when the target is above.
 

@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import com.orebit.mod.config.ConfigLoader;
 import com.orebit.mod.platform.ConfigDir;
 import com.orebit.mod.platform.EntityState;
 import com.orebit.mod.platform.PlatformEvents;
@@ -150,6 +151,8 @@ public final class TrapdoorCourse {
         // ---- TIGHT family only ----
         BlockState[][] cells;       // per passage cell: floor, feet, head and whatever is above
         int[][] at;                 // per passage cell: x, z
+        boolean places;             // the bot may place blocks in this trial (and in every later one)
+        final List<BlockPos> ladders = new ArrayList<>();  // the tile's ladder cells: each must END a ladder
         final List<BlockPos> tds = new ArrayList<>();      // the tile's trapdoor cells…
         final List<Boolean> expectOpen = new ArrayList<>(); // …and the OPEN state each must END in
 
@@ -282,6 +285,7 @@ public final class TrapdoorCourse {
                         tds.add(new BlockPos(x, Y0 + u, z));
                         expectOpen.add(null);
                     }
+                    if (cells[i][u].is(Blocks.LADDER)) ladders.add(new BlockPos(x, Y0 + u, z));
                 }
             }
             this.minFloorY = Y0 - 4;
@@ -289,7 +293,9 @@ public final class TrapdoorCourse {
             this.startY = Y0 + 1;
             this.startZ = at[0][1] + 0.5;
             this.startYaw = yaw(1, 0);
-            this.goal = new BlockPos(x, Y0 + 1, z);
+            int up = 1;
+            while (!cells[cells.length - 1][up].isAir()) up++; // the last cell's floor may be higher than the first's
+            this.goal = new BlockPos(x, Y0 + up, z);
         }
 
         private void td(int x, int y, boolean endsOpen) {
@@ -398,6 +404,44 @@ public final class TrapdoorCourse {
             tight("step.under.hatch", "EEEE", tall, new BlockState[] {STONE, AIR, AIR, hatch},
                     new BlockState[] {STONE, STONE, AIR, AIR}, tall, tall);
             tight("plate.steps", "EEEE", o, o, cell(iron(td(n, false, bottom)), AIR), o, o);
+
+            // ---- LADDERS (2026-12-25): the same plate as an open panel. The bot goes past it and leaves it whole ----
+            tight("ladder.feet", "EEEE", o, o, cell(rung(n), AIR), o, o);
+            tight("ladder.head", "EEEE", o, o, cell(AIR, rung(s)), o, o);
+            tight("ladder.squeeze", "EEEE", o, o, cell(rung(n), rung(s)), o, o);
+            tight("ladder.squeeze.panel", "EEEE", o, o, cell(iron(on(n, top)), rung(s)), o, o);
+            tight("ladder.corner", "EENN", o, o, cell(rung(s), rung(e)), o, o);
+            tight("ladder.pit", "EEEE", o, o, new BlockState[] {rung(n), AIR, AIR}, o, o);
+            BlockState[] step = {STONE, STONE, AIR, AIR};
+            tight("ladder.step.above", "EEEE", tall, new BlockState[] {STONE, AIR, AIR, rung(n)}, step, tall, tall);
+            tight("ladder.step.head", "EEEE", tall, new BlockState[] {STONE, AIR, rung(s), rung(s)}, step, tall, tall);
+            BlockState[] up4 = {STONE, STONE, STONE, STONE, STONE, AIR, AIR};
+            tight("ladder.climb", "EEEE", o, o,
+                    new BlockState[] {STONE, rung(n), rung(n), rung(n), rung(n), AIR, AIR}, up4, up4);
+            // The lowest rung is just above the head: place one block, go up past the rung, climb (town#100).
+            BlockState[] up5 = {STONE, STONE, STONE, STONE, STONE, STONE, AIR, AIR};
+            for (Direction wall : new Direction[] {n, e, s, w}) {
+                tight("ladder.low." + wall.getSerializedName(), "EEEE", o, o,
+                        new BlockState[] {STONE, AIR, AIR, rung(wall), rung(wall), rung(wall), AIR, AIR}, up5, up5);
+                trials.get(trials.size() - 1).places = true;
+            }
+            // The same with the bot right at the ladder's wall and no way in to straighten out: it has to centre itself.
+            for (Direction wall : new Direction[] {n, s}) {
+                String to = "." + wall.getSerializedName();
+                offset(wall, "off.feet" + to, "EEE", o, cell(rung(wall), AIR), o, o);
+                offset(wall, "off.head" + to, "EEE", o, cell(AIR, rung(wall)), o, o);
+                offset(wall, "off.squeeze" + to, "EEE", o, cell(rung(wall), rung(wall.getOpposite())), o, o);
+                offset(wall, "off.pit" + to, "EEE", o, new BlockState[] {rung(wall), AIR, AIR}, o, o);
+                offset(wall, "off.step" + to, "EEE", new BlockState[] {STONE, AIR, AIR, rung(wall)}, step, tall, tall);
+            }
+            for (Direction wall : new Direction[] {n, e, s, w}) {
+                offset(wall, "off.low." + wall.getSerializedName(), "EE",
+                        new BlockState[] {STONE, AIR, AIR, rung(wall), rung(wall), rung(wall), AIR, AIR}, up5, up5);
+                trials.get(trials.size() - 1).places = true;
+            }
+            offset(n, "off.low.pair", "EE", new BlockState[] {STONE, AIR, AIR, rung(n), rung(s), rung(n), AIR, AIR},
+                    up5, up5);
+            trials.get(trials.size() - 1).places = true;
         }
 
         void tight(String name, String dirs, BlockState[]... cells) {
@@ -406,6 +450,14 @@ public final class TrapdoorCourse {
             int col = i % COLS;
             if ((row & 1) == 1) col = COLS - 1 - col;
             trials.add(new Trial(name, BASE_X + col * STRIDE, BASE_Z + row * STRIDE, dirs, cells));
+        }
+
+        /** A TIGHT trial that starts against the {@code wall} side of its cell (a body can be 0.2 off the centre). */
+        void offset(Direction wall, String name, String dirs, BlockState[]... cells) {
+            tight(name, dirs, cells);
+            Trial tr = trials.get(trials.size() - 1);
+            tr.startX += 0.19 * wall.getStepX();
+            tr.startZ += 0.19 * wall.getStepZ();
         }
 
         void addParkour(String name, Half half, int gap, int jdy, boolean expectRefusal) {
@@ -462,6 +514,7 @@ public final class TrapdoorCourse {
         void enter(int i) {
             index = i;
             Trial tr = trials.get(i);
+            if (tr.places && !ConfigLoader.config().canPlace()) allowPlacing();
             buildTile(tr);
             probeTile(tr);
             bot.reviveIfDead();
@@ -490,6 +543,20 @@ public final class TrapdoorCourse {
                         tr.name, tr.kind, tr.startX, tr.startY, tr.startZ,
                         tr.goal.getX(), tr.goal.getY(), tr.goal.getZ()));
             } catch (IOException ignored) { }
+        }
+
+        /** {@code placement.canPlace=true} the way an owner sets it (GateCourse's toggleoff does the same). */
+        void allowPlacing() {
+            Path file = ConfigDir.serverDir(server).resolve("config").resolve("orebit.properties");
+            try {
+                List<String> lines = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
+                lines.removeIf(line -> line.trim().startsWith("placement.canPlace"));
+                lines.add("placement.canPlace=true");
+                Files.write(file, lines, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                OrebitCommon.LOGGER.error("[Orebit/trapdoor] config rewrite failed", e);
+            }
+            ConfigLoader.reload(server);
         }
 
         void tick(ServerLevel lvl) {
@@ -615,6 +682,9 @@ public final class TrapdoorCourse {
                             + (open ? "OPEN" : "CLOSED") + ", expected "
                             + (tr.expectOpen.get(i) ? "OPEN" : "CLOSED");
                 }
+            }
+            for (BlockPos p : tr.ladders) {
+                if (!level.getBlockState(p).is(Blocks.LADDER)) return "the ladder at " + p.toShortString() + " is gone";
             }
             if (tr.kind == Kind.POCKET && pocketDip > Y0 + 0.7) {
                 return "the feet never dipped into the pocket (min " + fmt(pocketDip)
@@ -788,7 +858,7 @@ public final class TrapdoorCourse {
                     break;
                 }
                 case TIGHT: {
-                    boxOf(BEDROCK, bx, bx + 9, Y0 - 3, Y0 + 5, zc - 5, zc + 5);
+                    boxOf(BEDROCK, bx, bx + 9, Y0 - 3, Y0 + 9, zc - 5, zc + 5);
                     for (int i = 0; i < tr.cells.length; i++) {
                         for (int u = 0; u < tr.cells[i].length; u++) {
                             // no neighbour updates: a door's lower half would pop before the upper one is there
@@ -836,6 +906,12 @@ public final class TrapdoorCourse {
         /** An open oak panel on the {@code wall} side of its cell. */
         static BlockState on(Direction wall, Half half) {
             return td(wall.getOpposite(), true, half);
+        }
+
+        /** A ladder on the {@code wall} side of its cell. */
+        static BlockState rung(Direction wall) {
+            return Blocks.LADDER.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, wall.getOpposite());
         }
 
         static BlockState iron(BlockState oak) {

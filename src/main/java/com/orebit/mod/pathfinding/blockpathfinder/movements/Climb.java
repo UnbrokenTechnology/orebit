@@ -76,8 +76,8 @@ import com.orebit.mod.worldmodel.pathing.TraversalGrid;
  *
  * <h2>Clearance reads — never through HEADROOM</h2>
  * {@code NavFlags.walkClear} reads a {@code SHAPE_OTHER} ladder as blocked, so the resident HEADROOM bit
- * under-claims beside ladders and {@link MovementContext#requireBodyClear} would fold a break of the ladder
- * itself. Climb therefore reads its cells directly ({@code packedAt}/{@code descriptorOf} read-once,
+ * under-claims beside ladders and {@link MovementContext#requireBodyClear}, which has no direction to test
+ * against {@link MovementContext#ladderEntryClear}, would fold a break of the ladder itself. Climb therefore reads its cells directly ({@code packedAt}/{@code descriptorOf} read-once,
  * {@code UNBUILT} gates as usual) against the one predicate that unifies both climbable shapes: a body cell
  * along a climb is enterable iff {@link MovementContext#passableOrClimbable passable OR climbable} — a
  * predicate that (DESIGN-trapdoors.md §4/§6) also admits OPEN-trapdoor cells (body-passable: the wall
@@ -733,6 +733,10 @@ public final class Climb implements Movement {
     @Override
     public void steer(BotSteering b, SteerView path) {
         double ddy = path.ty() - path.sy(); // the MOVE's planned Δy (feet targets), not the sagging pose
+        // Going up beside plates: rungs can be on opposite walls, and then only the middle of what they leave free gets
+        // the head past the next one. A vine has no plate and keeps the arrival below.
+        final int cx = (int) Math.floor(path.tx()), cy = (int) Math.floor(path.ty()), cz = (int) Math.floor(path.tz());
+        final boolean narrow = ddy > 0.1 && SteerControl.shaftNarrow(b, cx, cy - 1, cy + 1, cz);
         if (b.grounded() && ddy < -0.1 && !b.onClimbable()) {
             // §3.5 SINK-IN, the re-centre (owner-ratified 2026-08-27). The bot is standing ON TOP of the
             // climbable it is about to enter, and for a LADDER that top is a real 3/16 collision shelf: the
@@ -748,6 +752,8 @@ public final class Climb implements Movement {
             // centre-and-deadband they have today and the sneak branch below still owns the scaffold sink.
             SteerControl.recenterClearOf(b, (int) Math.floor(path.tx()), (int) Math.floor(path.ty()),
                     (int) Math.floor(path.tz()));
+        } else if (narrow) {
+            SteerControl.shaftHold(b, cx, cy - 1, cy + 1, cz);
         } else {
             // Was recenterOnTarget — the position-only law that produced the flagship (431,66,606)
             // wedge (pinned by the VineBridgeCourse `grab` card): a lateral grab flies its approach
@@ -777,7 +783,7 @@ public final class Climb implements Movement {
             // Climb up — and, unchanged, the §3.3/§3.4 ascents: a GROUNDED bot holding jump fires the
             // real 0.42 jump (the jump-grab), an on-climbable bot gets the 0.2 climb (the exit-top run);
             // vanilla picks the right physics off the same held input.
-            b.setJumping(true);
+            b.setJumping(!narrow || SteerControl.shaftSettled(b, cx, cy - 1, cy + 1, cz));
         } else if (ddy >= -0.1) {
             // Lateral — three regimes, all keyed on state the steer already reads (latvine card
             // convictions, 2026-07-31):
